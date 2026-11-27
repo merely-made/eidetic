@@ -45,6 +45,15 @@ pub struct Term {
     pub axes: BTreeMap<String, Vec<String>>,
     /// Language tag to label text; a slug is only a label (D9).
     pub labels: BTreeMap<String, String>,
+    /// Language tag to the label read from object to subject ("Cited by"
+    /// for "Cites", declared-lens D29). Absent leaves the row's bytes as
+    /// they were; present, it holds at least one label.
+    #[serde(
+        default,
+        rename = "inverse-labels",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub inverse_labels: Option<BTreeMap<String, String>>,
 }
 
 /// The `vocabulary` body: term rows and axis defaults.
@@ -131,6 +140,8 @@ pub enum BodyError {
     EmptyChain { term: String, axis: String },
     /// A label's language tag is not a BCP 47-shaped tag.
     LanguageTag(String),
+    /// A term carries inverse labels with none in them.
+    EmptyInverse(String),
 }
 
 impl std::fmt::Display for BodyError {
@@ -144,6 +155,7 @@ impl std::fmt::Display for BodyError {
             Self::DuplicateSelection(iri) => write!(f, "the lens selects {iri} twice"),
             Self::EmptyChain { term, axis } => write!(f, "{term} has an empty chain for {axis}"),
             Self::LanguageTag(tag) => write!(f, "{tag:?} is not a language tag"),
+            Self::EmptyInverse(term) => write!(f, "{term} has an empty inverse-labels map"),
         }
     }
 }
@@ -233,6 +245,12 @@ impl TypedBody for VocabularyBody {
                 chain.iter().try_for_each(|v| iri("terms.axes.value", v))?;
             }
             term.labels.keys().try_for_each(|t| language_tag(t))?;
+            if let Some(inverse) = &term.inverse_labels {
+                if inverse.is_empty() {
+                    return Err(BodyError::EmptyInverse(term.iri.clone()));
+                }
+                inverse.keys().try_for_each(|t| language_tag(t))?;
+            }
         }
         for (axis, value) in &self.defaults {
             iri("defaults", axis)?;

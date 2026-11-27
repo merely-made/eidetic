@@ -27,6 +27,7 @@ fn term(local: &str, stratum: &str) -> Term {
             vec![format!("{NS}stratum#{stratum}")],
         )]),
         labels: BTreeMap::from([("en".to_string(), local.to_string())]),
+        inverse_labels: None,
     }
 }
 
@@ -86,7 +87,7 @@ pub(super) fn lens() -> LensBody {
     }
 }
 
-fn header() -> PackHeader {
+pub(super) fn header() -> PackHeader {
     let mut h = super::v2_codec_tests::fixture();
     h.kind = vec![PackKind::Vocabulary, PackKind::Lens];
     h.body = BTreeMap::from([
@@ -96,11 +97,11 @@ fn header() -> PackHeader {
     h
 }
 
-type Map = BTreeMap<Value<'static>, Value<'static>>;
+pub(super) type Map = BTreeMap<Value<'static>, Value<'static>>;
 
 /// The header's body map as cbor-core values, to tamper with. Tampering here
 /// never needs an unsorted map; `v2_codec_tests` writes those by hand.
-fn tamper_body(kind: &str, f: impl FnOnce(&mut Map)) -> Vec<u8> {
+pub(super) fn tamper_body(kind: &str, f: impl FnOnce(&mut Map)) -> Vec<u8> {
     let bytes = header().to_canonical().unwrap();
     let mut doc: Value<'static> = DecodeOptions::new().decode_owned(&bytes).unwrap();
     let body = doc.get_mut("body").unwrap().get_mut(kind).unwrap();
@@ -108,21 +109,21 @@ fn tamper_body(kind: &str, f: impl FnOnce(&mut Map)) -> Vec<u8> {
     doc.encode()
 }
 
-fn map<'a>(value: &'a mut Value<'static>) -> &'a mut Map {
+pub(super) fn map<'a>(value: &'a mut Value<'static>) -> &'a mut Map {
     match value {
         Value::Map(entries) => entries,
         other => panic!("not a map: {other:?}"),
     }
 }
 
-fn array<'a>(value: &'a mut Value<'static>) -> &'a mut Vec<Value<'static>> {
+pub(super) fn array<'a>(value: &'a mut Value<'static>) -> &'a mut Vec<Value<'static>> {
     match value {
         Value::Array(items) => items,
         other => panic!("not an array: {other:?}"),
     }
 }
 
-fn field<'a>(map: &'a mut Map, key: &str) -> &'a mut Value<'static> {
+pub(super) fn field<'a>(map: &'a mut Map, key: &str) -> &'a mut Value<'static> {
     map.get_mut(&Value::from(key.to_string())).unwrap()
 }
 
@@ -133,7 +134,7 @@ fn first_axis(v: &mut Map) -> &mut Value<'static> {
     axes.values_mut().next().unwrap()
 }
 
-fn body_error(bytes: &[u8]) -> Option<BodyError> {
+pub(super) fn body_error(bytes: &[u8]) -> Option<BodyError> {
     match PackHeader::from_canonical(bytes) {
         Err(HeaderError::Body { error, .. }) => Some(error),
         _ => None,

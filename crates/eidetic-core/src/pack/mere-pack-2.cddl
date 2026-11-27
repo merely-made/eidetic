@@ -67,6 +67,7 @@ term = {
   ? "handler": iri,                  ; verified by activation (D21)
   "axes": { * tstr => [+ iri] },     ; axis IRI to a chain of values, newest first (D32)
   "labels": { * tstr => tstr },      ; BCP 47 language tag to text
+  ? "inverse-labels": { + tstr => tstr },  ; read object to subject (D29)
 }
 term-kind = "predicate" / "class" / "family"
 ; Map keys are written `tstr`, not `iri`: the `cddl` crate's validator refuses

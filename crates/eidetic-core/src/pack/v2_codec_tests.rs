@@ -30,6 +30,7 @@ pub(super) fn fixture() -> PackHeader {
                 vec![format!("{ns}stratum#resource")],
             )]),
             labels: BTreeMap::from([("en".to_string(), "cites".to_string())]),
+            inverse_labels: None,
         }],
         defaults: BTreeMap::from([(format!("{ns}axis#stratum"), format!("{ns}stratum#resource"))]),
     };

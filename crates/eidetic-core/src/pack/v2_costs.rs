@@ -48,6 +48,7 @@ fn term(i: usize) -> Term {
             })
             .collect(),
         labels: BTreeMap::from([("en".to_string(), format!("term {i}"))]),
+        inverse_labels: None,
     }
 }
 

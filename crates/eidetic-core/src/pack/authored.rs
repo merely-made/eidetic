@@ -118,6 +118,8 @@ struct AuthoredTerm {
     axes: BTreeMap<String, OneOrChain>,
     #[serde(default)]
     labels: BTreeMap<String, String>,
+    #[serde(default, rename = "inverse-labels")]
+    inverse_labels: Option<BTreeMap<String, String>>,
 }
 
 /// An axis value as authored: one value, or a chain newest first.
@@ -294,6 +296,7 @@ impl<'a> Curies<'a> {
                 handler: self.opt("terms.handler", t.handler.as_ref())?,
                 axes,
                 labels: t.labels.clone(),
+                inverse_labels: t.inverse_labels.clone(),
             });
         }
         let defaults = v

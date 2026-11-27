@@ -85,6 +85,8 @@ mod v2_authored_tests;
 mod v2_body_tests;
 #[cfg(test)]
 mod v2_codec_tests;
+#[cfg(test)]
+mod v2_inverse_tests;
 #[cfg(all(test, feature = "pack-signing"))]
 mod v2_cose_vectors;
 #[cfg(all(test, feature = "pack-signing"))]
