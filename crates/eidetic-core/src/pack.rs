@@ -65,8 +65,8 @@ mod header;
 #[cfg(feature = "pack-authoring")]
 pub use authored::{AuthoredError, compile_authored};
 pub use body::{
-    BodyError, Entail, LensBody, Presentation, Selection, Settlement, Term, TermKind, TypedBody,
-    VocabularyBody,
+    BodyError, Entail, LabelDefaults, LensBody, OWL_EQUIVALENT_PROPERTY, Presentation, RDFS_SUB_PROPERTY_OF,
+    SCHEMA_PREDICATES, Selection, Settlement, Term, TermKind, Triple, TypedBody, VocabularyBody,
 };
 pub use canonical::{CanonicalError, from_canonical, to_canonical};
 #[cfg(feature = "pack-signing")]
@@ -85,14 +85,18 @@ mod v2_authored_tests;
 mod v2_body_tests;
 #[cfg(test)]
 mod v2_codec_tests;
-#[cfg(test)]
-mod v2_inverse_tests;
 #[cfg(all(test, feature = "pack-signing"))]
 mod v2_cose_vectors;
 #[cfg(all(test, feature = "pack-signing"))]
 mod v2_costs;
 #[cfg(all(test, feature = "pack-signing"))]
 mod v2_envelope_tests;
+#[cfg(test)]
+mod v2_inverse_tests;
+#[cfg(test)]
+mod v2_label_defaults_tests;
+#[cfg(test)]
+mod v2_triples_tests;
 
 /// The pack schema id (`SchemaRef` derives from it by content hash).
 pub const PACK_SCHEMA: &str = "mere.pack/v1";

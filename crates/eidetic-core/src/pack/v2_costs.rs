@@ -49,6 +49,7 @@ fn term(i: usize) -> Term {
             .collect(),
         labels: BTreeMap::from([("en".to_string(), format!("term {i}"))]),
         inverse_labels: None,
+        short_labels: None,
     }
 }
 
@@ -77,6 +78,8 @@ fn thousand_term_costs() {
     let vocabulary = VocabularyBody {
         terms: (0..1000).map(term).collect(),
         defaults: BTreeMap::new(),
+        triples: None,
+        label_defaults: None,
     };
     header.body = BTreeMap::from([(PackKind::Vocabulary, vocabulary.to_value().unwrap())]);
     let bytes = header.to_canonical().unwrap();

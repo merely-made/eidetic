@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::body::{
-    BodyError, Entail, LensBody, Presentation, Selection, Settlement, Term, TermKind, TypedBody,
-    VocabularyBody,
+    BodyError, Entail, LabelDefaults, LensBody, Presentation, Selection, Settlement, Term,
+    TermKind, Triple, TypedBody, VocabularyBody,
 };
 use super::header::{Contribution, HeaderError, PACK2_FORMAT, PackHeader, PackKind, Requirement};
 
@@ -103,6 +103,12 @@ struct AuthoredVocabulary {
     terms: Vec<AuthoredTerm>,
     #[serde(default)]
     defaults: BTreeMap<String, String>,
+    /// Schema triples, written with CURIEs (D35).
+    #[serde(default)]
+    triples: Option<Vec<Triple>>,
+    /// Labels for a term that declares none (D39).
+    #[serde(default, rename = "label-defaults")]
+    label_defaults: Option<LabelDefaults>,
 }
 
 #[derive(Deserialize)]
@@ -120,6 +126,8 @@ struct AuthoredTerm {
     labels: BTreeMap<String, String>,
     #[serde(default, rename = "inverse-labels")]
     inverse_labels: Option<BTreeMap<String, String>>,
+    #[serde(default, rename = "short-labels")]
+    short_labels: Option<BTreeMap<String, String>>,
 }
 
 /// An axis value as authored: one value, or a chain newest first.
@@ -297,6 +305,7 @@ impl<'a> Curies<'a> {
                 axes,
                 labels: t.labels.clone(),
                 inverse_labels: t.inverse_labels.clone(),
+                short_labels: t.short_labels.clone(),
             });
         }
         let defaults = v
@@ -309,7 +318,28 @@ impl<'a> Curies<'a> {
                 ))
             })
             .collect::<Result<_, AuthoredError>>()?;
-        Ok(VocabularyBody { terms, defaults })
+        let triples = v
+            .triples
+            .as_ref()
+            .map(|triples| {
+                triples
+                    .iter()
+                    .map(|t| {
+                        Ok(Triple {
+                            subject: self.expand("triples.subject", &t.subject)?,
+                            predicate: self.expand("triples.predicate", &t.predicate)?,
+                            object: self.expand("triples.object", &t.object)?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, AuthoredError>>()
+            })
+            .transpose()?;
+        Ok(VocabularyBody {
+            terms,
+            defaults,
+            triples,
+            label_defaults: v.label_defaults.clone(),
+        })
     }
 
     fn lens(&self, l: &AuthoredLens) -> Result<LensBody, AuthoredError> {

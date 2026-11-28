@@ -59,7 +59,17 @@ body-value = bool / int64 / tstr / bstr / [* body-value] / { * tstr => body-valu
 vocabulary-body = {
   "terms": [* term],                 ; a set, one row per IRI
   "defaults": { * tstr => iri },     ; axis IRI to value; honoured in the core pack only
+  ? "triples": [+ triple],           ; a set of schema statements (D35)
+  ? "label-defaults": label-defaults, ; a label-less term's text; core pack only (D39)
 }
+label-defaults = {
+  ? "labels": { + tstr => tstr },
+  ? "inverse-labels": { + tstr => tstr },
+  ? "short-labels": { + tstr => tstr },
+}
+triple = { "subject": iri, "predicate": schema-predicate, "object": iri }
+schema-predicate = "http://www.w3.org/2002/07/owl#equivalentProperty"
+                 / "http://www.w3.org/2000/01/rdf-schema#subPropertyOf"
 term = {
   "iri": iri,
   "kind": term-kind,
@@ -68,6 +78,7 @@ term = {
   "axes": { * tstr => [+ iri] },     ; axis IRI to a chain of values, newest first (D32)
   "labels": { * tstr => tstr },      ; BCP 47 language tag to text
   ? "inverse-labels": { + tstr => tstr },  ; read object to subject (D29)
+  ? "short-labels": { + tstr => tstr },    ; a list's or picker's noun (D33)
 }
 term-kind = "predicate" / "class" / "family"
 ; Map keys are written `tstr`, not `iri`: the `cddl` crate's validator refuses

@@ -54,6 +54,56 @@ pub struct Term {
         skip_serializing_if = "Option::is_none"
     )]
     pub inverse_labels: Option<BTreeMap<String, String>>,
+    /// Language tag to the short label a list or picker shows ("Cites",
+    /// "File system"; declared-lens D33). Absent leaves the row's bytes as
+    /// they were; present, it holds at least one label.
+    #[serde(
+        default,
+        rename = "short-labels",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub short_labels: Option<BTreeMap<String, String>>,
+}
+
+/// `owl:equivalentProperty`, a schema predicate a triple may state.
+pub const OWL_EQUIVALENT_PROPERTY: &str = "http://www.w3.org/2002/07/owl#equivalentProperty";
+/// `rdfs:subPropertyOf`, a schema predicate a triple may state.
+pub const RDFS_SUB_PROPERTY_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subPropertyOf";
+/// The predicates a vocabulary body's triples are limited to (D35).
+pub const SCHEMA_PREDICATES: [&str; 2] = [OWL_EQUIVALENT_PROPERTY, RDFS_SUB_PROPERTY_OF];
+
+/// A schema statement about terms, every position an IRI (declared-lens
+/// D35): how a term aligns to another vocabulary's.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Triple {
+    pub subject: String,
+    /// One of [`SCHEMA_PREDICATES`].
+    pub predicate: String,
+    pub object: String,
+}
+
+/// The labels a term takes when it declares none (declared-lens D39): the
+/// core pack's fallback text, "Relation to", "Relation from", "Predicate".
+/// Each map, when present, holds at least one label, and at least one is
+/// present. Only the core pack's are honoured, as its axis defaults are.
+#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LabelDefaults {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<BTreeMap<String, String>>,
+    #[serde(
+        default,
+        rename = "inverse-labels",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub inverse_labels: Option<BTreeMap<String, String>>,
+    #[serde(
+        default,
+        rename = "short-labels",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub short_labels: Option<BTreeMap<String, String>>,
 }
 
 /// The `vocabulary` body: term rows and axis defaults.
@@ -64,6 +114,18 @@ pub struct VocabularyBody {
     pub terms: Vec<Term>,
     /// Axis IRI to its default value IRI. Only the core pack's are honoured (D13).
     pub defaults: BTreeMap<String, String>,
+    /// A set of schema triples (D35). Absent leaves the body's bytes as they
+    /// were; present, it holds at least one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triples: Option<Vec<Triple>>,
+    /// Labels for a term that declares none (D39). Absent leaves the body's
+    /// bytes as they were.
+    #[serde(
+        default,
+        rename = "label-defaults",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub label_defaults: Option<LabelDefaults>,
 }
 
 /// A pack the lens selects, at or above a version (D4).
@@ -140,8 +202,15 @@ pub enum BodyError {
     EmptyChain { term: String, axis: String },
     /// A label's language tag is not a BCP 47-shaped tag.
     LanguageTag(String),
-    /// A term carries inverse labels with none in them.
-    EmptyInverse(String),
+    /// A term carries a label map (`inverse-labels`, `short-labels`) with
+    /// no label in it.
+    EmptyLabels { term: String, field: &'static str },
+    /// A body carries a `triples` set with no triple in it.
+    EmptyTriples,
+    /// A body carries `label-defaults` with no label map in it.
+    EmptyLabelDefaults,
+    /// A triple's predicate is not a schema predicate (D35).
+    TriplePredicate(String),
 }
 
 impl std::fmt::Display for BodyError {
@@ -155,7 +224,12 @@ impl std::fmt::Display for BodyError {
             Self::DuplicateSelection(iri) => write!(f, "the lens selects {iri} twice"),
             Self::EmptyChain { term, axis } => write!(f, "{term} has an empty chain for {axis}"),
             Self::LanguageTag(tag) => write!(f, "{tag:?} is not a language tag"),
-            Self::EmptyInverse(term) => write!(f, "{term} has an empty inverse-labels map"),
+            Self::EmptyLabels { term, field } => write!(f, "{term} has an empty {field} map"),
+            Self::EmptyTriples => f.write_str("an empty triples set"),
+            Self::EmptyLabelDefaults => f.write_str("label-defaults with no label map"),
+            Self::TriplePredicate(p) => {
+                write!(f, "{p} is not a schema predicate a triple may state")
+            }
         }
     }
 }
@@ -222,6 +296,9 @@ pub trait TypedBody: Serialize + for<'de> Deserialize<'de> + Clone + PartialEq {
 
 impl TypedBody for VocabularyBody {
     fn normalize(&mut self) -> Result<(), BodyError> {
+        if let Some(triples) = &mut self.triples {
+            sort_set(triples)?;
+        }
         Ok(sort_set(&mut self.terms)?)
     }
 
@@ -245,16 +322,57 @@ impl TypedBody for VocabularyBody {
                 chain.iter().try_for_each(|v| iri("terms.axes.value", v))?;
             }
             term.labels.keys().try_for_each(|t| language_tag(t))?;
-            if let Some(inverse) = &term.inverse_labels {
-                if inverse.is_empty() {
-                    return Err(BodyError::EmptyInverse(term.iri.clone()));
+            for (field, map) in [
+                ("inverse-labels", &term.inverse_labels),
+                ("short-labels", &term.short_labels),
+            ] {
+                if let Some(map) = map {
+                    if map.is_empty() {
+                        return Err(BodyError::EmptyLabels {
+                            term: term.iri.clone(),
+                            field,
+                        });
+                    }
+                    map.keys().try_for_each(|t| language_tag(t))?;
                 }
-                inverse.keys().try_for_each(|t| language_tag(t))?;
             }
         }
         for (axis, value) in &self.defaults {
             iri("defaults", axis)?;
             iri("defaults.value", value)?;
+        }
+        if let Some(d) = &self.label_defaults {
+            let maps = [
+                ("labels", &d.labels),
+                ("inverse-labels", &d.inverse_labels),
+                ("short-labels", &d.short_labels),
+            ];
+            if maps.iter().all(|(_, map)| map.is_none()) {
+                return Err(BodyError::EmptyLabelDefaults);
+            }
+            for (field, map) in maps {
+                if let Some(map) = map {
+                    if map.is_empty() {
+                        return Err(BodyError::EmptyLabels {
+                            term: "label-defaults".into(),
+                            field,
+                        });
+                    }
+                    map.keys().try_for_each(|t| language_tag(t))?;
+                }
+            }
+        }
+        if let Some(triples) = &self.triples {
+            if triples.is_empty() {
+                return Err(BodyError::EmptyTriples);
+            }
+            for t in triples {
+                iri("triples.subject", &t.subject)?;
+                iri("triples.object", &t.object)?;
+                if !SCHEMA_PREDICATES.contains(&t.predicate.as_str()) {
+                    return Err(BodyError::TriplePredicate(t.predicate.clone()));
+                }
+            }
         }
         Ok(())
     }

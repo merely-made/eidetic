@@ -31,8 +31,11 @@ pub(super) fn fixture() -> PackHeader {
             )]),
             labels: BTreeMap::from([("en".to_string(), "cites".to_string())]),
             inverse_labels: None,
+            short_labels: None,
         }],
         defaults: BTreeMap::from([(format!("{ns}axis#stratum"), format!("{ns}stratum#resource"))]),
+        triples: None,
+        label_defaults: None,
     };
     body.insert(PackKind::Vocabulary, vocabulary.to_value().unwrap());
     body.insert(PackKind::Participant, BodyValue::Bytes(vec![0, 1, 2]));

@@ -28,6 +28,7 @@ fn term(local: &str, stratum: &str) -> Term {
         )]),
         labels: BTreeMap::from([("en".to_string(), local.to_string())]),
         inverse_labels: None,
+        short_labels: None,
     }
 }
 
@@ -48,6 +49,8 @@ pub(super) fn vocabulary() -> VocabularyBody {
             chained,
         ],
         defaults: BTreeMap::from([(format!("{NS}axis#stratum"), format!("{NS}stratum#resource"))]),
+        triples: None,
+        label_defaults: None,
     }
 }
 

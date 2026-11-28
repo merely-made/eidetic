@@ -4,9 +4,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // SPDX-License-Identifier: MPL-2.0
 
-//! Declared-lens D29: a term row's optional, language-tagged inverse labels.
-//! They round trip byte-identically, decode strictly, leave a row without
-//! them byte-for-byte as before, and refuse a malformed language tag.
+//! Declared-lens D29 and D33: a term row's optional, language-tagged inverse
+//! and short labels. They round trip byte-identically, decode strictly, leave
+//! a row without them byte-for-byte as before, and refuse a malformed
+//! language tag.
 
 use std::collections::BTreeMap;
 
@@ -47,8 +48,13 @@ fn cites_row(v: &mut Map) -> &mut Map {
 }
 
 fn set_inverse(value: Value<'static>) -> Vec<u8> {
+    set_labels("inverse-labels", value)
+}
+
+/// The fixture with `field` set to `value` on the `cites` row, as stored bytes.
+fn set_labels(field_name: &str, value: Value<'static>) -> Vec<u8> {
     tamper_body("vocabulary", |v| {
-        cites_row(v).insert(Value::from("inverse-labels"), value);
+        cites_row(v).insert(Value::from(field_name.to_string()), value);
         // A row's bytes change, so the term set is put back in order.
         array(field(v, "terms")).sort_by_key(Value::encode);
     })
@@ -99,9 +105,10 @@ fn strict_decoding_refuses_malformed_inverse_labels() {
     );
     assert_eq!(
         body_error(&set_inverse(Value::map(()))),
-        Some(BodyError::EmptyInverse(
-            "https://mere.computer/ns/rel#cites".into()
-        )),
+        Some(BodyError::EmptyLabels {
+            term: "https://mere.computer/ns/rel#cites".into(),
+            field: "inverse-labels",
+        }),
         "an empty inverse map"
     );
     assert!(
@@ -199,7 +206,98 @@ labels = {{ en = "Cites" }}
     assert!(matches!(
         compile_authored(&text("inverse-labels = {}")),
         Err(AuthoredError::Body {
-            error: BodyError::EmptyInverse(_),
+            error: BodyError::EmptyLabels { .. },
+            ..
+        })
+    ));
+}
+
+fn cites_short() -> BTreeMap<String, String> {
+    BTreeMap::from([("en".to_string(), "Cites".to_string())])
+}
+
+#[test]
+fn short_labels_round_trip_and_an_absent_one_leaves_the_bytes() {
+    let before = header().to_canonical().unwrap();
+    let mut v = vocabulary();
+    v.terms[0].short_labels = Some(cites_short());
+    let mut h = header();
+    h.body.insert(PackKind::Vocabulary, v.to_value().unwrap());
+    let bytes = h.to_canonical().unwrap();
+    assert_ne!(bytes, before, "the short label is in the bytes");
+    let decoded = PackHeader::from_canonical(&bytes).unwrap();
+    assert_eq!(decoded.to_canonical().unwrap(), bytes);
+    let row = decoded
+        .vocabulary()
+        .unwrap()
+        .unwrap()
+        .terms
+        .into_iter()
+        .find(|t| t.iri.ends_with("#cites"))
+        .unwrap();
+    assert_eq!(row.short_labels, Some(cites_short()));
+    v.terms[0].short_labels = None;
+    h.body.insert(PackKind::Vocabulary, v.to_value().unwrap());
+    assert_eq!(h.to_canonical().unwrap(), before);
+    let row = to_canonical(&vocabulary().terms[0]).unwrap();
+    assert!(!row.windows(12).any(|w| w == b"short-labels"));
+}
+
+#[test]
+fn strict_decoding_refuses_malformed_short_labels() {
+    let short = |value| set_labels("short-labels", value);
+    assert!(
+        PackHeader::from_canonical(&short(Value::map([("en", "Cites")]))).is_ok(),
+        "positive control"
+    );
+    assert_eq!(
+        body_error(&short(Value::map(()))),
+        Some(BodyError::EmptyLabels {
+            term: "https://mere.computer/ns/rel#cites".into(),
+            field: "short-labels",
+        })
+    );
+    assert!(matches!(
+        body_error(&short(Value::from("Cites"))),
+        Some(BodyError::Shape(_))
+    ));
+    assert!(matches!(
+        body_error(&short(Value::map([("en_GB", "Cites")]))),
+        Some(BodyError::LanguageTag(_))
+    ));
+    let accepts = |bytes: &[u8]| cddl::validate_cbor_from_slice(PACK2_CDDL, bytes, None).is_ok();
+    assert!(accepts(&short(Value::map([("en", "Cites")]))));
+    assert!(
+        !accepts(&short(Value::map(()))),
+        "an empty short-labels map"
+    );
+}
+
+#[cfg(feature = "pack-authoring")]
+#[test]
+fn the_authored_form_carries_short_labels() {
+    let text = r#"id = "https://example.org/packs/p"
+version = "1.0.0"
+kind = ["vocabulary"]
+licence = "MIT"
+
+[[vocabulary.terms]]
+iri = "https://mere.computer/ns/rel#cites"
+kind = "predicate"
+labels = { en = "Cites" }
+inverse-labels = { en = "Cited by" }
+short-labels = { en = "Cites" }
+"#;
+    let (h, _) = compile_authored(text).unwrap();
+    let row = h.vocabulary().unwrap().unwrap().terms.remove(0);
+    assert_eq!(row.short_labels, Some(cites_short()));
+    assert!(matches!(
+        compile_authored(&text.replace("short-labels = { en = \"Cites\" }", "short-labels = {}")),
+        Err(AuthoredError::Body {
+            error: BodyError::EmptyLabels {
+                field: "short-labels",
+                ..
+            },
             ..
         })
     ));
