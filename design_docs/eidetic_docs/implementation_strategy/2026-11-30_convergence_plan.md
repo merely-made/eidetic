@@ -161,6 +161,29 @@ All measurements are at each repository's `origin/main` on 2026-11-30
 
   Links: draws on convergence D6 · plans convergence P3 · summary Adoption goes to every repository at once, through a worktree only where an edited file is in use.
 
+- **convergence D15, Genet's media controller gets its own crate (Mark,
+  2026-11-30):** D11's fix for Turnstone's `servo-media-*` did not hold:
+  Genet's `servo-media-player` is a fork carrying a 467-line `controller`
+  module that crates.io's 0.8.0 lacks, and Redshank's playback uses it
+  throughout. "Controller in its own crate (Recommended)": the controller
+  and the types it needs move to a Genet crate of their own, Genet's player
+  re-exports it, and Redshank depends on that crate alone, so Turnstone
+  builds servo's media stack only. Against renaming Genet's media fork to
+  `genet-media-*` (the check passes, both stacks stay) and a grant.
+
+  Links: refines convergence D11 · plans convergence P3 · summary Genet's media controller becomes its own crate so Redshank leaves the media fork.
+
+- **convergence D16, Cleromancy's charts move to turquet 0.17 (Mark,
+  2026-11-30):** traced for D13: the published `turquet` 0.1.0 is not an
+  oracle but the engine of the chart calculator (`analytic-ephemeris`,
+  `src/ephemeris/analytic.rs`), left pinned to the registry when the in-repo
+  0.17 took over the Sky timeline. "Port charts to 0.17 (Recommended)": the
+  calculator moves to 0.17's `apparent` module, its engine string becomes v3
+  naming 0.17, saved charts keep the engine they recorded, and the published
+  dependency goes. Against measuring 0.1.0 against 0.17 first, and a grant.
+
+  Links: refines convergence D13 · plans convergence P3 · summary The chart calculator moves to the in-repo turquet 0.17 and the published 0.1.0 leaves Cleromancy.
+
 ## Findings (2026-11-30)
 
 **What the gate carries today.** 29 `deny.toml` files in 17 repositories, all
