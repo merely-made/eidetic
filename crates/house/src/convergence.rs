@@ -14,8 +14,6 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use crate::args::Options;
-use crate::json::{self, Json};
-use crate::patches::graph::metadata;
 
 const SHIPPED: &str = include_str!("convergence.toml");
 const USAGE: &str = "usage: house convergence [--manifest PATH]... [--repo NAME] [--all] | house convergence --list";
@@ -143,99 +141,82 @@ impl Copy {
     }
 }
 
-fn text<'a>(v: &'a Json, key: &str) -> Option<&'a str> {
-    v.get(key).and_then(Json::as_str)
-}
-
-fn items(v: Option<&Json>) -> &[Json] {
-    if let Some(Json::Arr(a)) = v { a } else { &[] }
-}
-
-/// Whether `holder`'s dependency on the package named `dep`, linked as
-/// `linked`, is switched on: cargo metadata lists an optional dependency
-/// whether or not a feature of the holder enables it.
-fn switched_on(node: &Json, holder: &Json, dep: &str, linked: &str) -> bool {
-    let key = |d: &'_ Json| text(d, "rename").or_else(|| text(d, "name")).unwrap_or_default().to_string();
-    let declared = || items(holder.get("dependencies")).iter().filter(|d| text(d, "name") == Some(dep) && text(d, "kind") != Some("dev"));
-    let named: Vec<&Json> = declared().filter(|d| key(d).replace('-', "_") == linked).collect();
-    let rows: Vec<&Json> = if named.is_empty() { declared().collect() } else { named };
-    if rows.is_empty() || rows.iter().any(|d| d.get("optional") != Some(&Json::Bool(true))) {
-        return true;
-    }
-    let enables = |value: &str| {
-        rows.iter().any(|d| {
-            let k = key(d);
-            value.strip_prefix("dep:") == Some(k.as_str()) || value.strip_prefix(k.as_str()).is_some_and(|rest| rest.starts_with('/'))
-        })
-    };
-    let on: BTreeSet<&str> = items(node.get("features")).iter().filter_map(Json::as_str).collect();
-    let features = holder.get("features").and_then(Json::as_obj).unwrap_or_default();
-    features.iter().filter(|(f, _)| on.contains(f.as_str())).any(|(_, values)| items(Some(values)).iter().filter_map(Json::as_str).any(enables))
-}
-
-/// The package ids `node` builds against: its normal and build
-/// dependencies that are switched on. A node without cargo's `deps` detail
-/// counts every id under `dependencies`.
-fn built_against<'a>(node: &'a Json, holder: &Json, packages: &BTreeMap<&str, &'a Json>) -> Vec<&'a str> {
-    let Some(Json::Arr(deps)) = node.get("deps") else {
-        return items(node.get("dependencies")).iter().filter_map(Json::as_str).collect();
-    };
-    let dev_only = |d: &Json| {
-        let kinds = items(d.get("dep_kinds"));
-        !kinds.is_empty() && kinds.iter().all(|k| text(k, "kind") == Some("dev"))
-    };
-    let on = |d: &&Json| {
-        let name = text(d, "pkg").and_then(|id| packages.get(id)).and_then(|p| text(p, "name"));
-        !dev_only(d) && name.is_some_and(|name| switched_on(node, holder, name, text(d, "name").unwrap_or_default()))
-    };
-    deps.iter().filter(on).filter_map(|d| text(d, "pkg")).collect()
-}
-
-/// Every crate a workspace builds, from `cargo metadata` output, with its
-/// resolved copies: what its members reach through normal and build
-/// dependencies that are switched on, as cargo-deny counts duplicates.
-/// Output that names no workspace members counts every resolved package.
-///
-/// # Errors
-/// Output that is not metadata JSON.
-pub fn graph(metadata: &str) -> Result<BTreeMap<String, Vec<Copy>>, String> {
-    let parsed = json::parse(metadata)?;
-    let Some(Json::Arr(packages)) = parsed.get("packages") else {
-        return Err("cargo metadata printed no packages".into());
-    };
-    let by_id: BTreeMap<&str, &Json> = packages.iter().filter_map(|p| Some((text(p, "id")?, p))).collect();
-    let nodes = items(parsed.get("resolve").and_then(|r| r.get("nodes")));
-    let node_of: BTreeMap<&str, &Json> = nodes.iter().filter_map(|n| Some((text(n, "id")?, n))).collect();
-    let mut queue: Vec<&str> = items(parsed.get("workspace_members")).iter().filter_map(Json::as_str).collect();
-    if queue.is_empty() {
-        queue = if nodes.is_empty() { by_id.keys().copied().collect() } else { node_of.keys().copied().collect() };
-    }
-    let mut holders: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
-    let mut resolved: BTreeSet<&str> = BTreeSet::new();
-    while let Some(id) = queue.pop() {
-        let (true, Some(package)) = (resolved.insert(id), by_id.get(id)) else { continue };
-        let Some(node) = node_of.get(id) else { continue };
-        for dep in built_against(node, package, &by_id) {
-            holders.entry(dep).or_default().insert(text(package, "name").unwrap_or_default().to_string());
-            queue.push(dep);
-        }
-    }
-    let mut out: BTreeMap<String, Vec<Copy>> = BTreeMap::new();
-    for p in packages {
-        let (Some(id), Some(name), Some(version)) = (text(p, "id"), text(p, "name"), text(p, "version")) else { continue };
-        if !resolved.contains(id) {
+/// The source of one `cargo tree --format {p}` line, as cargo metadata
+/// spells it without the commit: `None` for a path.
+fn tree_source(groups: &[&str]) -> Option<String> {
+    for g in groups {
+        if *g == "*" || *g == "proc-macro" {
             continue;
         }
-        let source = text(p, "source").map(|s| s.split('#').next().unwrap_or(s).to_string());
-        let copies = out.entry(name.to_string()).or_default();
-        let held = holders.remove(id).unwrap_or_default();
-        match copies.iter_mut().find(|c| c.version == version && c.source == source) {
-            Some(copy) => copy.holders.extend(held),
-            None => copies.push(Copy { version: version.to_string(), source, holders: held }),
+        if let Some(name) = g.strip_prefix("registry `").and_then(|r| r.strip_suffix('`')) {
+            return Some(format!("registry+{name}"));
         }
+        if g.contains("://") || g.starts_with("git@") {
+            return Some(format!("git+{}", g.split('#').next().unwrap_or(g)));
+        }
+        return None;
+    }
+    Some(REGISTRY.to_string())
+}
+
+/// Every crate a workspace builds, with its resolved copies, from `cargo
+/// tree --prefix depth --format {p}` output: cargo's own resolver, per
+/// target, over normal and build edges, so an optional dependency counts
+/// only where its features are on (cargo metadata unifies features across
+/// targets and dev-dependencies and lists more).
+///
+/// # Errors
+/// A line that does not read as `<depth><name> v<version>`.
+pub fn graph(tree: &str) -> Result<BTreeMap<String, Vec<Copy>>, String> {
+    let mut out: BTreeMap<String, Vec<Copy>> = BTreeMap::new();
+    let mut path: Vec<String> = Vec::new();
+    for line in tree.lines().map(str::trim_end).filter(|l| !l.is_empty()) {
+        let digits = line.len() - line.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let Ok(depth) = line[..digits].parse::<usize>() else { continue };
+        let rest = &line[digits..];
+        let bad = || format!("cargo tree: unreadable line {line:?}");
+        let (name, rest) = rest.split_once(' ').ok_or_else(bad)?;
+        let (version, rest) = rest.split_once(' ').unwrap_or((rest, ""));
+        let version = version.strip_prefix('v').ok_or_else(bad)?;
+        let groups: Vec<&str> = rest.split(" (").map(|g| g.trim().trim_start_matches('(').trim_end_matches(')')).filter(|g| !g.is_empty()).collect();
+        let source = tree_source(&groups);
+        path.truncate(depth);
+        let holder = path.last().cloned();
+        path.push(name.to_string());
+        let copies = out.entry(name.to_string()).or_default();
+        let at = copies.iter().position(|c| c.version == version && c.source == source).unwrap_or_else(|| {
+            copies.push(Copy { version: version.to_string(), source, holders: BTreeSet::new() });
+            copies.len() - 1
+        });
+        copies[at].holders.extend(holder);
     }
     out.values_mut().for_each(|copies| copies.sort());
     Ok(out)
+}
+
+/// `cargo tree` for the workspace at `manifest`, every feature and target,
+/// normal and build edges, from the manifest's directory so its
+/// `.cargo/config.toml` holds.
+///
+/// # Errors
+/// Cargo failing, with its first error line.
+pub fn tree(manifest: &Path) -> Result<String, String> {
+    let manifest = std::path::absolute(manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
+    let dir = manifest.parent().unwrap_or(Path::new("."));
+    let out = Command::new("cargo")
+        .args(["tree", "--workspace", "--all-features", "--target", "all", "-e", "normal,build"])
+        .args(["--prefix", "depth", "--format", "{p}", "--color", "never", "--manifest-path"])
+        .arg(&manifest)
+        .current_dir(dir)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("cargo tree: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        let first = err.lines().find(|l| l.starts_with("error")).unwrap_or("failed").trim().to_string();
+        return Err(format!("cargo tree for {}: {first}", manifest.display()));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// Why a crate fails.
@@ -363,7 +344,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let manifests = if options.all("manifest").is_empty() { &default[..] } else { options.all("manifest") };
     let (mut failed, mut used) = (false, BTreeSet::new());
     for manifest in manifests {
-        let resolved = metadata(Path::new(manifest), &[]).and_then(|m| graph(&m));
+        let resolved = tree(Path::new(manifest)).and_then(|t| graph(&t));
         let graph = match resolved {
             Ok(g) => g,
             Err(e) => {

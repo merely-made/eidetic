@@ -211,14 +211,14 @@ set", "Family crates, one source" (Mere's one-version plan D10, D13, D14,
   ending in `*`. `family` holds the git URL prefixes of family sources; a
   crate is family when any copy of it comes from one of those or from a path,
   and needs no row. A change to the list is a commit here and a reinstall.
-- **What is counted** is what each workspace builds: `cargo metadata
-  --all-features` from the manifest's directory (every target), walked from
-  the workspace members through normal and build dependencies. An optional
-  dependency counts only when a feature of its holder switches it on (cargo
-  metadata lists it either way), and a crate reached only through
-  dev-dependencies does not count, as cargo-deny counts duplicates.
-  `--manifest PATH`, repeatable, names each workspace root (default
-  `Cargo.toml`).
+- **What is counted** is what each workspace builds, as cargo's own
+  resolver has it: `cargo tree --workspace --all-features --target all -e
+  normal,build` from the manifest's directory. An optional dependency counts
+  only where its features are on, and a crate reached only through
+  dev-dependencies does not count. (`cargo metadata` unifies features across
+  targets and dev-dependencies and lists crates no build links: in
+  Turnstone, 13 more duplicates than cargo-deny counts.) `--manifest PATH`,
+  repeatable, names each workspace root (default `Cargo.toml`).
 - **What fails:** a set crate with two versions; a family crate with two
   versions, or with one version from two sources (two refs of one repository
   are two sources). A third-party set crate from two sources at one version

@@ -319,3 +319,18 @@ each repository skipped as dirty and each device that did not answer.
   with the same options (`house hooks --check` passes), its four `deny.toml`
   files, which held duplicate rules alone, are gone, and its four workspaces
   pass.
+- 2026-11-30, the 13 extra duplicates traced: they were not duplicates.
+  `cargo metadata` unifies features across targets and dev-dependencies, so
+  it enabled optional dependencies no build links (`turso_core` under
+  `cubecl-environment`'s `persistence`, `untrusted` 0.7 under `aws-lc-rs`);
+  `cargo tree -e normal,build --target all` reports none of them. The
+  feature-pruning walk over metadata (above) was the wrong instrument, and
+  `house convergence` now reads `cargo tree --prefix depth --format {p}`
+  instead. On Turnstone it lists 145 duplicated crates against cargo-deny's
+  144: all 144 agree, and the one more is `nb` 0.1.3 beside 1.1.0 (0.1.3
+  depends on 1.1.0 and re-exports it), under `embedded-hal` 0.2.7, outside
+  the set and not traced further. The six findings are unchanged; the tree
+  takes 7.8 s on Turnstone where metadata took about 30 s. The hook control
+  above (planted `wgpu-types`, planted path `cfg-if`, two `hashbrown`) ran
+  on the metadata version; rerun on the tree version, the two planted
+  faults were stopped again and a commit with two `hashbrown` passed.

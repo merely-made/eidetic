@@ -7,25 +7,33 @@ const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
 const GRAPHSHELL: &str = "git+https://github.com/merely-made/graphshell.git?branch=main#0123abc";
 const FORK: &str = "git+https://github.com/mark-ik/oxigraph?branch=mark-ik/0.5#4567def";
 
-/// Metadata in cargo's shape: packages as (name, version, source), and
-/// (holder index, held index) dependency edges.
-fn metadata_of(packages: &[(&str, &str, Option<&str>)], edges: &[(usize, usize)]) -> String {
-    let id = |i: usize| format!("pkg{i}");
-    let package = |(i, (name, version, source)): (usize, &(&str, &str, Option<&str>))| {
-        let source = source.map_or("null".to_string(), |s| format!("\"{s}\""));
-        format!(r#"{{"id":"{}","name":"{name}","version":"{version}","source":{source}}}"#, id(i))
-    };
-    let node = |i: usize| {
-        let deps: Vec<String> = edges.iter().filter(|(from, _)| *from == i).map(|(_, to)| format!("\"{}\"", id(*to))).collect();
-        format!(r#"{{"id":"{}","dependencies":[{}]}}"#, id(i), deps.join(","))
-    };
-    let packages_json: Vec<String> = packages.iter().enumerate().map(package).collect();
-    let nodes: Vec<String> = (0..packages.len()).map(node).collect();
-    format!(r#"{{"packages":[{}],"resolve":{{"nodes":[{}]}}}}"#, packages_json.join(","), nodes.join(","))
+/// `cargo tree --prefix depth --format {p}` output: packages as (name,
+/// version, source in metadata's spelling), and (holder index, held index)
+/// edges; a package nobody holds is a root.
+fn tree_of(packages: &[(&str, &str, Option<&str>)], edges: &[(usize, usize)]) -> String {
+    fn line(out: &mut String, depth: usize, (name, version, source): (&str, &str, Option<&str>)) {
+        let group = match source {
+            None => format!(r" (C:\work\{name})"),
+            Some(CRATES_IO) => String::new(),
+            Some(git) => format!(" ({})", git.trim_start_matches("git+")),
+        };
+        out.push_str(&format!("{depth}{name} v{version}{group}\n"));
+    }
+    fn walk(out: &mut String, at: usize, depth: usize, packages: &[(&str, &str, Option<&str>)], edges: &[(usize, usize)]) {
+        line(out, depth, packages[at]);
+        for (_, to) in edges.iter().filter(|(from, _)| *from == at) {
+            walk(out, *to, depth + 1, packages, edges);
+        }
+    }
+    let mut out = String::new();
+    for root in (0..packages.len()).filter(|i| !edges.iter().any(|(_, to)| to == i)) {
+        walk(&mut out, root, 0, packages, edges);
+    }
+    out
 }
 
 fn findings(list: &List, repo: &str, packages: &[(&str, &str, Option<&str>)], edges: &[(usize, usize)]) -> (Vec<Finding>, BTreeSet<usize>) {
-    check(list, repo, &graph(&metadata_of(packages, edges)).unwrap())
+    check(list, repo, &graph(&tree_of(packages, edges)).unwrap())
 }
 
 fn granting(repo: &str, krate: &str, version: &str) -> List {
@@ -130,47 +138,30 @@ fn a_grant_that_matches_nothing_is_not_used() {
     assert_eq!(found[0].copies.len(), 2, "the granted version is let through, the other two still fail");
 }
 
-/// A workspace member `app` (features `on`) that declares `uuid` 0.8 as
-/// `dep_decl` and holds uuid 1 outright, in cargo's detailed shape.
-fn optional_case(on: &str, dep_decl: &str, edge_kind: &str) -> String {
-    format!(
-        r#"{{"packages":[
-          {{"id":"app","name":"app","version":"0.1.0","source":null,
-            "dependencies":[{{"name":"uuid","rename":"old-uuid",{dep_decl}}},{{"name":"uuid","rename":null,"optional":false,"kind":null}}],
-            "features":{{"legacy":["dep:old-uuid"],"strong":["old-uuid/v4"],"weak":["old-uuid?/v4"]}}}},
-          {{"id":"u0","name":"uuid","version":"0.8.2","source":"{CRATES_IO}","dependencies":[],"features":{{}}}},
-          {{"id":"u1","name":"uuid","version":"1.29.3","source":"{CRATES_IO}","dependencies":[],"features":{{}}}},
-          {{"id":"stray","name":"wgpu","version":"27.0.1","source":"{CRATES_IO}","dependencies":[],"features":{{}}}},
-          {{"id":"w","name":"wgpu","version":"30.0.2","source":"{CRATES_IO}","dependencies":[],"features":{{}}}}],
-        "workspace_members":["app"],
-        "resolve":{{"nodes":[
-          {{"id":"app","features":[{on}],"deps":[
-            {{"name":"old_uuid","pkg":"u0","dep_kinds":[{{"kind":{edge_kind},"target":null}}]}},
-            {{"name":"uuid","pkg":"u1","dep_kinds":[{{"kind":null,"target":null}}]}},
-            {{"name":"wgpu","pkg":"w","dep_kinds":[{{"kind":null,"target":null}}]}}]}},
-          {{"id":"u0","features":[],"deps":[]}},{{"id":"u1","features":[],"deps":[]}},
-          {{"id":"stray","features":[],"deps":[]}},{{"id":"w","features":[],"deps":[]}}]}}}}"#
-    )
-}
-
 #[test]
-fn an_optional_dependency_counts_only_when_a_feature_switches_it_on() {
-    let optional = r#""optional":true,"kind":null"#;
-    let found = |on: &str, decl: &str, kind: &str| check(&List::shipped(), "app", &graph(&optional_case(on, decl, kind)).unwrap()).0;
-    assert!(found("", optional, "null").is_empty(), "listed by cargo metadata, not built");
-    assert!(found(r#""weak""#, optional, "null").is_empty(), "a weak reference does not switch it on");
-    assert_eq!(found(r#""legacy""#, optional, "null")[0].name, "uuid");
-    assert_eq!(found(r#""strong""#, optional, "null")[0].name, "uuid");
-    assert_eq!(found("", r#""optional":false,"kind":null"#, "null")[0].name, "uuid");
-}
-
-#[test]
-fn dev_only_and_unreached_packages_do_not_count() {
-    let required = r#""optional":false,"kind":"dev""#;
-    let graph = graph(&optional_case("", required, r#""dev""#)).unwrap();
-    assert_eq!(graph["uuid"].len(), 1, "the dev-only copy is left out");
-    assert_eq!(graph["wgpu"].len(), 1, "a package no member reaches is left out");
-    assert!(check(&List::shipped(), "app", &graph).0.is_empty());
+fn cargo_tree_lines_read_with_their_sources_and_holders() {
+    let text = r"0app v0.1.0 (C:\work\app)
+1async-trait v0.1.92 (proc-macro)
+2syn v2.0.119
+1cambium v0.3.0 (https://github.com/merely-made/graphshell.git?branch=main#5b9ae8cd)
+2syn v2.0.119 (*)
+1inhouse v1.0.0 (registry `mirror`)
+0tool v0.2.0 (/home/me/tool)
+1cambium v0.3.0 (https://github.com/merely-made/graphshell.git?branch=main#5b9ae8cd) (*)
+";
+    let g = graph(text).unwrap();
+    assert_eq!(g["app"][0].source, None);
+    assert_eq!(g["tool"][0].source, None);
+    assert_eq!(g["async-trait"][0].source.as_deref(), Some(CRATES_IO));
+    assert_eq!(g["inhouse"][0].source.as_deref(), Some("registry+mirror"));
+    let cambium = &g["cambium"];
+    assert_eq!(cambium.len(), 1, "one copy, seen twice");
+    assert_eq!(cambium[0].source.as_deref(), Some("git+https://github.com/merely-made/graphshell.git?branch=main"));
+    assert_eq!(cambium[0].holders, BTreeSet::from(["app".to_string(), "tool".to_string()]));
+    assert_eq!(g["syn"][0].holders, BTreeSet::from(["async-trait".to_string(), "cambium".to_string()]));
+    assert!(g["app"][0].holders.is_empty());
+    assert!(graph("0app 0.1.0\n").is_err());
+    assert!(graph("warning: nothing\n").unwrap().is_empty());
 }
 
 #[test]
@@ -181,5 +172,4 @@ fn a_grant_carries_who_and_until() {
     let list = List::parse(&format!("{base}by = \"Mark\"\nuntil = \"servo moves\"\n")).unwrap();
     assert_eq!(list.grants, [Grant { repo: "turnstone".into(), krate: "accesskit".into(), version: "0.24.1".into() }]);
     assert!(List::parse("family = []\n[[group]]\nname = \"empty\"\ncrates = []\n").is_err());
-    assert!(graph("{}").is_err());
 }
