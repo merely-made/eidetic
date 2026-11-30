@@ -42,10 +42,24 @@ crates = ["uuid"]
 
 # An exception Mark has granted: one version of a set crate let through in one
 # repository. A grant that no longer matches fails that repository's hook.
-#
-# [[grant]]
-# repo = "turnstone"
-# crate = "accesskit"
-# version = "0.24.1"
-# by = "Mark, 2026-12-01: \"...\""
-# until = "servo moves to accesskit 0.25"
+
+[[grant]]
+repo = "turnstone"
+crate = "accesskit"
+version = "0.24.1"
+by = "Mark, 2026-11-30 (convergence D12): \"Grant until upstream moves\""
+until = "servo and its crates (0.8.0, their latest) move to accesskit 0.25"
+
+[[grant]]
+repo = "turnstone"
+crate = "uuid"
+version = "0.8.2"
+by = "Mark, 2026-11-30 (convergence D12): \"Grant until upstream moves\""
+until = "ipc-channel (0.23.1, its latest) moves to uuid 1"
+
+[[grant]]
+repo = "genet"
+crate = "uuid"
+version = "0.8.2"
+by = "Mark, 2026-11-30 (convergence D12): \"Grant until upstream moves\""
+until = "ipc-channel (0.23.1, its latest) moves to uuid 1"

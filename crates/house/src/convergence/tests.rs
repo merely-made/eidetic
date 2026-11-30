@@ -38,6 +38,7 @@ fn findings(list: &List, repo: &str, packages: &[(&str, &str, Option<&str>)], ed
 
 fn granting(repo: &str, krate: &str, version: &str) -> List {
     let mut list = List::shipped();
+    list.grants.clear();
     list.grants.push(Grant { repo: repo.into(), krate: krate.into(), version: version.into() });
     list
 }
@@ -45,7 +46,10 @@ fn granting(repo: &str, krate: &str, version: &str) -> List {
 #[test]
 fn the_shipped_list_reads_and_its_rows_match_by_name_or_prefix() {
     let list = List::shipped();
-    assert!(list.grants.is_empty() || list.grants.iter().all(|g| !g.repo.is_empty()));
+    assert!(list.grants.iter().all(|g| !g.repo.is_empty()));
+    for g in &list.grants {
+        assert!(list.group_of(&g.krate).is_some(), "a grant names a set crate: {}", g.krate);
+    }
     assert_eq!(list.group_of("wgpu-core"), Some("wgpu and naga"));
     assert_eq!(list.group_of("naga"), Some("wgpu and naga"));
     assert_eq!(list.group_of("stylo_dom"), Some("taffy and stylo"));

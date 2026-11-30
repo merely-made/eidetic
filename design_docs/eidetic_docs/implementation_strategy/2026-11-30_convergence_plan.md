@@ -119,6 +119,48 @@ All measurements are at each repository's `origin/main` on 2026-11-30
 
   Links: draws on convergence D4 · plans convergence P2 · summary house reads holders' newer releases from the crates.io sparse index through curl.
 
+- **convergence D11, our own holders are fixed now (Mark, 2026-11-30):**
+  the survey of every shipped workspace found eight failing crates in five
+  workspaces; three are held by family crates in other repositories
+  (Turnstone's `taffy` 0.11.0-experimental under `incipit` in Graphshell, its
+  `servo-media-*` 0.2.0 from Genet's git under `redshank-playback` in
+  Woodshed, and Murm's `redb` 2.6.4 under `misfin` in Errand). "Fix them now
+  (Recommended)": each holder moves in its own repository, gates green, then
+  pushed. Against granting now and fixing later, and sizing each with Mark
+  first.
+
+  Links: draws on mere:one-version D10 · plans convergence P3 · summary Family holders of set and family duplicates are moved in their own repositories, not granted.
+
+- **convergence D12, third-party holders at their latest are granted (Mark,
+  2026-11-30):** "Grant until upstream moves (Recommended)". `accesskit`
+  0.24.1 in Turnstone (servo 0.8.0) and `uuid` 0.8.2 in Genet and Turnstone
+  (`ipc-channel` 0.23.1) are grants in `convergence.toml`, each naming what
+  removes it. Against taking the two off the set, and forking the holders.
+
+  Links: draws on convergence D5, mere:one-version D16 · plans convergence P3 · summary accesskit 0.24.1 and uuid 0.8.2 are granted until servo and ipc-channel move.
+
+- **convergence D13, the turquet oracle is questioned (Mark, 2026-11-30):**
+  Cleromancy's `deny.toml` calls the published `turquet` 0.1.0 beside the
+  in-repo 0.17.0 deliberate. Mark: "I don't think that's deliberate. If it
+  is, i question the plan there. It's probably receipt fetishism and
+  unnecessary checks that don't hold up logically to what we need the crate
+  to do." Offered a standing grant (recommended), renaming the oracle, or
+  retiring it; none was taken. The arrangement is to be traced in
+  Cleromancy and brought back before anything is granted or removed.
+
+  Links: contradicts convergence D5 · plans convergence P3 · summary The published turquet beside the in-repo one is questioned, not granted; Cleromancy's reason is to be traced.
+
+- **convergence D14, adoption runs everywhere, no repository skipped (Mark,
+  2026-11-30):** "No skip, go for it. Worktree if a file you need to edit is
+  being edited. If it's just uncommitted changes waiting in the wings, then it
+  should just be committed." Every repository adopts the hook in one pass;
+  where another session is editing a file adoption must change, adoption
+  happens in a worktree off `origin/main`; uncommitted work nobody is
+  editing is committed as the sweep rule in `~/.claude/CLAUDE.md` says.
+  Against skipping busy repositories, and one repository first.
+
+  Links: draws on convergence D6 · plans convergence P3 · summary Adoption goes to every repository at once, through a worktree only where an edited file is in use.
+
 ## Findings (2026-11-30)
 
 **What the gate carries today.** 29 `deny.toml` files in 17 repositories, all
