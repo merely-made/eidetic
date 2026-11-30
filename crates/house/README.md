@@ -12,6 +12,7 @@ house hooks [--no-decisions] [--bans DIR]... [--patches] [--clippy ARGS]... | ho
 house cycles [--family-dir DIR | --remote] [--repo NAME]... [--allowlist PATH] [--dev-warn] [--strict-locks] [--verbose] [--json]
 house doc-audit [--json] [--root DIR] [--docs DIR] [--ledger DIR] [--snapshot PATH] [--corrections PATH] [--moved-out PATH] [--receipt-relocations PATH] [--workspace DIR] [--snapshot-sha256 HEX]
 house patches --from URL [--branch BRANCH] [--forks PREFIX] [--manifest PATH]... [--family-dir DIR | --remote] | house patches --check [--family-dir DIR | --remote]
+house convergence [--manifest PATH]... [--repo NAME] [--all] | house convergence --list
 ```
 
 ## line-ceiling and decisions
@@ -195,3 +196,39 @@ hand-copied rows; one more thing `house` does."
   branch as every family row does; a commit in it would go stale with every
   upstream commit and fail the check for nothing. `--check` compares with the
   table at the fetched `origin/<branch>`, so it is as fresh as the last fetch.
+## convergence
+
+`house convergence` fails when a crate of the *convergence set* resolves at
+two versions, or a family crate arrives from two sources. Any other duplicate
+passes: those are the watch list. The owner's rulings: "Two tiers", "Seam
+set", "Family crates, one source" (Mere's one-version plan D10, D13, D14,
+2026-11-28) and "house checks it itself" (Eidetic's convergence plan D1,
+2026-11-30).
+
+- **The list** is [`src/convergence.toml`](src/convergence.toml), compiled
+  in; `--list` prints it. A `[[group]]` names crates by name or by a prefix
+  ending in `*`. `family` holds the git URL prefixes of family sources; a
+  crate is family when any copy of it comes from one of those or from a path,
+  and needs no row. A change to the list is a commit here and a reinstall.
+- **What is counted** is what each workspace builds: `cargo metadata
+  --all-features` from the manifest's directory (every target), walked from
+  the workspace members through normal and build dependencies. An optional
+  dependency counts only when a feature of its holder switches it on (cargo
+  metadata lists it either way), and a crate reached only through
+  dev-dependencies does not count, as cargo-deny counts duplicates.
+  `--manifest PATH`, repeatable, names each workspace root (default
+  `Cargo.toml`).
+- **What fails:** a set crate with two versions; a family crate with two
+  versions, or with one version from two sources (two refs of one repository
+  are two sources). A third-party set crate from two sources at one version
+  passes. Each failure names the crate, its group, and every copy with its
+  source and up to four of the packages that hold it. Exit 1; 2 for a cargo
+  or usage error.
+- **A grant** is the owner letting one version of a crate through in one
+  repository: a `[[grant]]` row with `repo`, `crate`, `version`, `by` (his
+  words and the date) and `until`. The repository is `--repo`, else the last
+  segment of the checkout's origin URL. A grant that lets nothing through in
+  any workspace checked fails that repository, so it leaves when its
+  duplicate does.
+- **`--all`** also prints every duplicated crate with its versions and
+  sources, one line each, set or not. The exit code is unchanged.

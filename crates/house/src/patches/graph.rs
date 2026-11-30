@@ -54,12 +54,22 @@ pub fn used_in(metadata: &str, rows: &[Row]) -> Result<BTreeSet<String>, String>
 /// # Errors
 /// Cargo failing, with its first error line.
 pub fn used(manifest: &Path, rows: &[Row]) -> Result<BTreeSet<String>, String> {
+    used_in(&metadata(manifest, &config_args(rows))?, rows)
+}
+
+/// `cargo metadata` for the workspace at `manifest`, with `extra` arguments,
+/// run from the manifest's directory so its `.cargo/config.toml` holds;
+/// every target and feature, as the lock's resolve.
+///
+/// # Errors
+/// Cargo failing, with its first error line.
+pub fn metadata(manifest: &Path, extra: &[String]) -> Result<String, String> {
     let manifest = std::path::absolute(manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
     let dir = manifest.parent().unwrap_or(Path::new("."));
     let out = Command::new("cargo")
         .args(["metadata", "--format-version", "1", "--all-features", "--manifest-path"])
         .arg(&manifest)
-        .args(config_args(rows))
+        .args(extra)
         .current_dir(dir)
         .stdin(Stdio::null())
         .output()
@@ -69,5 +79,5 @@ pub fn used(manifest: &Path, rows: &[Row]) -> Result<BTreeSet<String>, String> {
         let first = err.lines().find(|l| l.starts_with("error")).unwrap_or("failed").trim().to_string();
         return Err(format!("cargo metadata for {}: {first}", manifest.display()));
     }
-    used_in(&String::from_utf8_lossy(&out.stdout), rows)
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }

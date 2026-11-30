@@ -1,0 +1,308 @@
+# Convergence plan: house checks the convergence set and writes the watch list
+
+**Status (2026-11-30):** in progress (Mark: "We can do the plan"). Nine
+forks are answered (D1 to D9). P0 is built (see Progress); P1 is next. Ahead of P4, the fleet was
+brought level by hand that day: `house` on T-PC, S-PC, Q-PC, the M4 and Y-PC,
+clean checkouts fast-forwarded, and 19 clean merged worktrees and 28 merged
+branches removed on T-PC and Q-PC.
+
+Mere's one-version plan
+(`mere/design_docs/mere_docs/implementation_strategy/2026-11-13_one_version_plan.md`,
+D10 to D16, 2026-11-28) split "no duplicates" in two. A short *convergence
+set* of crates stays denied in the commit hook, and a family crate may come
+from one source only. Every other duplicate is a *watch list* that `house`
+writes and a weekly session sweeps. This plan is the `house` work that makes
+that true; adopting it in each repository is the one-version plan's P0 and P4.
+
+All measurements are at each repository's `origin/main` on 2026-11-30
+(Eidetic `955c134`, Mere `9a23c1e02`), with cargo-deny 0.20.2.
+
+## Decisions
+
+- **convergence D1, house checks the set (Mark, 2026-11-30):** "house checks
+  it itself (Recommended)". A `house` command resolves the graph as `house
+  patches` does, matches the list's patterns, and fails on a second version
+  of a set crate or a second source of a family crate. No rows are generated
+  per repository. cargo-deny stays only where a `deny.toml` carries other
+  rules, with duplicates allowed. Against generated cargo-deny `deny` rows
+  per workspace.
+
+  Links: draws on mere:one-version D10, mere:one-version D14 · plans convergence P0, P1 · summary house checks the convergence set from the resolved graph; cargo-deny keeps only the other rules.
+
+- **convergence D2, the list is compiled in (Mark, 2026-11-30):** "A TOML
+  file compiled into house (Recommended)". `crates/house/src/convergence.toml`
+  ships inside the binary like the hook template; a change to the set is one
+  Eidetic commit and a `house` reinstall. Against reading it from Eidetic's
+  `origin/main` at run time, and a drift-checked copy in each repository.
+
+  Links: draws on mere:one-version D13 · plans convergence P0 · summary The convergence list is one TOML file compiled into house.
+
+- **convergence D3, what family means (Mark, 2026-11-30):** "merely-made git
+  or a family path (Recommended)". A crate is family when any copy of it
+  comes from a `merely-made` git URL or from a path inside a family
+  checkout. A `mark-ik` fork is third-party: beside its registry original it
+  is caught only when the crate is in the set and the versions differ.
+  Against counting `mark-ik` forks as family, and `merely-made` git only.
+
+  Links: draws on mere:one-version D14 · plans convergence P0 · summary Family is a merely-made git source or a path in a family checkout; mark-ik forks are third-party.
+
+- **convergence D4, one generated file per workspace (Mark, 2026-11-30):**
+  "One generated file per workspace (Recommended)". `deny.toml` loses its
+  duplicate skip rows. `house` writes `duplicates.toml` beside each
+  `deny.toml`: each duplicate, its holders, and whether a holder has a newer
+  release or is family. The weekly sweep rewrites and commits it. Against a
+  generated skip block inside `deny.toml`, and no file with a report only.
+
+  Links: draws on mere:one-version D12, mere:one-version D15 · plans convergence P2 · summary The watch list is duplicates.toml beside each deny.toml, written by house.
+
+- **convergence D5, grants sit in the compiled list (Mark, 2026-11-30):** "In
+  the compiled list". Every exception Mark grants for a set crate is a row in
+  `convergence.toml` naming the repository it applies to, so one place shows
+  them all and a grant reaches a hook with the next `house` install. Against
+  a hand-written grants file in the repository that needs it (recommended),
+  and a skip row left in `deny.toml`.
+
+  Links: draws on mere:one-version D10 · plans convergence P0 · summary Granted exceptions are rows in the compiled convergence list, each naming its repository.
+
+- **convergence D6, one scope everywhere (Mark, 2026-11-30):** "Every shipped
+  workspace, every feature (Recommended)". The set check covers the root and
+  every nested workspace that ships, with every feature on, in every
+  repository; what the eleven root-only repositories then surface comes to
+  Mark. Against each repository keeping its present scope, and every
+  workspace with default features.
+
+  Links: draws on mere:one-version D11 · plans convergence P1, P3 · summary The set check runs over every shipped workspace with every feature, in every repository.
+
+- **convergence D7, the sweep and the fleet (Mark, 2026-11-30):** asked where
+  the weekly sweep runs: "Sweep this laptop's checkouts and all reachable
+  fleet devices (the ones we ssh into and whatnot, linked by my root id here,
+  right?)". Shown that the list is the same on every machine and that only
+  this laptop and T-PC have `house`: "Compute once then bring devices
+  current, however, RPC is currently down and SPC is up, but I wouldn't
+  expect it to do much and you can install house on all of them I would say.
+  And yes, i did mean persona". So the list is computed and pushed once, from
+  this laptop's checkouts, a repository with another session's uncommitted
+  work skipped and listed; then each reachable device (this laptop's SSH
+  hosts, reached with the personae agent's key) gets `house` installed or
+  updated and every clean checkout fast-forwarded, and the report names what
+  was dirty, behind or unreachable. Against a cloud session on fresh clones
+  (recommended), worktrees on this laptop, and a full sweep on every device.
+
+  Links: draws on mere:one-version D15, convergence D2, convergence D5 · plans convergence P4 · summary The sweep computes the list once on the laptop, then installs house and fast-forwards clean checkouts on each reachable fleet device.
+
+- **convergence D8, the sweep pushes (Mark, 2026-11-30):** "Push to main,
+  report after (Recommended)". The sweep pushes its one-file commit to each
+  repository's main and the report lists what it pushed. Against a branch
+  per repository for Mark to merge, and reporting only at first.
+
+  Links: draws on mere:one-version D15 · plans convergence P4 · summary The weekly sweep pushes its duplicates.toml commits to main and reports afterwards.
+
+- **convergence D9, Sundays at 6:00 Eastern, every device (Mark, 2026-11-30):**
+  "The others, let's get them all on the level. Install house, feel free to
+  pull when the local checkouts are stale, and let's reconcile stray
+  worktrees and branches with main before merge/prune. Sundays at 6:00AM
+  Eastern?" and "for the inaugural run, when we have it set up, we can run it
+  once". The weekly run is Sunday 06:00 America/New_York and runs once when
+  it is first set up; every reachable device gets `house`, Y-PC included; on
+  a device it also removes a worktree or branch that is clean and holds
+  nothing beyond main, and lists the rest.
+
+  Links: draws on convergence D7 · plans convergence P4 · summary The sweep runs Sundays at 06:00 Eastern and once at set-up, installs house everywhere, and prunes only clean worktrees and branches already in main.
+
+## Findings (2026-11-30)
+
+**What the gate carries today.** 29 `deny.toml` files in 17 repositories, all
+`multiple-versions = "deny"`, hold 940 skip rows over 206 crates (780 over 205
+in the 17 root files). Their reasons say a holder is at its latest release 556
+times, that a newer release drops the duplicate 180 times, and that the holder
+is family 62 times. Since 2026-11-12, 160 of 1824 family commits touched a
+`deny.toml`. Seven files carry a rule other than duplicates (Dramatis, Genet,
+Graphshell's `host`, Mere, Murm, Retinue, Turnstone); the other 22 exist for
+duplicates alone.
+
+**The hooks differ in scope.** Five repositories run `house hooks --bans`
+(every shipped workspace, every feature: Eidetic, Knot, Murm, Retinue,
+Turnstone). Eleven run `--deny` (the root, default features). Netrender runs
+no bans pass, and five carry an older hand-written hook file. Genet's commit
+`df4676d20c9` records a `spin` pair that appears only under `--all-features`,
+which its hook does not run.
+
+**What cargo-deny can do**, on a throwaway workspace holding two `hashbrown`,
+three `getrandom`, and `cfg-if` 1.0.5 from both a path and the registry; a
+control with `multiple-versions = "deny"` and nothing else failed on all four
+duplicated names:
+
+- `multiple-versions = "allow"` with `deny = [{ crate = "hashbrown",
+  deny-multiple-versions = true }]` fails on `hashbrown` alone.
+- One version from two sources counts as a duplicate ("found 2 duplicate
+  entries for crate 'cfg-if'"), for any crate named; it cannot tell a family
+  crate from a third-party one.
+- A `skip` row lets a named crate through.
+- Under `allow`, a skip that matches nothing still fails with `-D
+  unmatched-skip`.
+- `-A duplicate` on the command line turns a configured `deny` off.
+- A `deny` row takes an exact crate name. Turnstone's graph holds 232 family
+  packages and 88 names matching the set's patterns, so generated rows would
+  number about 320 there and change with every new family crate (D1).
+
+**Set crates skipped today** (they come to Mark when the check lands,
+one-version D13): `accesskit` 0.24.1 in Turnstone (servo), `uuid` 0.8.2 in
+Genet and Turnstone (`ipc-channel`), `redb` 2.6.4 in Murm (misfin), and
+Turnstone's `taffy` 0.11.0-experimental-cache-fix.3.
+
+**Two-source cases seen:** Turnstone's skip for `regress` 0.11.1 "from
+crates.io and merely-made/genet"; Cleromancy's published `turquet` 0.1.0
+beside its in-repo 0.17.0, marked deliberate. Local locks of 2026-11-16 also
+show `light-file-dialog` 3.21.3 from crates.io and from Graphshell's git in
+Cleromancy and Knot; those locks may be stale and P1's first run settles it.
+
+**What house already has:** `patches/graph.rs` resolves a workspace with
+`cargo metadata --all-features` from the manifest's directory and reads
+package names and sources; `hooks.rs` renders one bans pass per `--bans DIR`;
+`cycles/discover.rs` names a checkout's family by its `merely-made` origin.
+`house` depends on `regex`, `serde`, `serde_json`, `toml` and `sha2`, and has
+no HTTP client.
+
+**The fleet**, probed over SSH from the laptop: T-PC (Linux, 18 repositories,
+`house` installed), S-PC (Linux, 7, none), Q-PC (Intel macOS, 28 entries
+under `~/Code/repos`, none), the M4 iMac (31, none), Y-PC (Linux, no
+repositories, none); R-PC is down (Mark), and X-PC answered neither by name
+nor at its recorded address. Hooks call `house` from the
+PATH, so a machine without it runs none of them, and a machine with an old
+one enforces an old list (D2, D5).
+
+**cargo metadata lists optional dependencies that are off** (found building
+P0). Turnstone's `bevy_reflect` 0.19.1 has an edge to `wgpu-types` 29.0.4 in
+`resolve.nodes` although its `wgpu-types` feature is not among the node's
+enabled features; cargo-deny prunes such edges and reports no duplicate. A
+check over raw metadata would have failed Turnstone on a crate it does not
+build. `house convergence` therefore walks from the workspace members and
+follows an optional dependency only when an enabled feature of its holder
+names it (`dep:x`, or `x/feature` without `?`), and leaves out crates reached
+only through dev-dependencies, which is cargo-deny's default.
+
+## Target shape
+
+Working names; both are plain and can change before P0 lands.
+
+- **`convergence.toml`** (in `crates/house/src`, compiled in): the set as
+  name patterns by group (wgpu and naga, p2panda, the ox* crates, taffy and
+  stylo, redb and turso, winit, accesskit, raw-window-handle, uuid), the
+  family rule's source prefixes, and the grants (D5): repository, crate and
+  version, Mark's words and the date, and what removes it. Family crates need
+  no pattern: D3 finds them by source.
+- **`house convergence [--manifest PATH]...`** (the hook's check): resolves
+  each workspace, then fails, naming the crate, its versions, its sources and
+  the packages that hold each, when a set crate has two versions or a family
+  crate has two sources. A watch-list duplicate is not printed.
+- **`house duplicates [--manifest PATH]... `** (the sweep's writer): writes
+  `duplicates.toml` beside each workspace's `deny.toml` or manifest, one
+  entry per duplicated crate outside the set, with its holders and each
+  holder's class (family, a newer release drops it, at its latest release, a
+  newer release still needs it), and prints the first two classes as the work
+  queue. No hook checks this file.
+- **`house hooks`**: `--bans DIR` renders the `house convergence` pass in
+  place of the cargo-deny duplicate pass, and every repository names its root
+  and each nested workspace that ships (D6). The cargo-deny pass remains for a
+  workspace whose `deny.toml` has other rules, without `-D unmatched-skip`.
+
+## Phases
+
+**P0. The list and the check.** `convergence.toml`, its reader, and `house
+convergence` over `cargo metadata` output.
+Done when: tests over recorded metadata show a second version of a set crate
+fails; a second source of a family crate at one version fails; a third-party
+set crate from two sources at one version passes; a duplicate outside the set
+passes; a grant lets its crate through in the repository it names and no
+other, and a grant matching nothing fails there; and the time of one run on
+Turnstone's root is recorded beside the cargo-deny pass it replaces.
+
+**P1. The hook.** `house hooks` renders the new pass; Eidetic adopts it
+first, in its four workspaces.
+Done when: `house hooks --check` passes in Eidetic; in a scratch workspace a
+planted second `wgpu` and a planted second source of a family crate each
+stop a real commit, and a planted second `hashbrown` does not; Eidetic's four
+`deny.toml` files are gone or carry no duplicate rows.
+
+**P2. The watch list.** `house duplicates`, including how it learns a
+holder's newer releases (open question below).
+Done when: run on Eidetic, Mere and Turnstone from fresh resolves, every
+crate skipped in their `deny.toml` today is in the generated file or is no
+longer duplicated, and each generated class agrees with the hand-written
+reason on a sample of twenty rows, the disagreements listed.
+
+**P3. Adoption** is the one-version plan's P4, repository by repository: the
+hook file from the new `house` naming every shipped workspace (D6),
+`duplicates.toml` written, duplicate skip rows and their header text removed,
+and the set crates skipped today, with whatever the wider scope surfaces,
+brought to Mark as grants or removals.
+
+**P4. The weekly session** (one-version D15; D7, D8): a scheduled task on the
+laptop. It fetches, runs `house duplicates` in each clean checkout at
+`origin/main`, commits and pushes the file where it changed, then over SSH
+installs or updates `house` on each reachable device and fast-forwards its
+clean checkouts.
+Done when: one scheduled run has pushed its commits, every device that
+answered reports the same `house` version as the laptop, and the report names
+each repository skipped as dirty and each device that did not answer.
+
+## Open questions
+
+- Y-PC has no C compiler and no passwordless `sudo`, so `cargo install` fails
+  there; on 2026-11-30 it took T-PC's binary by copy. Mark installs `gcc`
+  there, or the sweep keeps copying.
+- `prek` is on the laptop and T-PC only, so hooks are installed nowhere else.
+
+- How `house duplicates` reads a holder's newer releases and their
+  requirements: the registry's sparse index over HTTP (a new dependency),
+  `cargo info` as a subprocess, or cargo's local index cache. Settled in P2
+  with a timing on Turnstone's holders.
+
+## What could invalidate this plan
+
+- `cargo metadata --all-features` on the largest graph (Turnstone, 2162
+  packages) costing much more in the hook than the cargo-deny pass it
+  replaces. P0 measures it.
+- A set pattern matching a crate that is duplicated for a reason nobody can
+  remove (a `wgpu-*` or `ox*` helper held by a third party at its latest
+  release). Each such case is a grant for Mark, and many of them would mean
+  the pattern is too wide.
+- The family rule firing on a deliberate oracle arrangement more often than
+  the two cases known (`regress`, `turquet`).
+- Grants arriving often. Each is an Eidetic commit and a `house` install on
+  every machine before the repository's hook passes (D5); if that becomes a
+  weekly event the grants' home goes back to Mark.
+- `cargo install --git` of `house` failing on a device that cannot reach the
+  Eidetic repository with its own credentials. P4's first run finds out.
+
+## Progress
+
+- 2026-11-30, P0: `crates/house/src/convergence.toml`, `convergence.rs` and
+  its tests; `patches/graph.rs` gives both commands one `cargo metadata`
+  call. The crate's 70 unit tests and 9 integration tests pass and clippy is
+  quiet. Fourteen of them are the check's: each line of P0's done-condition,
+  the optional-dependency and dev-only pruning, and the list's patterns
+  (`oxc_ast`, `oxipng` and `uuid-simd` stay outside the set).
+- Real runs with the built binary. A scratch workspace with `cfg-if` 1.0.5
+  from a path and from crates.io, two `hashbrown` and three `getrandom`:
+  fails on `cfg-if` alone (family, two sources); with a second `uuid`
+  planted, fails on both; with the path copy removed, exits 0 while the
+  `hashbrown` and `getrandom` duplicates remain. Eidetic's four workspaces
+  pass, in 4.1 s warm (8 min 55 s on the first run, which resolved and
+  fetched from nothing).
+- Turnstone's root, 2163 packages: 32.7 s, beside 23.3 s for the cargo-deny
+  pass it replaces (one run each, warm). It fails on six crates, all of them
+  skip rows today: `accesskit` 0.24.1, `taffy`
+  0.11.0-experimental-cache-fix.3 and `uuid` 0.8.2 (the three known), and
+  `servo-media-player`, `servo-media-streams` and `servo-media-traits` 0.2.0
+  from Genet's git beside 0.8.0 from crates.io, which are family by D3. All
+  six come to Mark at Turnstone's adoption (P3).
+- Agreement with cargo-deny on Turnstone: every one of the 144 crate names
+  its `deny.toml` skips is one `house convergence --all` lists as duplicated.
+  `house` lists 13 more that cargo-deny does not count (`allocator-api2`,
+  `dirs`, `fastbloom`, `intrusive-collections`, `linux-raw-sys`, `nb`,
+  `owo-colors`, `rand_pcg`, `rustix`, `strum`, `strum_macros`,
+  `unicode-width`, `untrusted`); none is in the set, so the hook's result is
+  the same, and the cause is not traced. P2 settles it before the watch list
+  is written from this graph. `--all` was added for this comparison and is
+  P2's starting point.

@@ -1,0 +1,51 @@
+# The convergence set: crates whose types or resources cross family seams.
+# Two versions of one fail the commit hook (`house convergence`), and so does
+# a family crate arriving from two sources. Every other duplicate is the watch
+# list. Rulings: Mere's one-version plan D10, D13, D14; Eidetic's convergence
+# plan D2, D3, D5. A change here reaches a hook with the next `house` install.
+
+# A crate is family when any copy of it comes from a path or from a git URL
+# starting with one of these.
+family = ["https://github.com/merely-made/"]
+
+# A name, or a prefix ending in `*`. Family crates need no row.
+[[group]]
+name = "wgpu and naga"
+crates = ["wgpu", "wgpu-*", "naga", "naga-*"]
+
+[[group]]
+name = "p2panda"
+crates = ["p2panda-*"]
+
+[[group]]
+name = "the ox crates"
+crates = [
+  "oxigraph", "oxrdf", "oxrdfio", "oxrdfxml", "oxttl", "oxjsonld", "oxsdatatypes", "oxilangtag", "oxiri",
+  "sparesults", "spareval", "spargebra", "sparopt",
+]
+
+[[group]]
+name = "taffy and stylo"
+crates = ["taffy", "stylo", "stylo_*", "selectors"]
+
+[[group]]
+name = "storage engines"
+crates = ["redb", "turso", "turso_*"]
+
+[[group]]
+name = "windowing"
+crates = ["winit", "winit-*", "accesskit", "accesskit_*", "raw-window-handle"]
+
+[[group]]
+name = "identifiers"
+crates = ["uuid"]
+
+# An exception Mark has granted: one version of a set crate let through in one
+# repository. A grant that no longer matches fails that repository's hook.
+#
+# [[grant]]
+# repo = "turnstone"
+# crate = "accesskit"
+# version = "0.24.1"
+# by = "Mark, 2026-12-01: \"...\""
+# until = "servo moves to accesskit 0.25"
