@@ -1,7 +1,7 @@
 # Convergence plan: house checks the convergence set and writes the watch list
 
 **Status (2026-11-30):** in progress (Mark: "We can do the plan"). Nine
-forks are answered (D1 to D9). P0 and P1 are built and Eidetic runs the new hook (see Progress); P2 is next. Ahead of P4, the fleet was
+forks are answered (D1 to D9). P0, P1 and P2 are built and Eidetic runs the new hook and carries its watch list (see Progress); P3 (adoption, with Mark's grants) is next. Ahead of P4, the fleet was
 brought level by hand that day: `house` on T-PC, S-PC, Q-PC, the M4 and Y-PC,
 clean checkouts fast-forwarded, and 19 clean merged worktrees and 28 merged
 branches removed on T-PC and Q-PC.
@@ -108,6 +108,16 @@ All measurements are at each repository's `origin/main` on 2026-11-30
   nothing beyond main, and lists the rest.
 
   Links: draws on convergence D7 · plans convergence P4 · summary The sweep runs Sundays at 06:00 Eastern and once at set-up, installs house everywhere, and prunes only clean worktrees and branches already in main.
+
+- **convergence D10, the index through curl (Mark, 2026-11-30):** asked how
+  `house duplicates` reads a holder's newer releases, with `cargo info`
+  timed at 34.6 s for six holders and showing only the latest version: "curl
+  subprocess (Recommended)". `house` fetches each holder's crates.io
+  sparse-index file with `curl`, as it already runs `git` and `cargo`, and
+  reads every version's requirements from it. Against an HTTP client crate
+  in `house` (a TLS stack, with `ring`'s own duplicates) and `cargo info`.
+
+  Links: draws on convergence D4 · plans convergence P2 · summary house reads holders' newer releases from the crates.io sparse index through curl.
 
 ## Findings (2026-11-30)
 
@@ -248,15 +258,11 @@ each repository skipped as dirty and each device that did not answer.
 
 ## Open questions
 
-- Y-PC has no C compiler and no passwordless `sudo`, so `cargo install` fails
-  there; on 2026-11-30 it took T-PC's binary by copy. Mark installs `gcc`
-  there, or the sweep keeps copying.
-- `prek` is on the laptop and T-PC only, so hooks are installed nowhere else.
+- Y-PC has no C compiler and `sudo` there needs Mark's password, so `cargo
+  install` fails; it takes `house` and `prek` by copy until he installs
+  `gcc` (he authorized it on 2026-11-30). `prek` 0.5.12 is on all six
+  machines and `prek install` ran in every clone with a hook file.
 
-- How `house duplicates` reads a holder's newer releases and their
-  requirements: the registry's sparse index over HTTP (a new dependency),
-  `cargo info` as a subprocess, or cargo's local index cache. Settled in P2
-  with a timing on Turnstone's holders.
 
 ## What could invalidate this plan
 
@@ -334,3 +340,28 @@ each repository skipped as dirty and each device that did not answer.
   above (planted `wgpu-types`, planted path `cfg-if`, two `hashbrown`) ran
   on the metadata version; rerun on the tree version, the two planted
   faults were stopped again and a commit with two `hashbrown` passed.
+- 2026-11-30, P2: `house duplicates` (`src/duplicates.rs` and its tests,
+  `semver` added to `house`), reading holders' releases through `curl`
+  (D10). Run from fresh resolves on Eidetic, and on detached scratch
+  worktrees of Mere (`9b6e1679d`) and Turnstone (`5b7f32c6`) main: 9.5 s for
+  Mere, 61 s for Turnstone (139 crates). Every crate the three `deny.toml`
+  files skip is in the generated file, is one of Turnstone's six convergence
+  findings, or is no longer duplicated (Mere's `foldhash` 0.1.5 and
+  `hashbrown` 0.14.5, stale rows its root-only hook never reached).
+- Classes against the hand-written reasons, every holder a reason tags
+  (more than the twenty asked): Eidetic 5 agree and 1 differs, Turnstone
+  112 agree and 17 differ. Checked by hand against the index, the
+  differences are stale reasons: `wasmtime` is now 51.0.0, its newest
+  release, where the row says 45.0.3 and "still needs it"; `jsonschema`
+  0.63.2 has been released and still requires `getrandom` ^0.3.4 (on wasm32)
+  where the row says "latest". The rest are of those two kinds, plus
+  `bindgen` (now itself an older copy, so `goes with it`) and
+  `firewheel-macros` from the `mark-ik/firewheel` fork, which a reason calls
+  family and D3 does not.
+- Two refinements came out of the runs. A holder that is itself an older
+  copy is `goes with it`, not `drops it` (`hax-lib` 0.3.7 under
+  `core-models`). A git holder outside the family is classed from crates.io
+  when the crate is released there (the `icu4x` crates under `icu_capi`),
+  and is `git` only when it is not. Eidetic now carries its four
+  `duplicates.toml` files (11 duplicated crates at the root, none in the
+  three tool workspaces).

@@ -13,6 +13,7 @@ house cycles [--family-dir DIR | --remote] [--repo NAME]... [--allowlist PATH] [
 house doc-audit [--json] [--root DIR] [--docs DIR] [--ledger DIR] [--snapshot PATH] [--corrections PATH] [--moved-out PATH] [--receipt-relocations PATH] [--workspace DIR] [--snapshot-sha256 HEX]
 house patches --from URL [--branch BRANCH] [--forks PREFIX] [--manifest PATH]... [--family-dir DIR | --remote] | house patches --check [--family-dir DIR | --remote]
 house convergence [--manifest PATH]... [--repo NAME] [--all] | house convergence --list
+house duplicates [--manifest PATH]... [--repo NAME]
 ```
 
 ## line-ceiling and decisions
@@ -239,3 +240,28 @@ set", "Family crates, one source" (Mere's one-version plan D10, D13, D14,
   `deny.toml` runs no cargo-deny.
 - **`--all`** also prints every duplicated crate with its versions and
   sources, one line each, set or not. The exit code is unchanged.
+
+## duplicates
+
+`house duplicates` writes the watch list (Eidetic's convergence plan D4):
+`duplicates.toml` beside each workspace manifest, with every duplicated crate
+`house convergence` lets pass. For each copy older than the newest, each
+holder is classed:
+
+- `family`: a family crate, updated in its own repository;
+- `drops it`: its newest release no longer admits the older version
+  (`newer` names that release);
+- `still needs it`: its newest release still requires it;
+- `latest`: it is at its newest release;
+- `goes with it`: the holder is itself an older copy of a duplicated crate,
+  and leaves when that copy's holders move;
+- `git` and `unknown`: a git holder with no crates.io releases, or releases
+  that could not be read.
+
+A holder's releases come from the crates.io sparse index, one `curl` run per
+workspace for every holder (`curl -K` with a config file, `--parallel`;
+the owner's ruling D10). Yanked releases are passed over, and a release
+holder moves only to releases. The file is rewritten only when it changes,
+and the actionable holders (`family`, `drops it`) are printed. No hook reads
+it; the weekly sweep rewrites and commits it.
+

@@ -69,8 +69,8 @@ fn a_second_version_of_a_set_crate_fails_and_names_its_holders() {
     assert_eq!((found[0].name.as_str(), found[0].group.as_str(), found[0].kind), ("wgpu", "wgpu and naga", Kind::Versions));
     let text = report("Cargo.toml", &found[0]);
     assert!(text.contains("wgpu (wgpu and naga) has 2 versions"), "{text}");
-    assert!(text.contains("27.0.1 from crates.io, held by old-ui"), "{text}");
-    assert!(text.contains("30.0.0 from crates.io, held by app"), "{text}");
+    assert!(text.contains("27.0.1 from crates.io, held by old-ui 1.0.0"), "{text}");
+    assert!(text.contains("30.0.0 from crates.io, held by app 0.1.0"), "{text}");
 }
 
 #[test]
@@ -157,8 +157,8 @@ fn cargo_tree_lines_read_with_their_sources_and_holders() {
     let cambium = &g["cambium"];
     assert_eq!(cambium.len(), 1, "one copy, seen twice");
     assert_eq!(cambium[0].source.as_deref(), Some("git+https://github.com/merely-made/graphshell.git?branch=main"));
-    assert_eq!(cambium[0].holders, BTreeSet::from(["app".to_string(), "tool".to_string()]));
-    assert_eq!(g["syn"][0].holders, BTreeSet::from(["async-trait".to_string(), "cambium".to_string()]));
+    assert_eq!(cambium[0].holders, BTreeSet::from(["app 0.1.0".to_string(), "tool 0.2.0".to_string()]));
+    assert_eq!(g["syn"][0].holders, BTreeSet::from(["async-trait 0.1.92".to_string(), "cambium 0.3.0".to_string()]));
     assert!(g["app"][0].holders.is_empty());
     assert!(graph("0app 0.1.0\n").is_err());
     assert!(graph("warning: nothing\n").unwrap().is_empty());

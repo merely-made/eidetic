@@ -126,7 +126,7 @@ pub struct Copy {
     pub version: String,
     /// Cargo's source without the commit; `None` for a path.
     pub source: Option<String>,
-    /// The packages that depend on this copy.
+    /// The packages that depend on this copy, as `name version`.
     pub holders: BTreeSet<String>,
 }
 
@@ -182,7 +182,7 @@ pub fn graph(tree: &str) -> Result<BTreeMap<String, Vec<Copy>>, String> {
         let source = tree_source(&groups);
         path.truncate(depth);
         let holder = path.last().cloned();
-        path.push(name.to_string());
+        path.push(format!("{name} {version}"));
         let copies = out.entry(name.to_string()).or_default();
         let at = copies.iter().position(|c| c.version == version && c.source == source).unwrap_or_else(|| {
             copies.push(Copy { version: version.to_string(), source, holders: BTreeSet::new() });
@@ -316,7 +316,7 @@ pub fn other_bans(manifest: &Path) -> Result<bool, String> {
 }
 
 /// The repository's name: the last segment of its origin URL.
-fn origin_repo() -> Option<String> {
+pub(crate) fn origin_repo() -> Option<String> {
     let out = Command::new("git").args(["config", "--get", "remote.origin.url"]).output().ok()?;
     let url = String::from_utf8_lossy(&out.stdout).trim().trim_end_matches('/').trim_end_matches(".git").to_string();
     url.rsplit(['/', ':']).next().filter(|n| !n.is_empty()).map(str::to_string)
