@@ -23,9 +23,8 @@ const CLIPPY_BASE: &str = "--all-targets";
 pub struct Options {
     /// `house decisions check`; off for repositories with no manifest.
     pub decisions: bool,
-    /// One bans pass per workspace directory (`.` is the repository root):
-    /// the whole workspace with every feature, read against that directory's
-    /// own `deny.toml`, failing on a skip that matches nothing.
+    /// One `house convergence` pass per workspace directory (`.` is the
+    /// repository root): the whole workspace with every feature.
     pub bans: Vec<String>,
     /// `house patches --check` over every manifest carrying a block.
     pub patches: bool,
@@ -273,16 +272,15 @@ fn plain_dir(dir: &str) -> bool {
     dir == "." || dir.split('/').all(name)
 }
 
-/// The `n`, `name` and `entry` of the bans pass over the workspace at `dir`;
-/// `n` is the id's suffix, empty for the root.
+/// The `n`, `name` and `entry` of the bans pass over the workspace at `dir`:
+/// `house convergence`, which also runs cargo-deny's other bans where the
+/// workspace keeps a `deny.toml`. `n` is the id's suffix, empty for the root.
 fn bans_pass(dir: &str) -> [String; 3] {
-    const CHECK: &str = "check -D unmatched-skip bans";
     if dir == "." {
-        return [String::new(), "dependency bans".into(), format!("cargo deny --workspace --all-features {CHECK}")];
+        return [String::new(), "convergence".into(), "house convergence".into()];
     }
-    let entry =
-        format!("cargo deny --manifest-path {dir}/Cargo.toml --workspace --all-features --config {dir}/deny.toml {CHECK}");
-    [format!("-{}", dir.replace('/', "-")), yaml_scalar(&format!("dependency bans {dir}")), yaml_scalar(&entry)]
+    let entry = format!("house convergence --manifest {dir}/Cargo.toml");
+    [format!("-{}", dir.replace('/', "-")), yaml_scalar(&format!("convergence {dir}")), yaml_scalar(&entry)]
 }
 
 /// Checks a hook file against what its own first line says would render.

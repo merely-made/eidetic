@@ -1,7 +1,7 @@
 # Convergence plan: house checks the convergence set and writes the watch list
 
 **Status (2026-11-30):** in progress (Mark: "We can do the plan"). Nine
-forks are answered (D1 to D9). P0 is built (see Progress); P1 is next. Ahead of P4, the fleet was
+forks are answered (D1 to D9). P0 and P1 are built and Eidetic runs the new hook (see Progress); P2 is next. Ahead of P4, the fleet was
 brought level by hand that day: `house` on T-PC, S-PC, Q-PC, the M4 and Y-PC,
 clean checkouts fast-forwarded, and 19 clean merged worktrees and 28 merged
 branches removed on T-PC and Q-PC.
@@ -306,3 +306,16 @@ each repository skipped as dirty and each device that did not answer.
   the same, and the cause is not traced. P2 settles it before the watch list
   is written from this graph. `--all` was added for this comparison and is
   P2's starting point.
+- 2026-11-30, P1: `house hooks --bans DIR` renders a `house convergence`
+  pass (id `convergence`, `convergence-<dir>`), and `house convergence` runs
+  cargo-deny's other bans with `-A duplicate` where the workspace keeps a
+  `deny.toml`, so a stale skip row there only warns. Real commits through
+  prek in a scratch repository with the built binary on the PATH: two
+  `hashbrown` committed; a planted second `wgpu-types` and a planted path copy
+  of `cfg-if` beside crates.io were each stopped by the `convergence` hook
+  with the crate named; a `deny.toml` banning `hashbrown` 0.14.5 stopped one
+  through the other-bans run, and a `deny.toml` with duplicates denied and a
+  stale skip row passed. Eidetic adopted it: its hook file is regenerated
+  with the same options (`house hooks --check` passes), its four `deny.toml`
+  files, which held duplicate rules alone, are gone, and its four workspaces
+  pass.

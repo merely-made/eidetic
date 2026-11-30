@@ -5,7 +5,9 @@
 //! when a convergence-set crate resolves at two versions, or a family crate
 //! from two sources. The set, the family rule and the owner's grants are
 //! `convergence.toml`, compiled in. Any other duplicate passes; `--all`
-//! prints every duplicated crate and its versions, one per line.
+//! prints every duplicated crate and its versions, one per line. Where a
+//! workspace keeps a `deny.toml`, cargo-deny's other bans (wrappers, denied
+//! crates) run against it too, with duplicates allowed.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -309,6 +311,29 @@ pub fn report(manifest: &str, f: &Finding) -> String {
     out
 }
 
+/// cargo-deny's bans for the workspace at `manifest`, against the
+/// `deny.toml` beside it, with duplicates allowed: they are this check's.
+/// `Ok(false)` when there is no `deny.toml`.
+///
+/// # Errors
+/// cargo-deny failing to start, or finding a ban (its report is on stderr).
+pub fn other_bans(manifest: &Path) -> Result<bool, String> {
+    let dir = manifest.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let config = dir.join("deny.toml");
+    if !config.is_file() {
+        return Ok(false);
+    }
+    let status = Command::new("cargo")
+        .args(["deny", "--manifest-path"])
+        .arg(manifest)
+        .args(["--workspace", "--all-features", "--config"])
+        .arg(&config)
+        .args(["check", "-A", "duplicate", "bans"])
+        .status()
+        .map_err(|e| format!("cargo deny: {e}"))?;
+    if status.success() { Ok(true) } else { Err(format!("cargo deny bans failed for {}", manifest.display())) }
+}
+
 /// The repository's name: the last segment of its origin URL.
 fn origin_repo() -> Option<String> {
     let out = Command::new("git").args(["config", "--get", "remote.origin.url"]).output().ok()?;
@@ -356,6 +381,10 @@ pub fn run(args: &[String]) -> ExitCode {
         used.extend(granted);
         for f in &findings {
             eprint!("{}", report(manifest, f));
+            failed = true;
+        }
+        if let Err(e) = other_bans(Path::new(manifest)) {
+            eprintln!("house convergence: {e}");
             failed = true;
         }
     }

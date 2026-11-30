@@ -199,14 +199,14 @@ fn bans_adds_a_pass_per_workspace() {
     assert_eq!(removed, ["# house hooks"]);
     assert_eq!(added[0], "# house hooks --bans . --bans native --bans apps/signalman-desktop");
     for want in [
-        "      - id: dependency-bans",
-        "        name: dependency bans",
-        "        entry: cargo deny --workspace --all-features check -D unmatched-skip bans",
-        "      - id: dependency-bans-native",
-        "        name: dependency bans native",
-        "        entry: cargo deny --manifest-path native/Cargo.toml --workspace --all-features --config native/deny.toml check -D unmatched-skip bans",
-        "      - id: dependency-bans-apps-signalman-desktop",
-        "        entry: cargo deny --manifest-path apps/signalman-desktop/Cargo.toml --workspace --all-features --config apps/signalman-desktop/deny.toml check -D unmatched-skip bans",
+        "      - id: convergence",
+        "        name: convergence",
+        "        entry: house convergence",
+        "      - id: convergence-native",
+        "        name: convergence native",
+        "        entry: house convergence --manifest native/Cargo.toml",
+        "      - id: convergence-apps-signalman-desktop",
+        "        entry: house convergence --manifest apps/signalman-desktop/Cargo.toml",
     ] {
         assert!(added.iter().any(|l| l == want), "missing {want:?}");
     }

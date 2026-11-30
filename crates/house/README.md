@@ -63,11 +63,12 @@ a stale line-ceiling failure once kept the notes from reaching a remote.
 
 - `--no-decisions` drops the decisions check, for repositories with no
   `design_docs/decisions.toml`.
-- `--bans DIR`, repeatable, adds a duplicate-version pass over the workspace
-  at `DIR` (`.` for the repository root): `cargo deny --workspace
-  --all-features check -D unmatched-skip bans`, read against `DIR/deny.toml`.
-  Name the root and every nested workspace that ships. Each workspace keeps
-  its own skips, so a skip that matches nothing is stale and fails the commit.
+- `--bans DIR`, repeatable, adds a `house convergence` pass over the
+  workspace at `DIR` (`.` for the repository root; see below): the
+  convergence set and the family one-source rule, every feature, and
+  cargo-deny's other bans where `DIR/deny.toml` exists, with duplicates
+  allowed. Name the root and every nested workspace that ships (Eidetic's
+  convergence plan D6).
 - `--deny` adds `cargo deny check bans`: the root with default features only.
   `--bans .` replaces it; `--deny` and `--deny-args` leave when no repository
   names them, and cannot be combined with `--bans`.
@@ -230,5 +231,11 @@ set", "Family crates, one source" (Mere's one-version plan D10, D13, D14,
   segment of the checkout's origin URL. A grant that lets nothing through in
   any workspace checked fails that repository, so it leaves when its
   duplicate does.
+- **Other bans.** Where a workspace keeps a `deny.toml` beside its
+  manifest (wrappers, denied crates), `cargo deny --manifest-path M
+  --workspace --all-features --config DIR/deny.toml check -A duplicate bans`
+  runs after the check: duplicates are this check's, so cargo-deny allows
+  them, and a stale skip row there only warns. A workspace with no
+  `deny.toml` runs no cargo-deny.
 - **`--all`** also prints every duplicated crate with its versions and
   sources, one line each, set or not. The exit code is unchanged.

@@ -54,7 +54,7 @@ repos:
         always_run: true
 #}
 #{bans
-      - id: dependency-bans{{n}}
+      - id: convergence{{n}}
         name: {{name}}
         entry: {{entry}}
         language: system

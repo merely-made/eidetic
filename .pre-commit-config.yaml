@@ -21,27 +21,27 @@ repos:
         language: system
         files: '(^|/)(Cargo\.toml|rust-toolchain\.toml|[^/]+\.rs)$'
         pass_filenames: false
-      - id: dependency-bans
-        name: dependency bans
-        entry: cargo deny --workspace --all-features check -D unmatched-skip bans
+      - id: convergence
+        name: convergence
+        entry: house convergence
         language: system
         pass_filenames: false
         always_run: true
-      - id: dependency-bans-crates-house
-        name: dependency bans crates/house
-        entry: cargo deny --manifest-path crates/house/Cargo.toml --workspace --all-features --config crates/house/deny.toml check -D unmatched-skip bans
+      - id: convergence-crates-house
+        name: convergence crates/house
+        entry: house convergence --manifest crates/house/Cargo.toml
         language: system
         pass_filenames: false
         always_run: true
-      - id: dependency-bans-crates-line-ceiling
-        name: dependency bans crates/line-ceiling
-        entry: cargo deny --manifest-path crates/line-ceiling/Cargo.toml --workspace --all-features --config crates/line-ceiling/deny.toml check -D unmatched-skip bans
+      - id: convergence-crates-line-ceiling
+        name: convergence crates/line-ceiling
+        entry: house convergence --manifest crates/line-ceiling/Cargo.toml
         language: system
         pass_filenames: false
         always_run: true
-      - id: dependency-bans-crates-responsa
-        name: dependency bans crates/responsa
-        entry: cargo deny --manifest-path crates/responsa/Cargo.toml --workspace --all-features --config crates/responsa/deny.toml check -D unmatched-skip bans
+      - id: convergence-crates-responsa
+        name: convergence crates/responsa
+        entry: house convergence --manifest crates/responsa/Cargo.toml
         language: system
         pass_filenames: false
         always_run: true
