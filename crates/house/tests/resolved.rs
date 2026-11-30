@@ -48,8 +48,15 @@ fn git(dir: &Path, args: &[&str]) -> Output {
     out
 }
 
+/// `record` also runs the daily checkout prune: a cargo home that does not
+/// exist keeps it off the real one.
 fn house(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_house")).args(args).current_dir(dir).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_house"))
+        .args(args)
+        .env("CARGO_HOME", dir.join("no-cargo-home"))
+        .current_dir(dir)
+        .output()
+        .unwrap()
 }
 
 fn lock(name: &str) -> String {
@@ -161,6 +168,7 @@ fn record_outside_a_repository_and_push_when_pushing_exit_zero() {
     let record = Command::new(env!("CARGO_BIN_EXE_house"))
         .args(["resolved", "record"])
         .env("GIT_DIR", t.0.join("no-such-git"))
+        .env("CARGO_HOME", t.0.join("no-cargo-home"))
         .current_dir(&t.0)
         .output()
         .unwrap();

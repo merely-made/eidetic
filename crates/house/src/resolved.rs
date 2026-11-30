@@ -23,6 +23,8 @@ pub fn run(args: &[String]) -> ExitCode {
     match args.first().map(String::as_str) {
         Some("record") if args.len() == 1 => {
             record();
+            // Here and not in `record`, which the pre-push hook also calls.
+            crate::checkouts::daily();
             ExitCode::SUCCESS
         }
         Some("push") if args.len() == 1 => {

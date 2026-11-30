@@ -14,6 +14,8 @@ house doc-audit [--json] [--root DIR] [--docs DIR] [--ledger DIR] [--snapshot PA
 house patches --from URL [--branch BRANCH] [--forks PREFIX] [--manifest PATH]... [--family-dir DIR | --remote] | house patches --check [--family-dir DIR | --remote]
 house convergence [--manifest PATH]... [--repo NAME] [--all] | house convergence --list
 house duplicates [--manifest PATH]... [--repo NAME]
+house watch --floor-gb GB --build-dir DIR [--interval SECS] -- COMMAND [ARGS]...
+house checkouts prune [--cargo-home DIR] [--dry-run]
 ```
 
 ## line-ceiling and decisions
@@ -34,7 +36,8 @@ carried.
   `Cargo.toml` with a `Cargo.lock` beside it on disk, in path order, appends
   `# ---- <path>` and the lock's bytes, then attaches the text to `HEAD`,
   replacing any note there. It always exits 0, printing one line to stderr
-  when the note could not be attached.
+  when the note could not be attached. It then runs the daily checkout prune
+  (see `checkouts` below).
 - `push` (pre-push): nothing when `RESOLVED_NOTES_PUSH` is set. Records first
   when `HEAD` has no note (a rebase leaves notes behind), fetches the remote's
   notes into `refs/notes/resolved-remote`, merges them with `cat_sort_uniq`,
@@ -265,3 +268,51 @@ holder moves only to releases. The file is rewritten only when it changes,
 and the actionable holders (`family`, `drops it`) are printed. No hook reads
 it; the weekly sweep rewrites and commits it.
 
+## watch
+
+`house watch` runs a command in one build directory under a free-space floor
+(long-runs D22, Graphshell's `2026-11-28_long_runs_plan.md`). It replaces the
+lane scripts that killed every `cargo.exe` on the machine.
+
+- `--build-dir DIR` is set as `CARGO_TARGET_DIR` and `CARGO_BUILD_BUILD_DIR`,
+  overriding the caller's, so a hooked commit run under it
+  (`house watch ... -- git commit ...`) builds there and not in a second
+  directory. `CARGO_INCREMENTAL=0`, `CARGO_BUILD_JOBS=4`,
+  `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` are set only
+  where the caller has not set them.
+- `--floor-gb GB` is required; a GB is 2^30 bytes, as `Get-PSDrive` and
+  `df -h` count it. Free space is read on the build directory's volume (its
+  nearest existing ancestor before cargo makes it) every `--interval` seconds
+  (default 10), the first read one interval after the start. A reading at or
+  below the floor stops the command's whole process tree and exits 3;
+  otherwise the command's own exit code comes back. A failed reading is
+  reported once and never stops the command.
+- Only the command's tree is stopped. On Windows the command runs in a job
+  object of its own, and every process it starts joins it; a command that
+  cannot be placed in one is killed at once rather than run unwatched. The
+  job is set to end with its handle (D25), so if `house watch` itself dies,
+  however it dies, the tree ends with it. The command is placed in the job
+  just after it starts, since std has no suspended spawn: a process it
+  started in that instant, before the placement, would escape. On Unix it
+  leads a process group of its own, so a terminal's Ctrl+C reaches
+  `house watch` and not the command, and a `house watch` that dies leaves
+  the group running. Nothing is matched by image name.
+
+## checkouts
+
+With no locks every family commit a build resolves leaves a full copy under
+`~/.cargo/git/checkouts`, and cargo's own collection waits months (D19).
+`house checkouts prune` deletes every copy (`checkouts/<repo>-<hash>/<rev>`)
+whose directory was last written over 48 hours ago, except the three newest
+of each repository. The cargo home is `--cargo-home`, else `CARGO_HOME`, else
+`~/.cargo`. `--dry-run` lists what would go on stdout and deletes nothing. A
+copy's `.cargo-ok` goes first, so one left half deleted reads to cargo as not
+checked out; the next build that names a deleted copy checks it out again from
+`git/db`.
+
+`house resolved record` runs the same prune at most once a day (D23): when
+`<cargo home>/.house-checkouts-pruned` is over 24 hours old or absent, it
+rewrites the stamp and prunes. The stamp is read and written only under
+`.house-checkouts-pruned.lock`, created exclusively, so of two commits at once
+one prunes and the other skips; a lock over ten minutes old is a crash's and
+is cleared. Nothing in the prune fails a commit: an error is one line on stderr.

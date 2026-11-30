@@ -56,8 +56,15 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
+/// `resolved record` also runs the daily checkout prune: a cargo home that
+/// does not exist keeps it off the real one.
 fn house(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_house")).args(args).current_dir(dir).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_house"))
+        .args(args)
+        .env("CARGO_HOME", dir.join("no-cargo-home"))
+        .current_dir(dir)
+        .output()
+        .unwrap()
 }
 
 fn cycles(t: &Tree, extra: &[&str]) -> (i32, String) {
