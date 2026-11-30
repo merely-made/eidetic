@@ -374,7 +374,7 @@ impl Update {
         let extract_path_metadata = self.extract_path.metadata()?;
         let tmp_dir_locations = vec![
             Box::new(|| Some(std::env::temp_dir())) as Box<dyn FnOnce() -> Option<PathBuf>>,
-            Box::new(dirs::cache_dir),
+            Box::new(cache_dir),
             Box::new(|| Some(self.extract_path.parent().unwrap().to_path_buf())),
         ];
 
@@ -507,6 +507,24 @@ impl Update {
 
         Ok(())
     }
+}
+
+/// The user's cache directory as `dirs::cache_dir` finds it on these
+/// systems: `XDG_CACHE_HOME` when it is absolute, else `$HOME/.cache`.
+/// Here rather than the `dirs` crate, whose `dirs-sys` takes any
+/// `windows-sys` from 0.59 up and so a second one (long-runs D26).
+#[cfg(any(
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd"
+))]
+fn cache_dir() -> Option<PathBuf> {
+    std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::home_dir().map(|home| home.join(".cache")))
 }
 
 #[cfg(test)]
