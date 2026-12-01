@@ -47,8 +47,11 @@ fn granting(repo: &str, krate: &str, version: &str) -> List {
 fn the_shipped_list_reads_and_its_rows_match_by_name_or_prefix() {
     let list = List::shipped();
     assert!(list.grants.iter().all(|g| !g.repo.is_empty()));
+    // A grant names a set crate, or a crate that fails as family (a path or
+    // family git copy beside another source), such as freetype-sys's patch.
+    const FAMILY_GRANTS: [&str; 1] = ["freetype-sys"];
     for g in &list.grants {
-        assert!(list.group_of(&g.krate).is_some(), "a grant names a set crate: {}", g.krate);
+        assert!(list.group_of(&g.krate).is_some() || FAMILY_GRANTS.contains(&g.krate.as_str()), "a grant names a set crate: {}", g.krate);
     }
     assert_eq!(list.group_of("wgpu-core"), Some("wgpu and naga"));
     assert_eq!(list.group_of("naga"), Some("wgpu and naga"));
