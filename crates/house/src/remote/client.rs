@@ -142,7 +142,7 @@ fn ssh_reply(ssh: &str, host: &str, words: &[String], stdin: Option<&Path>) -> R
     let mut out = BufReader::new(child.stdout.take().ok_or("no stdout")?);
     let mut text = String::new();
     let _ = out.read_line(&mut text);
-    if let Some(id) = text.strip_prefix(host::RUN_LINE).map(str::trim).filter(|i| !i.is_empty()) {
+    if let Some(id) = super::tagged_id(&text, host::RUN_LINE) {
         eprintln!("house remote: run {id} on {host} (if the connection drops: house remote fetch --host {host} --run {id} --wait)");
     }
     let _ = out.read_to_string(&mut text);

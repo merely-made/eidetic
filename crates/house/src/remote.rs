@@ -251,9 +251,16 @@ pub enum Reply {
     Partial { id: Option<String> },
 }
 
+/// The id on a reply line tagged `tag` (`house-remote-run ID`), the tag
+/// matched as a whole word.
+pub fn tagged_id<'a>(line: &'a str, tag: &str) -> Option<&'a str> {
+    let id = line.strip_prefix(tag)?.strip_prefix(' ')?.trim();
+    (!id.is_empty()).then_some(id)
+}
+
 /// Reads a reply: the record is what follows the last run line.
 pub fn parse_reply(text: &str) -> Reply {
-    let id_of = |line: &str, tag: &str| line.strip_prefix(tag).and_then(|r| r.strip_prefix(' ')).map(|r| r.trim().to_string());
+    let id_of = |line: &str, tag: &str| tagged_id(line, tag).map(str::to_string);
     let mut id = None;
     let mut record_at = None;
     let mut offset = 0;

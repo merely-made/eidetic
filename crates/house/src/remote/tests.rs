@@ -235,6 +235,9 @@ fn a_reply_reads_as_a_record_a_run_still_going_or_a_partial_one() {
     assert_eq!(parse_reply("house-remote-running murm-1764500000-2\n"), Reply::Running { id: "murm-1764500000-2".into() });
     assert_eq!(parse_reply("house-remote-run murm-1\n"), Reply::Partial { id: Some("murm-1".into()) }, "the connection dropped");
     assert_eq!(parse_reply(""), Reply::Partial { id: None });
+    assert_eq!(tagged_id("house-remote-running murm-1\n", "house-remote-run"), None, "the tag is a whole word");
+    assert_eq!(tagged_id("house-remote-run murm-1\n", "house-remote-run"), Some("murm-1"));
+    assert_eq!(tagged_id("house-remote-run \n", "house-remote-run"), None);
 }
 
 #[test]
