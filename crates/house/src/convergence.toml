@@ -72,3 +72,32 @@ version = "0.30.13"
 workspaces = ["eponym", "mesocosm"]
 by = "Mark, 2026-11-30 (convergence D18): \"Grant until the fold\""
 until = "eponym and mesocosm fold into Isocosm and move to Cambium's winit with eponym-client, mesocosm-genet and the kiss3d fork"
+
+[[grant]]
+repo = "wgpu-graft"
+crate = "taffy"
+version = "0.13.0"
+by = "Mark, 2026-11-30 (convergence D22): \"Grant them in wgpu-graft\""
+until = "gpui's bite-gp engine moves to servo's taffy line (the gpui demo shows gpui as it is)"
+
+[[grant]]
+repo = "wgpu-graft"
+crate = "taffy"
+version = "0.10.1"
+by = "Mark, 2026-11-30 (convergence D22): \"Grant them in wgpu-graft\""
+until = "i-slint-core moves to servo's taffy line (the slint demo shows slint as it is)"
+
+[[grant]]
+repo = "wgpu-graft"
+crate = "freetype-sys"
+version = "0.20.1"
+by = "Mark, 2026-11-30 (convergence D22): \"Grant them in wgpu-graft\""
+until = "zed-font-kit (the gpui demo) leaves the patches/freetype-sys-compat path copy"
+
+[[grant]]
+repo = "wgpu-graft"
+crate = "uuid"
+version = "0.8.2"
+workspaces = ["demo-servo-iced"]
+by = "Mark, 2026-11-30 (convergence D22): \"Grant them in wgpu-graft\""
+until = "ipc-channel (0.23.1, its latest) moves to uuid 1"

@@ -333,7 +333,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let default = ["Cargo.toml".to_string()];
     let manifests = if options.all("manifest").is_empty() { &default[..] } else { options.all("manifest") };
     for manifest in manifests {
-        let written = convergence::tree(Path::new(manifest), &convergence::rows::all_features()[0].args).and_then(|t| convergence::graph(&t)).and_then(|graph| {
+        let written = convergence::tree(Path::new(manifest), &convergence::rows::all_features()[0].args, "all").and_then(|t| convergence::graph(&t)).and_then(|graph| {
             let index = fetch(&registry_holders(&graph))?;
             let duplicates = watch_list(&list, &repo, &convergence::workspace_of(manifest), &graph, &index);
             let path = target(manifest);

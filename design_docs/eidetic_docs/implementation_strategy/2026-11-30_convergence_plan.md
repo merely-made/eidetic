@@ -239,6 +239,37 @@ All measurements are at each repository's `origin/main` on 2026-11-30
 
   Links: draws on convergence D1, convergence D3, convergence D14 · plans convergence P0, P4 · summary The audit's three bugs are fixed, and the hook notes local source patches and stale locks.
 
+- **convergence D21, welding's cef-runtime implies wgpu-30 (Mark,
+  2026-11-30):** checked per row, welding's `cef-runtime` brings the `cef`
+  crate, which depends on wgpu 30.0.2 itself, so a wgpu-28 or wgpu-29 host
+  using it links two wgpus. "cef-runtime implies wgpu-30 (Recommended)":
+  the feature turns on `wgpu-30`, and the older rows are checked without it.
+  Against a grant, and looking for a way to turn cef's wgpu off.
+
+  Links: draws on convergence D19 · plans convergence P3 · summary welding's cef-runtime turns on wgpu-30.
+
+- **convergence D22, wgpu-graft's demo frameworks are granted (Mark,
+  2026-11-30):** each demo checked alone still splits through the framework
+  it shows: gpui's taffy 0.13 (bite-gp) and a path freetype-sys 0.20.1 beside
+  crates.io's 0.23, slint's taffy 0.10 (i-slint-core), iced's uuid 0.8.2
+  (ipc-channel). "Grant them in wgpu-graft (Recommended)", each until its
+  framework moves. Against leaving the demos unchecked, and forking the
+  frameworks.
+
+  Links: draws on convergence D12 · plans convergence P3 · summary The gpui, slint and iced demos' framework duplicates are granted in wgpu-graft.
+
+- **convergence D23, one pass per target (Mark, 2026-11-30):** with every
+  target in one graph, accesskit_consumer showed two or three versions held
+  by the Windows, macOS and AT-SPI backends, which never build together.
+  "Per target, everywhere (Recommended)": every check runs once each for
+  x86_64 Windows, aarch64 and x86_64 macOS and x86_64 Linux, and for wasm32
+  when a workspace member names wasm-bindgen, js-sys or web-sys; a finding
+  lists the targets it shows on. Against per target for the rows
+  repositories only, and keeping every target with a grant. Turnstone's root
+  hook went from about 32 s to 99 s on the laptop.
+
+  Links: refines convergence D6, convergence D20 · plans convergence P0, P1 · summary The check runs once per desktop target, and for wasm32 where a workspace builds for the web.
+
 ## Findings (2026-11-30)
 
 **What the gate carries today.** 29 `deny.toml` files in 17 repositories, all

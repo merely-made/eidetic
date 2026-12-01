@@ -16,7 +16,7 @@ use std::process::{Command, ExitCode};
 use crate::args::Options;
 
 const SHIPPED: &str = include_str!("convergence.toml");
-const USAGE: &str = "usage: house convergence [--manifest PATH]... [--repo NAME] [--rows FEATURE,...] [--all] | house convergence --list";
+const USAGE: &str = "usage: house convergence [--manifest PATH]... [--repo NAME] [--rows FEATURE,...] [--targets TRIPLE,...] [--all] | house convergence --list";
 const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
 /// The group a family crate is reported under.
 pub const FAMILY: &str = "family";
@@ -224,19 +224,20 @@ pub fn graph(tree: &str) -> Result<BTreeMap<String, Vec<Copy>>, String> {
 }
 
 /// `cargo tree` for the workspace at `manifest` with `selection` (packages
-/// and features: `rows::all_features` for every member and feature), every target,
+/// and features: `rows::all_features` for every member and feature) for one
+/// target triple (`all` for every target),
 /// normal and build edges, from the manifest's directory so its
 /// `.cargo/config.toml` holds.
 ///
 /// # Errors
 /// Cargo failing, with its first error line.
-pub fn tree(manifest: &Path, selection: &[String]) -> Result<String, String> {
+pub fn tree(manifest: &Path, selection: &[String], target: &str) -> Result<String, String> {
     let manifest = std::path::absolute(manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
     let dir = manifest.parent().unwrap_or(Path::new("."));
     let out = Command::new("cargo")
         .arg("tree")
         .args(selection)
-        .args(["--target", "all", "-e", "normal,build"])
+        .args(["--target", target, "-e", "normal,build"])
         .args(["--prefix", "depth", "--format", "{p}", "--color", "never", "--manifest-path"])
         .arg(&manifest)
         .current_dir(dir)
@@ -415,14 +416,25 @@ fn split_rows(rows: &str) -> Vec<String> {
     rows.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
 }
 
-/// The passes for the workspace at `manifest`: every member and feature, or
-/// with `rows`, the default build and one pass per row (D19).
-fn passes_for(manifest: &Path, rows: &[String]) -> Result<Vec<rows::Pass>, String> {
+/// The passes for the workspace at `manifest` (every member and feature, or
+/// with `rows` each member's default build and one pass per row, D19) and
+/// the targets each runs on: `targets` when given, else the desktop triples,
+/// and wasm32 too when a member depends on wasm-bindgen, js-sys or web-sys
+/// (D23).
+fn passes_for(manifest: &Path, rows: &[String], targets: &[String]) -> Result<(Vec<rows::Pass>, Vec<String>), String> {
+    let metadata = rows::metadata(manifest)?;
+    let targets = if targets.is_empty() { rows::targets(&metadata)? } else { targets.to_vec() };
     if rows.is_empty() {
-        return Ok(rows::all_features());
+        return Ok((rows::all_features(), targets));
     }
-    let members = rows::members(&rows::metadata(manifest)?)?;
-    Ok(rows::passes(&members, rows))
+    let members = rows::members(&metadata)?;
+    Ok((rows::passes(&members, rows), targets))
+}
+
+/// A finding's place: the manifest, then the pass and targets in brackets.
+fn pass_label(manifest: &str, pass: &str, on: &[&str]) -> String {
+    let on = on.join(", ");
+    if pass.is_empty() { format!("{manifest} [{on}]") } else { format!("{manifest} [{pass}; {on}]") }
 }
 
 /// `--all`'s lines: every duplicated crate with its versions and sources.
@@ -435,7 +447,7 @@ fn print_duplicates(label: &str, graph: &BTreeMap<String, Vec<Copy>>) {
 
 /// The `convergence` command line, without `convergence` itself.
 pub fn run(args: &[String]) -> ExitCode {
-    let options = match Options::parse(args, &["list", "all"], &["manifest", "repo", "rows"]) {
+    let options = match Options::parse(args, &["list", "all"], &["manifest", "repo", "rows", "targets"]) {
         Ok(o) => o,
         Err(e) => {
             eprintln!("house convergence: {e}\n{USAGE}");
@@ -454,9 +466,10 @@ pub fn run(args: &[String]) -> ExitCode {
     let default = ["Cargo.toml".to_string()];
     let manifests = if options.all("manifest").is_empty() { &default[..] } else { options.all("manifest") };
     let rows: Vec<String> = options.value("rows").map(split_rows).unwrap_or_default();
+    let targets: Vec<String> = options.value("targets").map(split_rows).unwrap_or_default();
     let (mut failed, mut used, mut checked) = (false, BTreeSet::new(), BTreeSet::new());
     for manifest in manifests {
-        let passes = match passes_for(Path::new(manifest), &rows) {
+        let plan = match passes_for(Path::new(manifest), &rows, &targets) {
             Ok(p) => p,
             Err(e) => {
                 eprintln!("house convergence: {e}");
@@ -465,22 +478,29 @@ pub fn run(args: &[String]) -> ExitCode {
         };
         let workspace = workspace_of(manifest);
         checked.insert(workspace.clone());
+        let (passes, targets) = plan;
         for pass in passes {
-            let label = if pass.label.is_empty() { manifest.clone() } else { format!("{manifest} [{}]", pass.label) };
-            let graph = match tree(Path::new(manifest), &pass.args).and_then(|t| graph(&t)) {
-                Ok(g) => g,
-                Err(e) => {
-                    eprintln!("house convergence: {e}");
-                    return ExitCode::from(2);
+            // One finding per crate, with every target it shows on.
+            let mut found: BTreeMap<String, (Finding, Vec<&str>)> = BTreeMap::new();
+            for target in &targets {
+                let graph = match tree(Path::new(manifest), &pass.args, target).and_then(|t| graph(&t)) {
+                    Ok(g) => g,
+                    Err(e) => {
+                        eprintln!("house convergence: {e}");
+                        return ExitCode::from(2);
+                    }
+                };
+                if options.flag("all") {
+                    print_duplicates(&pass_label(manifest, &pass.label, &[rows::short(target)]), &graph);
                 }
-            };
-            if options.flag("all") {
-                print_duplicates(&label, &graph);
+                let (findings, granted) = check(&list, &repo, &workspace, &graph);
+                used.extend(granted.into_iter().map(|i| (i, workspace.clone())));
+                for f in findings {
+                    found.entry(f.name.clone()).or_insert_with(|| (f, Vec::new())).1.push(rows::short(target));
+                }
             }
-            let (findings, granted) = check(&list, &repo, &workspace, &graph);
-            used.extend(granted.into_iter().map(|i| (i, workspace.clone())));
-            for f in &findings {
-                eprint!("{}", report(&label, f));
+            for (f, on) in found.values() {
+                eprint!("{}", report(&pass_label(manifest, &pass.label, on), f));
                 failed = true;
             }
         }

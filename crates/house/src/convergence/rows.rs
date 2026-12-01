@@ -22,6 +22,53 @@ pub struct Pass {
     pub args: Vec<String>,
 }
 
+/// The desktop targets every workspace is checked on (D23).
+pub const DESKTOP: [&str; 4] = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu"];
+/// Added for a workspace that builds for the web.
+pub const WASM: &str = "wasm32-unknown-unknown";
+/// Crates a member names directly when the workspace builds for the web.
+const WEB_CRATES: [&str; 3] = ["wasm-bindgen", "js-sys", "web-sys"];
+
+/// A target's name in a report.
+pub fn short(target: &str) -> &str {
+    match target {
+        "x86_64-pc-windows-msvc" => "windows",
+        "aarch64-apple-darwin" => "macos-arm64",
+        "x86_64-apple-darwin" => "macos-x86_64",
+        "x86_64-unknown-linux-gnu" => "linux",
+        "wasm32-unknown-unknown" => "wasm32",
+        other => other,
+    }
+}
+
+/// The targets for a workspace, from `cargo metadata --no-deps` output: the
+/// desktop triples, and wasm32 when a member names a web crate directly.
+///
+/// # Errors
+/// Output that is not metadata JSON.
+pub fn targets(metadata: &str) -> Result<Vec<String>, String> {
+    let parsed = json::parse(metadata)?;
+    let ids: BTreeSet<&str> = match parsed.get("workspace_members") {
+        Some(Json::Arr(a)) => a.iter().filter_map(Json::as_str).collect(),
+        _ => BTreeSet::new(),
+    };
+    let Some(Json::Arr(packages)) = parsed.get("packages") else {
+        return Err("cargo metadata printed no packages".into());
+    };
+    let web = packages.iter().filter(|p| p.get("id").and_then(Json::as_str).is_some_and(|id| ids.contains(id))).any(|p| {
+        let deps = match p.get("dependencies") {
+            Some(Json::Arr(d)) => d.as_slice(),
+            _ => &[],
+        };
+        deps.iter().any(|d| d.get("name").and_then(Json::as_str).is_some_and(|n| WEB_CRATES.contains(&n)))
+    });
+    let mut out: Vec<String> = DESKTOP.iter().map(|t| (*t).to_string()).collect();
+    if web {
+        out.push(WASM.to_string());
+    }
+    Ok(out)
+}
+
 /// The single pass when no rows are named.
 pub fn all_features() -> Vec<Pass> {
     vec![Pass { label: String::new(), args: vec!["--workspace".into(), "--all-features".into()] }]
@@ -171,6 +218,17 @@ mod tests {
         assert_eq!(p[3].args.last().unwrap(), "welding/cef-runtime,welding/cpu,welding/wgpu-29", "modern reaches wgpu-30");
         assert!(p[3].args.contains(&"--no-default-features".to_string()));
         assert_eq!(passes(&members, &["wgpu-31".to_string()]).len(), 2, "a row no member offers adds no pass");
+    }
+
+    #[test]
+    fn web_workspaces_add_wasm32() {
+        let plain = r#"{"packages":[{"id":"a","name":"a","dependencies":[{"name":"serde"}]}],"workspace_members":["a"]}"#;
+        assert_eq!(targets(plain).unwrap(), DESKTOP);
+        let web = r#"{"packages":[{"id":"a","name":"a","dependencies":[{"name":"web-sys"}]},{"id":"z","name":"z","dependencies":[{"name":"js-sys"}]}],"workspace_members":["a"]}"#;
+        assert_eq!(targets(web).unwrap().last().unwrap(), WASM);
+        let not_member = r#"{"packages":[{"id":"a","name":"a","dependencies":[]},{"id":"z","name":"z","dependencies":[{"name":"js-sys"}]}],"workspace_members":["a"]}"#;
+        assert_eq!(targets(not_member).unwrap().len(), 4, "only members count");
+        assert_eq!(short("x86_64-unknown-linux-gnu"), "linux");
     }
 
     #[test]
