@@ -197,6 +197,18 @@ All measurements are at each repository's `origin/main` on 2026-11-30
 
   Links: refines convergence D6 · plans convergence P3 · summary The check covers today's 29 gated workspaces, ten nested app workspaces and six ungated roots.
 
+- **convergence D18, Isocosm's winit waits for the fold (Mark,
+  2026-11-30):** D17's new workspaces `eponym` and `mesocosm` resolve winit
+  0.30.13 (held by `eponym-client`, `mesocosm-genet` and the `mark-ik/kiss3d`
+  fork through Seiche's `tenant`) beside Cambium's 0.31.0-beta.4. "Grant
+  until the fold (Recommended)": winit 0.30.13 is granted in those two
+  workspaces until they fold into Isocosm and move with Cambium. Against
+  porting the three holders to the winit beta now, and leaving the two
+  workspaces out of the check. A grant now names its workspaces, so the root
+  hook does not call it stale.
+
+  Links: draws on convergence D12, convergence D17 · plans convergence P3 · summary winit 0.30.13 is granted in Isocosm's eponym and mesocosm until they fold in.
+
 ## Findings (2026-11-30)
 
 **What the gate carries today.** 29 `deny.toml` files in 17 repositories, all

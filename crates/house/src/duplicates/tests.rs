@@ -76,7 +76,7 @@ fn the_watch_list_classes_holders_of_older_copies_and_leaves_failing_crates_out(
     ]
     .into_iter()
     .collect();
-    let w = watch_list(&list, "app", &graph, &index);
+    let w = watch_list(&list, "app", ".", &graph, &index);
     assert_eq!(w.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["foldhash", "hashbrown"], "uuid is in the set and fails the check");
     assert_eq!(w[0].holders[0].class, Class::Follows, "hashbrown 0.15.5 is itself an older copy");
     let w = &w[1..];
@@ -96,7 +96,7 @@ fn the_watch_list_classes_holders_of_older_copies_and_leaves_failing_crates_out(
     assert!(text.contains("  { holds = \"0.15.5\", holder = \"petgraph 0.8.3\", class = \"drops it\", newer = \"0.9.0\" },\n"), "{text}");
     let parsed: toml::Table = text.parse().unwrap();
     assert_eq!(parsed["duplicate"].as_array().unwrap().len(), 1);
-    assert_eq!(render(&watch_list(&list, "app", &graph, &index)[1..]), text, "the same graph writes the same bytes");
+    assert_eq!(render(&watch_list(&list, "app", ".", &graph, &index)[1..]), text, "the same graph writes the same bytes");
 }
 
 #[test]

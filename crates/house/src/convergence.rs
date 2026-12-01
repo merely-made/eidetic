@@ -35,6 +35,9 @@ pub struct Grant {
     pub repo: String,
     pub krate: String,
     pub version: String,
+    /// The workspaces it applies in, as directories from the repository
+    /// root (`.` for the root): `workspaces` in the file, `["."]` if absent.
+    pub workspaces: Vec<String>,
 }
 
 /// The convergence list.
@@ -89,7 +92,11 @@ impl List {
             let what = format!("the grant for {krate}");
             field(g, "by", &what)?;
             field(g, "until", &what)?;
-            grants.push(Grant { repo: field(g, "repo", &what)?, version: field(g, "version", &what)?, krate });
+            let workspaces = match g.get("workspaces") {
+                None => vec![".".to_string()],
+                some => strings(some, &format!("{what}: `workspaces`"))?,
+            };
+            grants.push(Grant { repo: field(g, "repo", &what)?, version: field(g, "version", &what)?, krate, workspaces });
         }
         Ok(List { family, groups, grants })
     }
@@ -246,9 +253,9 @@ fn fails(copies: &[&Copy], family: bool) -> Option<Kind> {
     }
 }
 
-/// The crates of `graph` that fail in `repo`, and the indexes of the grants
-/// that let a copy through.
-pub fn check(list: &List, repo: &str, graph: &BTreeMap<String, Vec<Copy>>) -> (Vec<Finding>, BTreeSet<usize>) {
+/// The crates of `graph` that fail in the workspace `workspace` of `repo`
+/// (`.` for its root), and the indexes of the grants that let a copy through.
+pub fn check(list: &List, repo: &str, workspace: &str, graph: &BTreeMap<String, Vec<Copy>>) -> (Vec<Finding>, BTreeSet<usize>) {
     let mut findings = Vec::new();
     let mut used = BTreeSet::new();
     for (name, copies) in graph {
@@ -259,7 +266,8 @@ pub fn check(list: &List, repo: &str, graph: &BTreeMap<String, Vec<Copy>>) -> (V
         if fails(&all, family).is_none() {
             continue;
         }
-        let grant = |c: &Copy| list.grants.iter().position(|g| g.repo == repo && g.krate == *name && g.version == c.version);
+        let applies = |g: &Grant| g.repo == repo && g.workspaces.iter().any(|w| w == workspace);
+        let grant = |c: &Copy| list.grants.iter().position(|g| applies(g) && g.krate == *name && g.version == c.version);
         used.extend(all.iter().filter_map(|c| grant(c)));
         let kept: Vec<&Copy> = all.into_iter().filter(|c| grant(c).is_none()).collect();
         if let Some(kind) = fails(&kept, family) {
@@ -270,10 +278,20 @@ pub fn check(list: &List, repo: &str, graph: &BTreeMap<String, Vec<Copy>>) -> (V
     (findings, used)
 }
 
-/// The grants for `repo` that let nothing through, given those `used`
-/// across every workspace checked.
-pub fn stale<'a>(list: &'a List, repo: &str, used: &BTreeSet<usize>) -> Vec<&'a Grant> {
-    list.grants.iter().enumerate().filter(|(i, g)| g.repo == repo && !used.contains(i)).map(|(_, g)| g).collect()
+/// The grants for `repo` that apply in one of the `checked` workspaces and
+/// let nothing through, given those `used` across them.
+pub fn stale<'a>(list: &'a List, repo: &str, checked: &BTreeSet<String>, used: &BTreeSet<usize>) -> Vec<&'a Grant> {
+    let applies = |g: &Grant| g.repo == repo && g.workspaces.iter().any(|w| checked.contains(w));
+    list.grants.iter().enumerate().filter(|(i, g)| applies(g) && !used.contains(i)).map(|(_, g)| g).collect()
+}
+
+/// The workspace a manifest path names: its directory with `/` separators,
+/// `.` for a manifest at the root.
+pub fn workspace_of(manifest: &str) -> String {
+    let dir = manifest.replace('\\', "/");
+    let dir = dir.strip_suffix("Cargo.toml").unwrap_or(&dir).trim_end_matches('/');
+    let dir = dir.strip_prefix("./").unwrap_or(dir);
+    if dir.is_empty() || dir == "." { ".".into() } else { dir.to_string() }
 }
 
 /// The report lines for one finding in the workspace at `manifest`.
@@ -342,7 +360,7 @@ pub fn run(args: &[String]) -> ExitCode {
     let list = List::shipped();
     let default = ["Cargo.toml".to_string()];
     let manifests = if options.all("manifest").is_empty() { &default[..] } else { options.all("manifest") };
-    let (mut failed, mut used) = (false, BTreeSet::new());
+    let (mut failed, mut used, mut checked) = (false, BTreeSet::new(), BTreeSet::new());
     for manifest in manifests {
         let resolved = tree(Path::new(manifest)).and_then(|t| graph(&t));
         let graph = match resolved {
@@ -358,7 +376,9 @@ pub fn run(args: &[String]) -> ExitCode {
                 println!("{manifest}: {name}: {}", each.join("; "));
             }
         }
-        let (findings, granted) = check(&list, &repo, &graph);
+        let workspace = workspace_of(manifest);
+        checked.insert(workspace.clone());
+        let (findings, granted) = check(&list, &repo, &workspace, &graph);
         used.extend(granted);
         for f in &findings {
             eprint!("{}", report(manifest, f));
@@ -369,8 +389,8 @@ pub fn run(args: &[String]) -> ExitCode {
             failed = true;
         }
     }
-    for g in stale(&list, &repo, &used) {
-        eprintln!("house convergence: the grant for {} {} in {repo} matches nothing; remove it from convergence.toml", g.krate, g.version);
+    for g in stale(&list, &repo, &checked, &used) {
+        eprintln!("house convergence: the grant for {} {} in {repo} ({}) matches nothing; remove it from convergence.toml", g.krate, g.version, g.workspaces.join(", "));
         failed = true;
     }
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }

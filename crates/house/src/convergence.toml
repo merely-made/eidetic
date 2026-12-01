@@ -41,7 +41,8 @@ name = "identifiers"
 crates = ["uuid"]
 
 # An exception Mark has granted: one version of a set crate let through in one
-# repository. A grant that no longer matches fails that repository's hook.
+# repository, in the workspaces `workspaces` names (`.`, the root, when absent).
+# A grant that no longer matches fails the hook of a workspace it names.
 
 [[grant]]
 repo = "turnstone"
@@ -63,3 +64,11 @@ crate = "uuid"
 version = "0.8.2"
 by = "Mark, 2026-11-30 (convergence D12): \"Grant until upstream moves\""
 until = "ipc-channel (0.23.1, its latest) moves to uuid 1"
+
+[[grant]]
+repo = "isocosm"
+crate = "winit"
+version = "0.30.13"
+workspaces = ["eponym", "mesocosm"]
+by = "Mark, 2026-11-30 (convergence D18): \"Grant until the fold\""
+until = "eponym and mesocosm fold into Isocosm and move to Cambium's winit with eponym-client, mesocosm-genet and the kiss3d fork"

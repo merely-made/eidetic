@@ -158,10 +158,11 @@ fn newest_version(copies: &[Copy]) -> Option<Version> {
 pub fn watch_list(
     list: &List,
     repo: &str,
+    workspace: &str,
     graph: &BTreeMap<String, Vec<Copy>>,
     index: &BTreeMap<String, Vec<Release>>,
 ) -> Vec<Duplicate> {
-    let failing: BTreeSet<String> = convergence::check(list, repo, graph).0.into_iter().map(|f| f.name).collect();
+    let failing: BTreeSet<String> = convergence::check(list, repo, workspace, graph).0.into_iter().map(|f| f.name).collect();
     let mut out = Vec::new();
     for (name, copies) in graph.iter().filter(|(n, c)| c.len() > 1 && !failing.contains(*n)) {
         let newest = newest_version(copies);
@@ -334,7 +335,7 @@ pub fn run(args: &[String]) -> ExitCode {
     for manifest in manifests {
         let written = convergence::tree(Path::new(manifest)).and_then(|t| convergence::graph(&t)).and_then(|graph| {
             let index = fetch(&registry_holders(&graph))?;
-            let duplicates = watch_list(&list, &repo, &graph, &index);
+            let duplicates = watch_list(&list, &repo, &convergence::workspace_of(manifest), &graph, &index);
             let path = target(manifest);
             let text = render(&duplicates);
             if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {

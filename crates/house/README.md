@@ -231,10 +231,11 @@ set", "Family crates, one source" (Mere's one-version plan D10, D13, D14,
   or usage error.
 - **A grant** is the owner letting one version of a crate through in one
   repository: a `[[grant]]` row with `repo`, `crate`, `version`, `by` (his
-  words and the date) and `until`. The repository is `--repo`, else the last
-  segment of the checkout's origin URL. A grant that lets nothing through in
-  any workspace checked fails that repository, so it leaves when its
-  duplicate does.
+  words and the date) and `until`, and optionally `workspaces`, the
+  workspace directories it applies in (`["."]`, the root, when absent). The
+  repository is `--repo`, else the last segment of the checkout's origin URL.
+  A grant that lets nothing through in the workspaces checked fails the run
+  when it names one of them, so it leaves when its duplicate does.
 - **Other bans.** Where a workspace keeps a `deny.toml` beside its
   manifest (wrappers, denied crates), `cargo deny --manifest-path M
   --workspace --all-features --config DIR/deny.toml check -A duplicate bans`

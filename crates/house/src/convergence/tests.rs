@@ -33,13 +33,13 @@ fn tree_of(packages: &[(&str, &str, Option<&str>)], edges: &[(usize, usize)]) ->
 }
 
 fn findings(list: &List, repo: &str, packages: &[(&str, &str, Option<&str>)], edges: &[(usize, usize)]) -> (Vec<Finding>, BTreeSet<usize>) {
-    check(list, repo, &graph(&tree_of(packages, edges)).unwrap())
+    check(list, repo, ".", &graph(&tree_of(packages, edges)).unwrap())
 }
 
 fn granting(repo: &str, krate: &str, version: &str) -> List {
     let mut list = List::shipped();
     list.grants.clear();
-    list.grants.push(Grant { repo: repo.into(), krate: krate.into(), version: version.into() });
+    list.grants.push(Grant { repo: repo.into(), krate: krate.into(), version: version.into(), workspaces: vec![".".into()] });
     list
 }
 
@@ -133,12 +133,12 @@ fn a_grant_that_matches_nothing_is_not_used() {
     let moved = [("accesskit", "0.25.2", Some(CRATES_IO))];
     let unused = findings(&list, "turnstone", &moved, &[]).1;
     assert!(unused.is_empty());
-    assert_eq!(stale(&list, "turnstone", &unused).len(), 1, "it fails the repository it names");
-    assert!(stale(&list, "genet", &unused).is_empty(), "and no other");
+    assert_eq!(stale(&list, "turnstone", &root(), &unused).len(), 1, "it fails the repository it names");
+    assert!(stale(&list, "genet", &root(), &unused).is_empty(), "and no other");
     let third = [("accesskit", "0.24.1", Some(CRATES_IO)), ("accesskit", "0.25.2", Some(CRATES_IO)), ("accesskit", "0.26.0", Some(CRATES_IO))];
     let (found, used) = findings(&list, "turnstone", &third, &[]);
     assert_eq!(used.len(), 1);
-    assert!(stale(&list, "turnstone", &used).is_empty());
+    assert!(stale(&list, "turnstone", &root(), &used).is_empty());
     assert_eq!(found[0].copies.len(), 2, "the granted version is let through, the other two still fail");
 }
 
@@ -174,6 +174,37 @@ fn a_grant_carries_who_and_until() {
     assert!(List::parse(base).unwrap_err().contains("`by`"));
     assert!(List::parse(&format!("{base}by = \"Mark\"\n")).unwrap_err().contains("`until`"));
     let list = List::parse(&format!("{base}by = \"Mark\"\nuntil = \"servo moves\"\n")).unwrap();
-    assert_eq!(list.grants, [Grant { repo: "turnstone".into(), krate: "accesskit".into(), version: "0.24.1".into() }]);
+    assert_eq!(list.grants, [Grant { repo: "turnstone".into(), krate: "accesskit".into(), version: "0.24.1".into(), workspaces: vec![".".into()] }]);
+    let nested = List::parse(&format!("{base}by = \"Mark\"\nuntil = \"x\"\nworkspaces = [\"eponym\", \"mesocosm\"]\n")).unwrap();
+    assert_eq!(nested.grants[0].workspaces, ["eponym", "mesocosm"]);
     assert!(List::parse("family = []\n[[group]]\nname = \"empty\"\ncrates = []\n").is_err());
+}
+
+fn root() -> BTreeSet<String> {
+    BTreeSet::from([".".to_string()])
+}
+
+#[test]
+fn a_grant_applies_only_in_its_workspaces_and_is_stale_only_where_checked() {
+    let mut list = List::shipped();
+    list.grants.clear();
+    list.grants.push(Grant {
+        repo: "isocosm".into(),
+        krate: "winit".into(),
+        version: "0.30.13".into(),
+        workspaces: vec!["eponym".into(), "mesocosm".into()],
+    });
+    let two = [("winit", "0.30.13", Some(CRATES_IO)), ("winit", "0.31.0-beta.4", Some(CRATES_IO))];
+    let g = graph(&tree_of(&two, &[])).unwrap();
+    let (found, used) = check(&list, "isocosm", "eponym", &g);
+    assert!(found.is_empty());
+    assert_eq!(used.len(), 1);
+    assert_eq!(check(&list, "isocosm", ".", &g).0.len(), 1, "not granted at the root");
+    let none = BTreeSet::new();
+    assert!(stale(&list, "isocosm", &root(), &none).is_empty(), "a root-only run does not judge it");
+    assert_eq!(stale(&list, "isocosm", &BTreeSet::from(["eponym".to_string()]), &none).len(), 1);
+    assert_eq!(workspace_of("Cargo.toml"), ".");
+    assert_eq!(workspace_of("./Cargo.toml"), ".");
+    assert_eq!(workspace_of("eponym/Cargo.toml"), "eponym");
+    assert_eq!(workspace_of("shared\\wing-integration\\Cargo.toml"), "shared/wing-integration");
 }
