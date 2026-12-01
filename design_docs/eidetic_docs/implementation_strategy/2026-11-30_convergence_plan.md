@@ -184,6 +184,19 @@ All measurements are at each repository's `origin/main` on 2026-11-30
 
   Links: refines convergence D13 · plans convergence P3 · summary The chart calculator moves to the in-repo turquet 0.17 and the published 0.1.0 leaves Cleromancy.
 
+- **convergence D17, which workspaces are checked (Mark, 2026-11-30):**
+  "Today's 29 plus the ten (Recommended)". The check covers every workspace
+  gated today, plus the nested app workspaces a scan of every main found
+  (Woodshed's `ports/hocket`, `ports/redshank`, `ports/ringdown`; Gemot's
+  `crates/site-host`, `crates/site-model`; Isocosm's `eponym`, `mesocosm`,
+  `shared/wing-integration`; Distillery's `crates/athanor`; Cleromancy's
+  `authority-guest`; wgpu-graft's `demo-servo-iced`), plus the root of each
+  repository with no duplicate gate (emblem, netrender, rtc, wgpu-cue,
+  wgpu-scry, wgpu-weld). Against today's 29 only, and today's 29 plus the six
+  roots.
+
+  Links: refines convergence D6 · plans convergence P3 · summary The check covers today's 29 gated workspaces, ten nested app workspaces and six ungated roots.
+
 ## Findings (2026-11-30)
 
 **What the gate carries today.** 29 `deny.toml` files in 17 repositories, all
