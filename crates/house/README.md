@@ -242,6 +242,12 @@ set", "Family crates, one source" (Mere's one-version plan D10, D13, D14,
   runs after the check: duplicates are this check's, so cargo-deny allows
   them, and a stale skip row there only warns. A workspace with no
   `deny.toml` runs no cargo-deny.
+- **Notes.** Each run prints a note, without failing, when a
+  `.cargo/config.toml` (or `.cargo/config`) above the workspace patches or
+  replaces sources, since a fresh clone may then resolve two sources the run
+  merged, and when the workspace's `Cargo.lock` is more than a day old. A
+  family URL is recognized in any spelling (https, http, ssh, scp, any case,
+  with or without `.git`).
 - **`--all`** also prints every duplicated crate with its versions and
   sources, one line each, set or not. The exit code is unchanged.
 

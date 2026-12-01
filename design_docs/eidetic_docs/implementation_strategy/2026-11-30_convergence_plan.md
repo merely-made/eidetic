@@ -209,6 +209,36 @@ All measurements are at each repository's `origin/main` on 2026-11-30
 
   Links: draws on convergence D12, convergence D17 · plans convergence P3 · summary winit 0.30.13 is granted in Isocosm's eponym and mesocosm until they fold in.
 
+- **convergence D19, one pass per wgpu row (Mark, 2026-11-30):** wgpu-weld,
+  wgpu-scry and wgpu-graft choose the host's wgpu through mutually exclusive
+  features (`wgpu-28`, `wgpu-29`, `wgpu-30`), so D6's every-feature scope
+  saw three wgpus no build links together. "One pass per wgpu row
+  (Recommended)": `house convergence` takes features, and those repositories
+  are checked once per row. Against default features only, and dropping the
+  old rows.
+
+  Links: refines convergence D6 · plans convergence P3 · summary Repositories that select wgpu by exclusive features are checked once per wgpu row.
+
+- **convergence D20, audit fixes and notes (Mark, 2026-11-30):** an audit of
+  the check against Cargo fixtures found the discarded path identities and
+  git commits merge nothing Cargo can produce (two paths at one name and
+  version refuse to resolve; one source and ref resolve to one commit; two
+  refs stay two sources), and found three bugs. "Sure, on bugs 1, 2, 3": a
+  family URL in any spelling (ssh, http, scp, case, `.git`) is family; a
+  grant naming several workspaces is reported stale per workspace with
+  advice to drop that one; and only a group that reads as a path is a path.
+  On the two blind spots (a local `.cargo/config.toml` patch merging two
+  sources a fresh clone keeps apart, shown with a fixture; a stale untracked
+  lock, seen in Murm): "generating the note with the hook is probably fine".
+  The check prints a note for each, and the weekly sweep runs `cargo update`
+  before writing a watch list. Policy costs the audit listed and that stand
+  as ruled: every target counts (as cargo-deny's default does), a third-party
+  set crate from two sources at one version passes (D14), the set matches by
+  name so renamed forks pass (`genet-taffy` beside `taffy` in Turnstone), a
+  grant covers every source of its version, and every path is family (D3).
+
+  Links: draws on convergence D1, convergence D3, convergence D14 · plans convergence P0, P4 · summary The audit's three bugs are fixed, and the hook notes local source patches and stale locks.
+
 ## Findings (2026-11-30)
 
 **What the gate carries today.** 29 `deny.toml` files in 17 repositories, all

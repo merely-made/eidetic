@@ -133,12 +133,12 @@ fn a_grant_that_matches_nothing_is_not_used() {
     let moved = [("accesskit", "0.25.2", Some(CRATES_IO))];
     let unused = findings(&list, "turnstone", &moved, &[]).1;
     assert!(unused.is_empty());
-    assert_eq!(stale(&list, "turnstone", &root(), &unused).len(), 1, "it fails the repository it names");
-    assert!(stale(&list, "genet", &root(), &unused).is_empty(), "and no other");
+    assert_eq!(stale(&list, "turnstone", &root(), &at_root(&unused)).len(), 1, "it fails the repository it names");
+    assert!(stale(&list, "genet", &root(), &at_root(&unused)).is_empty(), "and no other");
     let third = [("accesskit", "0.24.1", Some(CRATES_IO)), ("accesskit", "0.25.2", Some(CRATES_IO)), ("accesskit", "0.26.0", Some(CRATES_IO))];
     let (found, used) = findings(&list, "turnstone", &third, &[]);
     assert_eq!(used.len(), 1);
-    assert!(stale(&list, "turnstone", &root(), &used).is_empty());
+    assert!(stale(&list, "turnstone", &root(), &at_root(&used)).is_empty());
     assert_eq!(found[0].copies.len(), 2, "the granted version is let through, the other two still fail");
 }
 
@@ -203,8 +203,71 @@ fn a_grant_applies_only_in_its_workspaces_and_is_stale_only_where_checked() {
     let none = BTreeSet::new();
     assert!(stale(&list, "isocosm", &root(), &none).is_empty(), "a root-only run does not judge it");
     assert_eq!(stale(&list, "isocosm", &BTreeSet::from(["eponym".to_string()]), &none).len(), 1);
+    // eponym has converged and mesocosm has not: only eponym is named.
+    let both = BTreeSet::from(["eponym".to_string(), "mesocosm".to_string()]);
+    let used_in_mesocosm = BTreeSet::from([(0, "mesocosm".to_string())]);
+    let left = stale(&list, "isocosm", &both, &used_in_mesocosm);
+    assert_eq!(left.iter().map(|(_, w)| w.as_str()).collect::<Vec<_>>(), ["eponym"]);
     assert_eq!(workspace_of("Cargo.toml"), ".");
     assert_eq!(workspace_of("./Cargo.toml"), ".");
     assert_eq!(workspace_of("eponym/Cargo.toml"), "eponym");
     assert_eq!(workspace_of("shared\\wing-integration\\Cargo.toml"), "shared/wing-integration");
 }
+
+fn at_root(used: &BTreeSet<usize>) -> BTreeSet<(usize, String)> {
+    used.iter().map(|i| (*i, ".".to_string())).collect()
+}
+
+#[test]
+fn every_spelling_of_a_family_url_is_family() {
+    let list = List::shipped();
+    for s in [
+        "git+https://github.com/merely-made/genet.git?branch=main",
+        "git+https://github.com/Merely-Made/genet?branch=main",
+        "git+ssh://git@github.com/merely-made/genet.git?branch=main",
+        "git+http://github.com/merely-made/genet.git",
+        "git+git@github.com:merely-made/genet.git",
+    ] {
+        assert!(list.family_source(Some(s)), "{s}");
+    }
+    for s in ["git+https://github.com/merely-made-fork/genet.git", "git+https://github.com/mark-ik/oxigraph?branch=mark-ik/0.5", CRATES_IO] {
+        assert!(!list.family_source(Some(s)), "{s}");
+    }
+    assert_eq!(url_key("ssh://git@github.com/Merely-Made/genet.git/"), "github.com/merely-made/genet/");
+}
+
+#[test]
+fn a_family_crate_from_two_spellings_of_two_refs_fails_and_an_unknown_note_is_not_a_path() {
+    // cargo tree's output for `branch = "main"` beside the default ref: one
+    // commit, two sources, two copies (both are real; Cargo builds both).
+    let text = "0app v0.1.0 (/w/app)\n1cambium v0.3.0 (ssh://git@github.com/merely-made/graphshell.git?branch=main#bd5025ad)\n1x v0.1.0 (/w/x)\n2cambium v0.3.0 (ssh://git@github.com/merely-made/graphshell.git#bd5025ad)\n";
+    let found = check(&List::shipped(), "app", ".", &graph(text).unwrap()).0;
+    assert_eq!((found.len(), found[0].kind), (1, Kind::Sources));
+    // One source and ref at two commits cannot come out of one resolve; if it
+    // did, it would read as one copy.
+    let text = "0app v0.1.0 (/w/app)\n1cambium v0.3.0 (https://github.com/merely-made/graphshell.git?branch=main#aaaa)\n1x v0.1.0 (/w/x)\n2cambium v0.3.0 (https://github.com/merely-made/graphshell.git?branch=main#bbbb)\n";
+    assert_eq!(graph(text).unwrap()["cambium"].len(), 1);
+    // An annotation cargo may add later is not read as a path, so it is not family.
+    let g = graph("0app v0.1.0 (D:\\w\\app)\n1foo v1.0.0 (something-new)\n1bar v1.0.0 (\\\\server\\share\\bar)\n").unwrap();
+    assert_eq!(g["foo"][0].source.as_deref(), Some(CRATES_IO));
+    assert_eq!(g["bar"][0].source, None);
+    assert_eq!(g["app"][0].source, None);
+}
+
+#[test]
+fn notes_name_a_patching_local_config_and_an_old_lock() {
+    let dir = std::env::temp_dir().join(format!("house-notes-{}", std::process::id()));
+    let ws = dir.join("ws");
+    std::fs::create_dir_all(dir.join(".cargo")).unwrap();
+    std::fs::create_dir_all(&ws).unwrap();
+    assert!(notes(&ws).iter().all(|n| !n.contains("patches or replaces")));
+    std::fs::write(dir.join(".cargo").join("config.toml"), "[patch.\"https://github.com/merely-made/x.git\"]\nx = { path = \"../x\" }\n").unwrap();
+    std::fs::write(ws.join("Cargo.lock"), "").unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 86400);
+    std::fs::File::options().write(true).open(ws.join("Cargo.lock")).unwrap().set_modified(old).unwrap();
+    let n = notes(&ws);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(n.iter().any(|n| n.contains("patches or replaces sources")), "{n:?}");
+    assert!(n.iter().any(|n| n.contains("written 3 days ago")), "{n:?}");
+}
+

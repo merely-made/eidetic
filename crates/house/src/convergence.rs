@@ -123,8 +123,27 @@ impl List {
     pub fn family_source(&self, source: Option<&str>) -> bool {
         let Some(source) = source else { return true };
         let Some(git) = source.strip_prefix("git+") else { return false };
-        self.family.iter().any(|prefix| git.to_ascii_lowercase().starts_with(&prefix.to_ascii_lowercase()))
+        let key = url_key(git);
+        self.family.iter().any(|prefix| key.starts_with(&url_key(prefix)))
     }
+}
+
+/// A git URL as `host/path/`, whatever its spelling: no scheme, user, query,
+/// fragment or `.git`, lowercase, and scp's `host:path` read as `host/path`.
+/// `https://github.com/Merely-Made/genet.git?branch=main`,
+/// `ssh://git@github.com/merely-made/genet` and `git@github.com:merely-made/genet`
+/// all give `github.com/merely-made/genet/`.
+pub fn url_key(url: &str) -> String {
+    let url = url.to_ascii_lowercase();
+    let url = url.split(['?', '#']).next().unwrap_or_default();
+    let (rest, scp) = match url.split_once("://") {
+        Some((_, rest)) => (rest, false),
+        None => (url, true),
+    };
+    let rest = rest.split_once('@').map_or(rest, |(_, host)| host);
+    let rest = if scp { rest.replacen(':', "/", 1) } else { rest.to_string() };
+    let rest = rest.trim_end_matches('/');
+    format!("{}/", rest.strip_suffix(".git").unwrap_or(rest))
 }
 
 /// One resolved copy of a crate.
@@ -161,7 +180,10 @@ fn tree_source(groups: &[&str]) -> Option<String> {
         if g.contains("://") || g.starts_with("git@") {
             return Some(format!("git+{}", g.split('#').next().unwrap_or(g)));
         }
-        return None;
+        let drive = g.as_bytes().get(1) == Some(&b':') && g.as_bytes()[0].is_ascii_alphabetic();
+        if g.starts_with('/') || g.starts_with('\\') || drive {
+            return None;
+        }
     }
     Some(REGISTRY.to_string())
 }
@@ -278,11 +300,56 @@ pub fn check(list: &List, repo: &str, workspace: &str, graph: &BTreeMap<String, 
     (findings, used)
 }
 
-/// The grants for `repo` that apply in one of the `checked` workspaces and
-/// let nothing through, given those `used` across them.
-pub fn stale<'a>(list: &'a List, repo: &str, checked: &BTreeSet<String>, used: &BTreeSet<usize>) -> Vec<&'a Grant> {
-    let applies = |g: &Grant| g.repo == repo && g.workspaces.iter().any(|w| checked.contains(w));
-    list.grants.iter().enumerate().filter(|(i, g)| applies(g) && !used.contains(i)).map(|(_, g)| g).collect()
+/// Each grant for `repo` with a `checked` workspace it names where it let
+/// nothing through, given the (grant, workspace) pairs `used`.
+pub fn stale<'a>(
+    list: &'a List,
+    repo: &str,
+    checked: &BTreeSet<String>,
+    used: &BTreeSet<(usize, String)>,
+) -> Vec<(&'a Grant, String)> {
+    let mut out = Vec::new();
+    for (i, g) in list.grants.iter().enumerate().filter(|(_, g)| g.repo == repo) {
+        for w in g.workspaces.iter().filter(|w| checked.contains(*w) && !used.contains(&(i, (*w).clone()))) {
+            out.push((g, w.clone()));
+        }
+    }
+    out
+}
+
+/// Notes on what the resolve in `workspace_dir` may not show: a local Cargo
+/// configuration that patches or overrides sources (it can merge two
+/// sources a fresh clone keeps apart), and a lock older than a day (it can
+/// hold an older graph than the manifests name). Each is one line.
+pub fn notes(workspace_dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let start = std::path::absolute(workspace_dir).unwrap_or_else(|_| workspace_dir.to_path_buf());
+    for dir in start.ancestors() {
+        for name in ["config.toml", "config"] {
+            let path = dir.join(".cargo").join(name);
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let patches = text.lines().any(|l| {
+                let l = l.trim_start();
+                l.starts_with("[patch") || l.starts_with("paths") || l.starts_with("[source")
+            });
+            if patches {
+                out.push(format!(
+                    "note: {} patches or replaces sources; a fresh clone may resolve two sources this run merged",
+                    path.display()
+                ));
+            }
+        }
+    }
+    let lock = start.join("Cargo.lock");
+    let age = std::fs::metadata(&lock).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+    if let Some(age) = age.filter(|a| a.as_secs() > 24 * 3600) {
+        out.push(format!(
+            "note: {} was written {} days ago; `cargo update` there gives the graph main resolves today",
+            lock.display(),
+            age.as_secs() / 86400
+        ));
+    }
+    out
 }
 
 /// The workspace a manifest path names: its directory with `/` separators,
@@ -379,7 +446,11 @@ pub fn run(args: &[String]) -> ExitCode {
         let workspace = workspace_of(manifest);
         checked.insert(workspace.clone());
         let (findings, granted) = check(&list, &repo, &workspace, &graph);
-        used.extend(granted);
+        used.extend(granted.into_iter().map(|i| (i, workspace.clone())));
+        let dir = Path::new(manifest).parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        for note in notes(dir) {
+            eprintln!("house convergence: {note}");
+        }
         for f in &findings {
             eprint!("{}", report(manifest, f));
             failed = true;
@@ -389,8 +460,13 @@ pub fn run(args: &[String]) -> ExitCode {
             failed = true;
         }
     }
-    for g in stale(&list, &repo, &checked, &used) {
-        eprintln!("house convergence: the grant for {} {} in {repo} ({}) matches nothing; remove it from convergence.toml", g.krate, g.version, g.workspaces.join(", "));
+    for (g, workspace) in stale(&list, &repo, &checked, &used) {
+        let advice = if g.workspaces.len() > 1 {
+            format!("drop `{workspace}` from its workspaces in convergence.toml")
+        } else {
+            "remove it from convergence.toml".to_string()
+        };
+        eprintln!("house convergence: the grant for {} {} in {repo} lets nothing through in `{workspace}`; {advice}", g.krate, g.version);
         failed = true;
     }
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
