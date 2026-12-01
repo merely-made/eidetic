@@ -16,6 +16,8 @@ house convergence [--manifest PATH]... [--repo NAME] [--rows FEATURE,...] [--tar
 house duplicates [--manifest PATH]... [--repo NAME]
 house watch --floor-gb GB --build-dir DIR [--interval SECS] -- COMMAND [ARGS]...
 house checkouts prune [--cargo-home DIR] [--dry-run]
+house remote --host HOST --floor-gb GB [--branch B] [--repo NAME] [--record PATH] [--interval SECS] [--ssh PROG] [--house PROG] -- COMMAND [ARGS]...
+house remote tests LOG
 ```
 
 ## line-ceiling and decisions
@@ -335,3 +337,71 @@ rewrites the stamp and prunes. The stamp is read and written only under
 `.house-checkouts-pruned.lock`, created exclusively, so of two commits at once
 one prunes and the other skips; a lock over ten minutes old is a crash's and
 is cleared. Nothing in the prune fails a commit: an error is one line on stderr.
+
+## remote
+
+`house remote` runs a command on another host against a committed branch
+and brings back a versioned JSON record (long-runs D31, Graphshell's
+`2026-11-28_long_runs_plan.md`; the harness plan's ruling 4: bundle,
+separate worktree, run, fetch the record). Run it inside the repository;
+the host needs `git`, `cargo` and this `house` on its non-interactive PATH,
+and key-based `ssh` (it passes `-o BatchMode=yes`).
+
+1. Here: the branch (`--branch`, else the current one) must exist, and every
+   worktree that has it checked out must be clean: `git status --porcelain`
+   empty, untracked files included. A dirty, unknown or detached branch is
+   refused before anything is sent. The repository's name is `--repo`, else
+   the last part of `origin`'s URL, else the top-level directory's name.
+2. `ssh HOST house remote heads --repo NAME` lists the commits the host's
+   standing clone holds under `refs/lanes/`. When it already has the
+   branch's commit nothing is sent; otherwise a bundle of
+   `refs/heads/<branch>`, less those of the host's commits known here, is
+   made in the temp dir: in full on first contact, incremental after.
+3. `ssh HOST house remote receive ...` takes the bundle on stdin (its size is
+   on the command line, and a short one is refused), verifies and fetches it
+   into `refs/lanes/<branch>` of `~/lanes/<repo>`, a clone made on first
+   contact and reused, deletes it, checks the commit out detached and runs
+   `git clean -ffdx`, so the tree is the commit and a lock left by the last
+   run does not stop this one resolving fresh. The build directory is
+   `~/lanes/build/<repo>`, reused run after run.
+4. The command runs in the worktree under the `house watch` floor and
+   environment (`--floor-gb`, `--interval`, the one build directory, the
+   frugal settings), its stdout and stderr into
+   `~/lanes/logs/<repo>-<unix time>.log`, copied to ssh's stderr as it
+   grows. `~/lanes/.run.lock` is held for the whole run, so a host builds
+   one thing at a time (D5 (8)); a second run is refused, not queued.
+5. The record goes to `~/lanes/records/<repo>-<unix time>.json` and to ssh's
+   stdout. Here it is checked for its schema, written to `--record PATH` if
+   given, printed, and summed up in one line on stderr. The exit code is the
+   command's, 3 when the floor stopped it, 2 when nothing ran.
+
+`--ssh` names the ssh program (on Windows, the one that reaches your agent:
+Git's `ssh` does not reach the Windows agent). `--house` names the host's
+house, `~/` expanded there. `house remote tests LOG` reads a cargo test log
+here into the record's `tests` and `results`, for comparing a local run with
+a host's record test for test.
+
+The record, schema `house-remote-v1`: `schema`, `host`, `started_unix`,
+`repos` (each `name`, `branch`, `commit`, `bundle`: `full`, `incremental` or
+`none`, `bundle_bytes`, `dirty_before` and `dirty_after`: the worktree's
+porcelain count before and after the command), `worktree`, `build_dir`,
+`command`, `floor_gb`, `outcome` (`exited` or `stopped`), `exit_code`,
+`wall_s` (the command alone), `build_dir_bytes` (after the run),
+`free_bytes_before`, `free_bytes_after`, `tests` (the sums of every
+`test result:` line: `suites`, `passed`, `failed`, `ignored`, `measured`,
+`filtered_out`), `results` (each test line as `binary`, `name`, `outcome`;
+the binary is the `Running` line's executable without its hash, or
+`doc-tests <crate>`) and `log`.
+
+`repos` is a list so a run across several repositories needs no new
+schema. Not built yet: such a run would bundle each named repository to its
+own standing clone, and `receive` would write the lane's path patches as a
+generated `.cargo/config.toml` in the primary worktree's root, pointing at
+the sibling clones (`~/lanes/<other>`), as a lane's
+`C:/t/<lane>/.cargo/config.toml` does locally; `git clean -ffdx` removes it
+before the next run, since it is untracked.
+
+If the ssh connection drops, the host's `house` dies with it and, on Unix,
+the command's process group runs on unwatched, as under `house watch`; the
+run lock is released with the process, and the next run's checkout and
+clean start from the commit.
