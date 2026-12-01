@@ -17,6 +17,7 @@ house duplicates [--manifest PATH]... [--repo NAME]
 house watch --floor-gb GB --build-dir DIR [--interval SECS] -- COMMAND [ARGS]...
 house checkouts prune [--cargo-home DIR] [--dry-run]
 house remote --host HOST --floor-gb GB [--branch B] [--repo NAME] [--record PATH] [--interval SECS] [--ssh PROG] [--house PROG] -- COMMAND [ARGS]...
+house remote fetch --host HOST (--run ID | --latest --repo NAME) [--wait] [--record PATH] [--ssh PROG] [--house PROG]
 house remote tests LOG
 ```
 
@@ -357,26 +358,51 @@ and key-based `ssh` (it passes `-o BatchMode=yes`).
    branch's commit nothing is sent; otherwise a bundle of
    `refs/heads/<branch>`, less those of the host's commits known here, is
    made in the temp dir: in full on first contact, incremental after.
-3. `ssh HOST house remote receive ...` takes the bundle on stdin (its size is
-   on the command line, and a short one is refused), verifies and fetches it
-   into `refs/lanes/<branch>` of `~/lanes/<repo>`, a clone made on first
-   contact and reused, deletes it, checks the commit out detached and runs
+3. `ssh HOST house remote receive ...` takes `~/lanes/.run.lock`, refusing
+   a second run rather than queueing it, so a host builds one thing at a
+   time (D5 (8)). It gives the run an id, `<repo>-<unix start>` (`-<n>`
+   for a second start in the same second), writes it to `~/lanes/.run.id`
+   and prints it as its first stdout line, which the caller shows at once
+   with the `fetch` line to use if the connection drops. It takes the
+   bundle from stdin (its size is on the command line; a short one is
+   refused) into `~/lanes/inbox/<id>.bundle`.
+4. It then starts `house remote run` detached (D33): on Unix in a session
+   of its own (`setsid`), its stdin the open run lock, so the lock is held
+   exactly as long as the run lives, and its stdout and stderr appended to
+   `~/lanes/logs/<id>.log`. The run fetches the bundle into
+   `refs/lanes/<branch>` of `~/lanes/<repo>`, a clone made on first contact
+   and reused, deletes it, checks the commit out detached and runs
    `git clean -ffdx`, so the tree is the commit and a lock left by the last
-   run does not stop this one resolving fresh. The build directory is
-   `~/lanes/build/<repo>`, reused run after run.
-4. The command runs in the worktree under the `house watch` floor and
-   environment (`--floor-gb`, `--interval`, the one build directory, the
-   frugal settings), its stdout and stderr into
-   `~/lanes/logs/<repo>-<unix time>.log`, copied to ssh's stderr as it
-   grows. `~/lanes/.run.lock` is held for the whole run, so a host builds
-   one thing at a time (D5 (8)); a second run is refused, not queued.
-5. The record goes to `~/lanes/records/<repo>-<unix time>.json` and to ssh's
-   stdout. Here it is checked for its schema, written to `--record PATH` if
-   given, printed, and summed up in one line on stderr. The exit code is the
-   command's, 3 when the floor stopped it, 2 when nothing ran.
+   run does not stop this one resolving fresh. The command runs in the
+   worktree under the `house watch` floor and environment (`--floor-gb`,
+   `--interval`, the build directory `~/lanes/build/<repo>`, reused run
+   after run, and the frugal settings), its output into the same log.
+5. The run writes `~/lanes/records/<id>.json` (or `<id>.error` when it
+   could not run). Meanwhile `receive` copies the log to ssh's stderr as it
+   grows, and when the run ends prints the record on stdout. Here it is
+   checked for its schema, written to `--record PATH` if given, printed, and
+   summed up in one line on stderr. The exit code is the command's, 3 when
+   the floor stopped it, 2 when nothing ran.
 
-`--ssh` names the ssh program (on Windows, the one that reaches your agent:
-Git's `ssh` does not reach the Windows agent). `--house` names the host's
+If the connection drops, `receive` goes with it but the run, its floor and
+its lock go on, and
+
+```text
+house remote fetch --host HOST (--run ID | --latest --repo NAME) [--wait] [--record PATH] [--ssh PROG] [--house PROG]
+```
+
+asks the host (`house remote status`) for it: an ended run's record comes
+back exactly as from `house remote`, with the same check and exit codes; a
+run still going is reported with exit code 4, or with `--wait` followed (its
+log from that point on stderr) until it ends; a run whose lock went with no
+record (its `house` was killed) is an error. Windows hosts are not targets:
+there the run is an ordinary child process.
+
+`--ssh` names the ssh program. On Windows, run `house remote` where `ssh`
+is Windows OpenSSH (`C:\Windows\System32\OpenSSH\ssh.exe`, first on
+PowerShell's PATH), which reaches the Windows agent; Git Bash's `ssh` comes
+first on its own PATH and does not, so from Git Bash pass `--ssh` naming
+the OpenSSH one. `--house` names the host's
 house, `~/` expanded there. `house remote tests LOG` reads a cargo test log
 here into the record's `tests` and `results`, for comparing a local run with
 a host's record test for test.
@@ -400,8 +426,3 @@ generated `.cargo/config.toml` in the primary worktree's root, pointing at
 the sibling clones (`~/lanes/<other>`), as a lane's
 `C:/t/<lane>/.cargo/config.toml` does locally; `git clean -ffdx` removes it
 before the next run, since it is untracked.
-
-If the ssh connection drops, the host's `house` dies with it and, on Unix,
-the command's process group runs on unwatched, as under `house watch`; the
-run lock is released with the process, and the next run's checkout and
-clean start from the commit.

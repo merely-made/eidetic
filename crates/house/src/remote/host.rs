@@ -1,22 +1,28 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
-//! The host's half of `house remote`: `heads` lists the commits its standing
-//! clone holds, and `receive` fetches a bundle from stdin into it, checks the
-//! commit out, runs the command under the `house watch` floor and prints the
-//! record.
+//! The host's half of `house remote`. `heads` lists the commits its
+//! standing clone holds. `receive` takes the bundle from stdin and the run
+//! lock, starts the detached run (`runner`), prints the run's id, follows
+//! its log and prints its record when it ends. `status` reports a run by id
+//! or the latest of a repository, waiting for it on request.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::record::{self, Ending, Record, RepoEntry};
+use super::record;
+use super::runner::{self, Job};
 use crate::args::Options;
-use crate::watch;
+
+/// The first stdout line of a finished run's reply, before its record.
+pub const RUN_LINE: &str = "house-remote-run";
+/// The one stdout line for a run still going.
+pub const RUNNING_LINE: &str = "house-remote-running";
+/// Exit code for a run still going.
+pub const RUNNING_EXIT: u8 = 4;
 
 /// The standing tree's layout under its root (`~/lanes`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,10 +48,24 @@ impl Layout {
     pub fn inbox(&self) -> PathBuf {
         self.root.join("inbox")
     }
+    pub fn log(&self, id: &str) -> PathBuf {
+        self.logs().join(format!("{id}.log"))
+    }
+    pub fn record(&self, id: &str) -> PathBuf {
+        self.records().join(format!("{id}.json"))
+    }
+    pub fn error(&self, id: &str) -> PathBuf {
+        self.records().join(format!("{id}.error"))
+    }
     /// Held for a whole run, so the host builds one thing at a time
     /// (long-runs D5 (8)).
     pub fn run_lock(&self) -> PathBuf {
         self.root.join(".run.lock")
+    }
+    /// The id of the run that last took the lock. Not inside the lock file,
+    /// which Windows will not let another handle read while it is locked.
+    pub fn run_id(&self) -> PathBuf {
+        self.root.join(".run.id")
     }
 }
 
@@ -104,197 +124,138 @@ pub fn heads(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// A parsed `receive` command line.
-#[derive(Debug)]
-struct Receive {
-    layout: Layout,
-    repo: String,
-    branch: String,
-    commit: String,
-    bundle_bytes: u64,
-    plan: watch::Plan,
-    floor_gb: f64,
+/// A run's id is `<repo>-<unix start>`, with `-<n>` from the second run
+/// started in the same second. The start and `n` (1 when absent).
+pub fn id_parts(repo: &str, id: &str) -> Option<(u64, u32)> {
+    let rest = id.strip_prefix(repo)?.strip_prefix('-')?;
+    let (secs, n) = match rest.split_once('-') {
+        Some((s, n)) => (s, n.parse().ok()?),
+        None => (rest, 1),
+    };
+    secs.bytes().all(|b| b.is_ascii_digit()).then(|| secs.parse().ok()).flatten().map(|s| (s, n))
 }
 
-fn parse_receive(args: &[String]) -> Result<Receive, String> {
-    let split = args.iter().position(|a| a == "--").ok_or("the command follows `--`")?;
-    let o = Options::parse(
-        &args[..split],
-        &[],
-        &["repo", "branch", "commit", "bundle-bytes", "floor-gb", "interval", "root"],
-    )?;
-    let need = |k: &str| o.value(k).ok_or_else(|| format!("--{k} is required"));
-    let layout = layout(&o)?;
-    let repo = super::checked_name(need("repo")?)?.to_string();
-    let branch = need("branch")?.to_string();
-    let commit = need("commit")?.to_string();
-    if commit.len() < 40 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(format!("--commit {commit} is not a full commit id"));
-    }
-    let bundle_bytes = o.value("bundle-bytes").map_or(Ok(0), |v| v.parse::<u64>().map_err(|_| format!("--bundle-bytes {v}")))?;
-    let floor = need("floor-gb")?;
-    let floor_gb: f64 = floor.parse().map_err(|_| format!("--floor-gb {floor}"))?;
-    let mut watch_args = vec!["--floor-gb".to_string(), floor.to_string(), "--build-dir".into()];
-    watch_args.push(layout.build_dir(&repo).to_string_lossy().into_owned());
-    if let Some(i) = o.value("interval") {
-        watch_args.extend(["--interval".to_string(), i.to_string()]);
-    }
-    watch_args.extend(args[split..].iter().cloned());
-    let plan = watch::parse(&watch_args)?;
-    Ok(Receive { layout, repo, branch, commit, bundle_bytes, plan, floor_gb })
+/// The id of `repo`'s latest run among the log file names given.
+pub fn latest_of<'a>(repo: &str, names: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    names
+        .into_iter()
+        .filter_map(|n| n.strip_suffix(".log"))
+        .filter_map(|id| id_parts(repo, id).map(|p| (p, id)))
+        .max()
+        .map(|(_, id)| id.to_string())
 }
 
-/// `house remote receive`: see the module doc. Prints the record on stdout
-/// and returns the command's exit code (3 when the floor stopped it).
+/// Claims a fresh id by creating its log file.
+fn allocate(l: &Layout, repo: &str) -> Result<String, String> {
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    for n in 1..1000u32 {
+        let id = if n == 1 { format!("{repo}-{secs}") } else { format!("{repo}-{secs}-{n}") };
+        match OpenOptions::new().write(true).create_new(true).open(l.log(&id)) {
+            Ok(_) => return Ok(id),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("{}: {e}", l.log(&id).display())),
+        }
+    }
+    Err("no free run id this second".into())
+}
+
+/// `house remote receive`: see the module doc. Returns the command's exit
+/// code (3 when the floor stopped it) once the run ends.
 ///
 /// # Errors
-/// Anything before the command starts: arguments, the lock, the bundle,
-/// the fetch, the checkout. No record is printed then.
+/// Arguments, the held lock, the bundle, or a run that ended with no record.
 pub fn receive(args: &[String]) -> Result<u8, String> {
-    let r = parse_receive(args)?;
-    let l = &r.layout;
-    for dir in [l.root.clone(), l.logs(), l.records(), l.inbox(), l.build_dir(&r.repo)] {
+    let job = runner::parse(args)?;
+    let l = &job.layout;
+    for dir in [l.root.clone(), l.logs(), l.records(), l.inbox(), l.build_dir(&job.repo)] {
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     let lock = OpenOptions::new().create(true).truncate(false).write(true).open(l.run_lock()).map_err(|e| e.to_string())?;
     if lock.try_lock().is_err() {
-        return Err(format!("another run holds {}; the host builds one thing at a time", l.run_lock().display()));
+        let holder = std::fs::read_to_string(l.run_id()).unwrap_or_default();
+        return Err(format!("another run holds {} ({holder}); the host builds one thing at a time", l.run_lock().display()));
     }
-    let worktree = l.worktree(&r.repo);
-    if !worktree.join(".git").exists() {
-        git(&l.root, &["init", "-q", &r.repo])?;
-    }
-    let (bundle, bundle_bytes) = fetch_bundle(&r, &worktree)?;
-    let at = git(&worktree, &["rev-parse", "--verify", &format!("{}^{{commit}}", r.commit)])
-        .map_err(|_| format!("the host has no commit {} after the fetch", r.commit))?;
-    git(&worktree, &["checkout", "-q", "--force", "--detach", &at])?;
-    // Ignored files go too: a lock left by the last run would stop this
-    // one resolving fresh.
-    git(&worktree, &["clean", "-q", "-ffdx"])?;
-    let dirty_before = dirty_count(&worktree)?;
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let log_path = l.logs().join(format!("{}-{stamp}.log", r.repo));
-    let (ending, wall, free_before, free_after) = run(&r.plan, &worktree, &log_path)?;
-    let log = std::fs::read_to_string(&log_path).unwrap_or_default();
-    let (counts, results) = record::parse_tests(&log);
-    let entry = RepoEntry {
-        name: r.repo.clone(),
-        branch: r.branch.clone(),
-        commit: at,
-        bundle,
-        bundle_bytes,
-        dirty_before,
-        dirty_after: dirty_count(&worktree)?,
-    };
-    let rec = Record {
-        host: hostname(),
-        started_unix: stamp,
-        repos: vec![entry],
-        worktree: worktree.to_string_lossy().into_owned(),
-        build_dir: r.plan.build_dir.to_string_lossy().into_owned(),
-        command: r.plan.command.clone(),
-        floor_gb: r.floor_gb,
-        ending,
-        wall_s: wall.as_secs_f64(),
-        build_dir_bytes: record::dir_bytes(&r.plan.build_dir),
-        free_before,
-        free_after,
-        counts,
-        results,
-        log: log_path.to_string_lossy().into_owned(),
-    };
-    let text = rec.to_json().pretty();
-    let path = l.records().join(format!("{}-{stamp}.json", r.repo));
-    std::fs::write(&path, format!("{text}\n")).map_err(|e| format!("{}: {e}", path.display()))?;
-    println!("{text}");
+    let id = allocate(l, &job.repo)?;
+    let bundle = intake(&job, &id)?;
+    std::fs::write(l.run_id(), &id).map_err(|e| format!("{}: {e}", l.run_id().display()))?;
+    let mut child = runner::spawn(&runner::run_args(&job, &id, bundle.as_deref()), &lock, &l.log(&id))?;
+    // The run's stdin is the same open lock: it stays held while the run lives.
     drop(lock);
-    Ok(match ending {
-        Ending::Exited(code) => code.and_then(|c| u8::try_from(c).ok()).unwrap_or(1),
-        Ending::Stopped => watch::FLOOR_EXIT,
-    })
+    let mut out = std::io::stdout();
+    let _ = writeln!(out, "{RUN_LINE} {id}").and_then(|()| out.flush());
+    runner::follow(&l.log(&id), 0, || !matches!(child.try_wait(), Ok(None)));
+    finished(l, &id)
 }
 
-/// Reads `--bundle-bytes` bytes from stdin into the inbox, checks and
-/// fetches it into `refs/lanes/<branch>`, and deletes it. Returns the
-/// bundle's kind and size.
-fn fetch_bundle(r: &Receive, worktree: &Path) -> Result<(String, u64), String> {
-    if r.bundle_bytes == 0 {
-        return Ok(("none".into(), 0));
+/// Reads `--bundle-bytes` bytes of stdin into `inbox/<id>.bundle`.
+fn intake(job: &Job, id: &str) -> Result<Option<PathBuf>, String> {
+    if job.bundle_bytes == 0 {
+        return Ok(None);
     }
-    let path = r.layout.inbox().join(format!("{}-{}.bundle", r.repo, std::process::id()));
     let mut bytes = Vec::new();
-    std::io::stdin().lock().take(r.bundle_bytes).read_to_end(&mut bytes).map_err(|e| format!("stdin: {e}"))?;
-    if bytes.len() as u64 != r.bundle_bytes {
-        return Err(format!("the bundle arrived short: {} of {} bytes", bytes.len(), r.bundle_bytes));
+    std::io::stdin().lock().take(job.bundle_bytes).read_to_end(&mut bytes).map_err(|e| format!("stdin: {e}"))?;
+    if bytes.len() as u64 != job.bundle_bytes {
+        return Err(format!("the bundle arrived short: {} of {} bytes", bytes.len(), job.bundle_bytes));
     }
-    let header = record::parse_bundle_header(&bytes)?;
+    record::parse_bundle_header(&bytes)?;
+    let path = job.layout.inbox().join(format!("{id}.bundle"));
     std::fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    let bundle = path.to_string_lossy().into_owned();
-    let refspec = format!("+refs/heads/{0}:refs/lanes/{0}", r.branch);
-    let fetched = git(worktree, &["bundle", "verify", "-q", &bundle]).and_then(|_| git(worktree, &["fetch", "-q", &bundle, &refspec]));
-    let _ = std::fs::remove_file(&path);
-    fetched?;
-    let kind = if header.prerequisites.is_empty() { "full" } else { "incremental" };
-    Ok((kind.into(), r.bundle_bytes))
+    Ok(Some(path))
 }
 
-/// Runs the plan's command in `dir` under the floor, its stdout and stderr
-/// into one log file, which a second thread copies to this process's
-/// stderr as it grows.
-fn run(plan: &watch::Plan, dir: &Path, log_path: &Path) -> Result<(Ending, Duration, Option<u64>, Option<u64>), String> {
-    let log = File::create(log_path).map_err(|e| format!("{}: {e}", log_path.display()))?;
-    let err = log.try_clone().map_err(|e| e.to_string())?;
-    let mut cmd = Command::new(&plan.command[0]);
-    cmd.args(&plan.command[1..]).current_dir(dir).stdin(Stdio::null()).stdout(log).stderr(err);
-    for (key, value) in watch::env(&plan.build_dir, |k| std::env::var_os(k).is_some()) {
-        cmd.env(key, value);
+/// Whether run `id` is going: the run lock is held and `.run.id` names it.
+pub fn running(l: &Layout, id: &str) -> bool {
+    let Ok(file) = File::open(l.run_lock()) else { return false };
+    if file.try_lock_shared().is_ok() {
+        let _ = file.unlock();
+        return false;
     }
-    let probe = watch::existing(&plan.build_dir);
-    let free_before = watch::sys::free_bytes(&probe);
-    let done = Arc::new(AtomicBool::new(false));
-    let tail = std::thread::spawn({
-        let done = Arc::clone(&done);
-        let path = log_path.to_path_buf();
-        move || copy_growing(&path, &done)
-    });
-    let start = Instant::now();
-    let outcome = watch::supervise(&mut cmd, plan.floor, plan.interval, || watch::sys::free_bytes(&probe));
-    let wall = start.elapsed();
-    done.store(true, Ordering::SeqCst);
-    let _ = tail.join();
-    let ending = match outcome.map_err(|e| format!("{}: {e}", plan.command[0]))? {
-        watch::Outcome::Exited(status) => Ending::Exited(status.code()),
-        watch::Outcome::Stopped { .. } => Ending::Stopped,
-    };
-    Ok((ending, wall, free_before, watch::sys::free_bytes(&probe)))
+    std::fs::read_to_string(l.run_id()).is_ok_and(|held| held.trim() == id)
 }
 
-/// Copies `path` to stderr as it grows, until `done` and nothing is left.
-fn copy_growing(path: &Path, done: &AtomicBool) {
-    let Ok(mut file) = File::open(path) else { return };
-    let mut buf = Vec::new();
-    loop {
-        let finished = done.load(Ordering::SeqCst);
-        buf.clear();
-        if file.read_to_end(&mut buf).is_ok() && !buf.is_empty() {
-            let _ = std::io::stderr().write_all(&buf);
-        } else if finished {
-            return;
+/// A run that has ended: its record on stdout after the run line, and the
+/// record's exit code.
+fn finished(l: &Layout, id: &str) -> Result<u8, String> {
+    if let Ok(text) = std::fs::read_to_string(l.record(id)) {
+        let exit = record::summarize(&text).map_or(1, |s| s.exit);
+        print!("{RUN_LINE} {id}\n{text}");
+        let _ = std::io::stdout().flush();
+        return Ok(exit);
+    }
+    if let Ok(e) = std::fs::read_to_string(l.error(id)) {
+        return Err(format!("run {id}: {}", e.trim()));
+    }
+    Err(format!("run {id} ended without a record; see {}", l.log(id).display()))
+}
+
+/// `house remote status (--run ID | --latest --repo NAME) [--wait] [--root DIR]`.
+///
+/// # Errors
+/// No such run, a run that could not run, or one that ended with no record.
+pub fn status(args: &[String]) -> Result<u8, String> {
+    let o = Options::parse(args, &["latest", "wait"], &["run", "repo", "root"])?;
+    let l = layout(&o)?;
+    let id = match (o.value("run"), o.flag("latest"), o.value("repo")) {
+        (Some(id), false, _) => super::checked_name(id)?.to_string(),
+        (None, true, Some(repo)) => {
+            let names = std::fs::read_dir(l.logs()).map_err(|e| format!("{}: {e}", l.logs().display()))?;
+            let names: Vec<String> = names.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            latest_of(super::checked_name(repo)?, names.iter().map(String::as_str)).ok_or(format!("no run of {repo} here"))?
         }
-        std::thread::sleep(Duration::from_millis(250));
+        _ => return Err("status takes --run ID, or --latest --repo NAME".into()),
+    };
+    if !l.log(&id).exists() {
+        return Err(format!("no run {id} here"));
     }
-}
-
-fn hostname() -> String {
-    if let Some(name) = std::env::var_os(if cfg!(windows) { "COMPUTERNAME" } else { "HOSTNAME" }) {
-        return name.to_string_lossy().into_owned();
+    loop {
+        if l.record(&id).exists() || l.error(&id).exists() || !running(&l, &id) {
+            return finished(&l, &id);
+        }
+        if !o.flag("wait") {
+            println!("{RUNNING_LINE} {id}");
+            return Ok(RUNNING_EXIT);
+        }
+        let from = std::fs::metadata(l.log(&id)).map_or(0, |m| m.len());
+        runner::follow(&l.log(&id), from, || !running(&l, &id));
     }
-    Command::new("hostname")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "unknown".into())
 }

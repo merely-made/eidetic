@@ -196,3 +196,40 @@ fn a_held_run_lock_refuses_a_second_run_and_a_short_bundle_is_refused() {
     let (out, text) = receive(&dir, &root, &commit, Some(&full));
     assert!(out.status.success(), "{}{text}", stderr(&out));
 }
+
+#[test]
+fn status_reports_a_finished_run_a_run_still_going_and_no_such_run() {
+    let tree = Tree::new("status");
+    let dir = repo(&tree);
+    let root = tree.0.join("lanes");
+    let commit = git(&dir, &["rev-parse", "HEAD"]);
+    let full = tree.0.join("full.bundle");
+    git(&dir, &["bundle", "create", "-q", full.to_str().unwrap(), "refs/heads/lane"]);
+    let (out, text) = receive(&dir, &root, &commit, Some(&full));
+    assert!(out.status.success(), "{}{text}", stderr(&out));
+    let id = text.lines().next().unwrap().strip_prefix("house-remote-run ").unwrap().to_string();
+    assert!(id.starts_with("demo-"), "the run's id is printed first: {text}");
+    let r = root.to_str().unwrap();
+    let latest = house(&dir, &["remote", "status", "--root", r, "--latest", "--repo", "demo"]);
+    let by_id = house(&dir, &["remote", "status", "--root", r, "--run", &id]);
+    for out in [&latest, &by_id] {
+        let t = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && t.starts_with(&format!("house-remote-run {id}\n")), "{t}{}", stderr(out));
+        assert_eq!(field(&t, "commit"), commit);
+    }
+    // A run still going: the lock held and naming it, no record yet.
+    let going = format!("demo-{}", 4_000_000_000u64);
+    std::fs::write(root.join(format!("logs/{going}.log")), "").unwrap();
+    std::fs::write(root.join(".run.id"), &going).unwrap();
+    let held = OpenOptions::new().write(true).open(root.join(".run.lock")).unwrap();
+    held.lock().unwrap();
+    let out = house(&dir, &["remote", "status", "--root", r, "--latest", "--repo", "demo"]);
+    assert_eq!(out.status.code(), Some(4), "{}", stderr(&out));
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), format!("house-remote-running {going}"));
+    held.unlock().unwrap();
+    // The lock let go with no record: the run ended without one.
+    let out = house(&dir, &["remote", "status", "--root", r, "--run", &going]);
+    assert!(out.status.code() == Some(2) && stderr(&out).contains("ended without a record"), "{}", stderr(&out));
+    let out = house(&dir, &["remote", "status", "--root", r, "--run", "demo-1"]);
+    assert!(out.status.code() == Some(2) && stderr(&out).contains("no run demo-1"), "{}", stderr(&out));
+}

@@ -226,3 +226,47 @@ fn a_directory_sums_its_files() {
     assert_eq!(record::dir_bytes(&dir.join("missing")), 0);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_reply_reads_as_a_record_a_run_still_going_or_a_partial_one() {
+    let rec = sample(Ending::Exited(Some(0))).to_json().pretty();
+    let both = format!("house-remote-run murm-1764500000\nhouse-remote-run murm-1764500000\n{rec}\n");
+    assert_eq!(parse_reply(&both), Reply::Done { id: "murm-1764500000".into(), record: format!("{rec}\n") });
+    assert_eq!(parse_reply("house-remote-running murm-1764500000-2\n"), Reply::Running { id: "murm-1764500000-2".into() });
+    assert_eq!(parse_reply("house-remote-run murm-1\n"), Reply::Partial { id: Some("murm-1".into()) }, "the connection dropped");
+    assert_eq!(parse_reply(""), Reply::Partial { id: None });
+}
+
+#[test]
+fn run_ids_carry_the_repository_and_start_and_the_latest_is_found() {
+    use super::host::{id_parts, latest_of};
+    assert_eq!(id_parts("murm", "murm-1764500000"), Some((1_764_500_000, 1)));
+    assert_eq!(id_parts("murm", "murm-1764500000-3"), Some((1_764_500_000, 3)));
+    assert_eq!(id_parts("lr4-probe", "lr4-probe-17"), Some((17, 1)));
+    assert_eq!(id_parts("murm", "murmur-17"), None);
+    assert_eq!(id_parts("murm", "murm-x"), None);
+    let names = ["murm-100.log", "murm-200.log", "murm-200-2.log", "murm-99999.json", "lr4-probe-900.log", "murm-30.log"];
+    assert_eq!(latest_of("murm", names).as_deref(), Some("murm-200-2"));
+    assert_eq!(latest_of("lr4-probe", names).as_deref(), Some("lr4-probe-900"));
+    assert_eq!(latest_of("knot", names), None);
+}
+
+#[test]
+fn the_detached_run_gets_the_job_its_id_and_its_bundle() {
+    let args = strings(&[
+        "--root", "/l", "--repo", "murm", "--branch", "l4", "--commit", "0123456789abcdef0123456789abcdef01234567", "--bundle-bytes", "9",
+        "--floor-gb", "150", "--interval", "5", "--", "cargo", "test",
+    ]);
+    let job = super::runner::parse(&args).unwrap();
+    let run = super::runner::run_args(&job, "murm-17", Some(Path::new("/l/inbox/murm-17.bundle")));
+    let root = job.layout.root.to_string_lossy().into_owned();
+    let want = [
+        "remote", "run", "--id", "murm-17", "--repo", "murm", "--branch", "l4", "--commit", "0123456789abcdef0123456789abcdef01234567",
+        "--root", &root, "--floor-gb", "150", "--bundle", "/l/inbox/murm-17.bundle", "--interval", "5", "--", "cargo", "test",
+    ];
+    assert_eq!(run, strings(&want));
+    let back = super::runner::parse(&run[2..]).unwrap();
+    assert_eq!((back.id.as_deref(), back.bundle.as_deref()), (Some("murm-17"), Some(Path::new("/l/inbox/murm-17.bundle"))));
+    assert_eq!(back.plan, job.plan);
+    assert!(super::runner::parse(&strings(&["--root", "/l", "--repo", "m", "--branch", "b", "--commit", "abc", "--floor-gb", "1", "--", "x"])).is_err());
+}

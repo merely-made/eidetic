@@ -7,23 +7,26 @@
 //! a standing clone and worktree on the host (`~/lanes/<repo>`, build
 //! directory `~/lanes/build/<repo>`, reused run after run). The host's own
 //! `house` checks it out, runs the command under the `house watch` floor and
-//! prints a versioned JSON record, which comes back on ssh's stdout. A dirty
-//! or unknown branch is refused before anything is sent.
+//! prints a versioned JSON record, which comes back on ssh's stdout. The
+//! run is detached on the host (D33), so it, its floor and its lock outlive
+//! a dropped connection, and `house remote fetch` brings its record back by
+//! the id printed first. A dirty or unknown branch is refused before
+//! anything is sent.
 
+pub mod client;
 pub mod host;
 pub mod record;
+pub mod runner;
 
 #[cfg(test)]
 mod tests;
 
-use std::fs::File;
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::ExitCode;
 
 use crate::args::Options;
 
-const USAGE: &str = "usage: house remote --host HOST --floor-gb GB [--branch B] [--repo NAME] [--record PATH] [--interval SECS] [--ssh PROG] [--house PROG] -- COMMAND [ARGS]...\n       house remote tests LOG\n       (on the host) house remote heads --repo NAME | receive ... -- COMMAND [ARGS]...";
+const USAGE: &str = "usage: house remote --host HOST --floor-gb GB [--branch B] [--repo NAME] [--record PATH] [--interval SECS] [--ssh PROG] [--house PROG] -- COMMAND [ARGS]...\n       house remote fetch --host HOST (--run ID | --latest --repo NAME) [--wait] [--record PATH] [--ssh PROG] [--house PROG]\n       house remote tests LOG\n       (on the host) house remote heads | receive | run | status ...";
 
 /// The `remote` command line, without `remote` itself.
 pub fn run(args: &[String]) -> ExitCode {
@@ -31,8 +34,11 @@ pub fn run(args: &[String]) -> ExitCode {
     let done = match args.first().map(String::as_str) {
         Some("heads") => host::heads(rest).map(|()| 0),
         Some("receive") => host::receive(rest),
+        Some("run") => Ok(runner::run(rest)),
+        Some("status") => host::status(rest),
+        Some("fetch") => client::fetch(rest),
         Some("tests") => tests_of(rest),
-        _ => send(args),
+        _ => client::send(args),
     };
     match done {
         Ok(code) => ExitCode::from(code),
@@ -233,100 +239,36 @@ pub fn repo_name(origin: Option<&str>, top: &Path) -> Option<String> {
     from_url.filter(|n| !n.is_empty()).or_else(|| top.file_name().map(|n| n.to_string_lossy().into_owned()))
 }
 
-/// Checks the branch here, ships it, runs the command on the host and
-/// brings the record back.
-fn send(args: &[String]) -> Result<u8, String> {
-    let s = parse(args)?;
-    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-    let top = PathBuf::from(host::git(&cwd, &["rev-parse", "--show-toplevel"])?);
-    let branch = match &s.branch {
-        Some(b) => b.clone(),
-        None => host::git(&top, &["symbolic-ref", "--short", "-q", "HEAD"])
-            .map_err(|_| "HEAD is detached; name a branch with --branch".to_string())?,
-    };
-    let commit = host::git(&top, &["rev-parse", "--verify", "-q", &format!("refs/heads/{branch}^{{commit}}")])
-        .map_err(|_| format!("unknown branch {branch}: no refs/heads/{branch} here"))?;
-    let porcelain = host::git(&top, &["worktree", "list", "--porcelain"])?;
-    for tree in worktrees_on(&porcelain, &branch) {
-        let n = host::dirty_count(&tree)?;
-        if n > 0 {
-            return Err(format!("{branch} is checked out dirty at {} ({n} paths); commit or stash first", tree.display()));
+/// What a host's `receive` or `status` printed on stdout.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Reply {
+    /// The run ended: its id and record.
+    Done { id: String, record: String },
+    /// The run is still going.
+    Running { id: String },
+    /// No record: the connection dropped, or nothing ran. The id, if one
+    /// was printed.
+    Partial { id: Option<String> },
+}
+
+/// Reads a reply: the record is what follows the last run line.
+pub fn parse_reply(text: &str) -> Reply {
+    let id_of = |line: &str, tag: &str| line.strip_prefix(tag).and_then(|r| r.strip_prefix(' ')).map(|r| r.trim().to_string());
+    let mut id = None;
+    let mut record_at = None;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        offset += line.len();
+        if let Some(i) = id_of(line, host::RUNNING_LINE) {
+            return Reply::Running { id: i };
+        }
+        if let Some(i) = id_of(line, host::RUN_LINE) {
+            id = Some(i);
+            record_at = Some(offset);
         }
     }
-    let origin = host::git(&top, &["remote", "get-url", "origin"]).ok();
-    let repo = match &s.repo {
-        Some(r) => r.clone(),
-        None => repo_name(origin.as_deref(), &top).ok_or("cannot name the repository; pass --repo")?,
-    };
-    checked_name(&repo)?;
-    let heads_words: Vec<String> = [s.house.as_str(), "remote", "heads", "--repo", &repo].map(String::from).to_vec();
-    let heads = ssh_output(&s, &heads_words)?;
-    let host_heads: Vec<String> = heads.split_whitespace().map(str::to_string).collect();
-    let known = if host_heads.is_empty() { Vec::new() } else { present(&batch_check(&top, &host_heads)?) };
-    let bundle = std::env::temp_dir().join(format!("house-remote-{repo}-{}.bundle", std::process::id()));
-    let bytes = match select(&commit, &host_heads, &known) {
-        Bundle::None => 0,
-        Bundle::Create { not } => {
-            let git_args = bundle_args(&bundle.to_string_lossy(), &branch, &not);
-            let refs: Vec<&str> = git_args.iter().map(String::as_str).collect();
-            host::git(&top, &refs)?;
-            std::fs::metadata(&bundle).map_err(|e| format!("{}: {e}", bundle.display()))?.len()
-        }
-    };
-    eprintln!("house remote: {repo} {branch} at {commit} to {}, bundle {bytes} bytes", s.host);
-    let words = receive_words(&s, &repo, &branch, &commit, bytes);
-    let fetched = run_receive(&s, &words, (bytes > 0).then_some(bundle.as_path()));
-    let _ = std::fs::remove_file(&bundle);
-    let (text, ssh_code) = fetched?;
-    let summary = record::summarize(&text).map_err(|e| format!("no record came back (ssh exit {ssh_code:?}): {e}"))?;
-    if let Some(path) = &s.record {
-        std::fs::write(path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
+    match (id, record_at.map(|at| text[at..].trim())) {
+        (Some(id), Some(record)) if !record.is_empty() => Reply::Done { id, record: format!("{record}\n") },
+        (id, _) => Reply::Partial { id },
     }
-    let _ = std::io::stdout().write_all(text.as_bytes());
-    eprintln!("house remote: {}", summary.line);
-    Ok(summary.exit)
-}
-
-fn ssh_output(s: &Send, words: &[String]) -> Result<String, String> {
-    let out = Command::new(&s.ssh)
-        .args(ssh_args(&s.host, words))
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("{}: {e}", s.ssh))?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        let hint = if out.status.code() == Some(2) { " (is a house with `remote` installed there?)" } else { "" };
-        return Err(format!("{} on {}: {}{hint}", host_line(words), s.host, err.trim()));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-fn batch_check(top: &Path, shas: &[String]) -> Result<String, String> {
-    let mut child = Command::new("git");
-    crate::resolved::elsewhere(&mut child).current_dir(top).args(["cat-file", "--batch-check"]);
-    let mut child = child.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
-    let mut input = child.stdin.take().ok_or("no stdin")?;
-    input.write_all(shas.join("\n").as_bytes()).and_then(|()| input.write_all(b"\n")).map_err(|e| e.to_string())?;
-    drop(input);
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-/// Runs `receive` over ssh with the bundle on its stdin; the record text
-/// from its stdout and ssh's exit code.
-fn run_receive(s: &Send, words: &[String], bundle: Option<&Path>) -> Result<(String, Option<i32>), String> {
-    let stdin = match bundle {
-        Some(path) => Stdio::from(File::open(path).map_err(|e| format!("{}: {e}", path.display()))?),
-        None => Stdio::null(),
-    };
-    let mut child = Command::new(&s.ssh)
-        .args(ssh_args(&s.host, words))
-        .stdin(stdin)
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("{}: {e}", s.ssh))?;
-    let mut text = String::new();
-    child.stdout.take().ok_or("no stdout")?.read_to_string(&mut text).map_err(|e| e.to_string())?;
-    let status = child.wait().map_err(|e| e.to_string())?;
-    Ok((text, status.code()))
 }
