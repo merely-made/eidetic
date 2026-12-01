@@ -20,6 +20,7 @@
 
 mod authority;
 mod causal;
+pub mod domain;
 pub mod drop;
 mod drop_io;
 pub mod edition;
