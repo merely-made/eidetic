@@ -1,7 +1,7 @@
 # Convergence plan: house checks the convergence set and writes the watch list
 
 **Status (2026-11-30):** in progress (Mark: "We can do the plan"). Nine
-forks are answered (D1 to D9). P0, P1 and P2 are built and Eidetic runs the new hook and carries its watch list (see Progress); P3 (adoption, with Mark's grants) is next. Ahead of P4, the fleet was
+forks are answered (D1 to D9). P0 to P3 are done: every family repository runs the convergence hook and carries its watch list (see Progress). P4's weekly session is scheduled and its first run is next. Ahead of P4, the fleet was
 brought level by hand that day: `house` on T-PC, S-PC, Q-PC, the M4 and Y-PC,
 clean checkouts fast-forwarded, and 19 clean merged worktrees and 28 merged
 branches removed on T-PC and Q-PC.
@@ -516,3 +516,29 @@ each repository skipped as dirty and each device that did not answer.
   and is `git` only when it is not. Eidetic now carries its four
   `duplicates.toml` files (11 duplicated crates at the root, none in the
   three tool workspaces).
+- 2026-11-30, P3: adopted in all 25 repositories, every hook green on its
+  own commit: Armillary, Cleromancy, Distillery, Dramatis, Eidetic, Emblem,
+  Errand, Gemot, Genet, Graphshell, Inker, Isocosm, Knot, Mere,
+  merelyllc.com, Murm, Netrender, Retinue, Rtc, Turnstone, wgpu-cue,
+  wgpu-graft, wgpu-scry, wgpu-weld, Woodshed. Hook files from `house hooks`
+  name every D17 workspace; hand-written hook files (Emblem, Genet, the wgpu
+  repositories) gained a convergence entry; Rtc and wgpu-cue, which had
+  none, got a file with that entry alone. deny.toml files that held only
+  duplicate rules are gone; the seven with other rules keep them, with
+  duplicates allowed.
+- Fixes the adoption needed, each in its own repository: incipit to taffy
+  0.15 (Graphshell `c7b19d2c`); misfin to redb 4 (Errand `237685cf`);
+  `genet-media-controller` split out of Genet's media fork (`45ba6ef587e`)
+  and Redshank onto it (Woodshed `f508d4aa`); Cleromancy's charts onto
+  turquet 0.17 (`8ce98d5`); athanor's Oxigraph fork rows (Distillery
+  `c8a459b`); Hocket's eidetic and hodograph patch rows (Woodshed
+  `fe2dda3a`); welding's cef-runtime implying wgpu-30 (wgpu-weld
+  `84864e6`). Dramatis and Isocosm were adopted in worktrees off
+  `origin/main` because their laptop mains hold unpushed commits (two from
+  2026-11-17, four from 2026-11-29), left as they are.
+- Seen on the way: Genet's main already failed its old cargo-deny hook
+  (bitflags, read-fonts, skrifa); Distillery's local lock was stale enough
+  to fail clippy until refreshed; wgpu-graft tracks two locks, against
+  engine-split D139, and the hook's resolve rewrote one until its stale
+  line was committed (`9863cac`).
+
