@@ -141,6 +141,33 @@ The receiver rechecks signatures during install and refuses releases at or
 below the running version. While the protected feed has no uploaded bundle,
 digest requests can still use an administrator-preseeded directory feed.
 
+### One account for several products
+
+One update account can serve several products (Graphshell's long-runs plan,
+D38). List each product's policy in an administrator-owned directory as
+`<product>.json`. An entry may be a link to a policy kept elsewhere. The
+receiver then serves the product the client names as its SSH command, read
+from `SSH_ORIGINAL_COMMAND`, and only a listed one. A request that names no
+product gets `--default`, so a sender written before products keeps working.
+
+```text
+restrict,command="/usr/bin/sudo -n /usr/local/libexec/luggage-ssh-update --policies /etc/luggage/products.d --default djinn" ssh-ed25519 <operator public key>
+```
+
+sudo drops the variable unless the rule keeps it:
+
+```text
+Defaults!/usr/local/libexec/luggage-ssh-update env_keep += "SSH_ORIGINAL_COMMAND"
+djinn-updates ALL=(root) NOPASSWD: /usr/local/libexec/luggage-ssh-update --policies /etc/luggage/products.d --default djinn
+```
+
+A product name is 1 to 64 lowercase letters, digits and inner hyphens. To
+reach a product, name it as the command:
+
+```sh
+luggage-ssh-publish luggage.json djinn | ssh -T djinn-updates-s-pc djinn-resident-dev
+```
+
 ## Manifest
 
 `luggage.json`, the shape upstream documents plus the optional per-platform

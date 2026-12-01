@@ -313,6 +313,54 @@ pub fn serve(policy_path: &Path, request: impl Read) -> Result<Value> {
     }
 }
 
+/// The environment variable OpenSSH sets to the command a client asked for
+/// under a forced command; a dispatching receiver reads the product from it.
+pub const PRODUCT_REQUEST_ENV: &str = "SSH_ORIGINAL_COMMAND";
+
+/// Whether `name` can name a product: 1 to 64 lowercase ASCII letters,
+/// digits and inner hyphens, so it is never a path.
+fn is_product_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+}
+
+/// Choose the policy one updater account serves for a request (Graphshell
+/// long-runs D38): the product the client named, only when the
+/// administrator's `policies` directory lists it as `<product>.json`, and
+/// `default` when the client named none, so a sender that predates products
+/// reaches the product it always did. A listed entry may link to a policy
+/// kept elsewhere; the policy's own path is returned, so its lock and
+/// staging stay beside it.
+///
+/// # Errors
+///
+/// Refuses a relative directory, a malformed name and an unlisted product.
+pub fn select_policy(policies: &Path, default: &str, requested: Option<&str>) -> Result<PathBuf> {
+    if !policies.is_absolute() {
+        return Err("the policy directory must be an absolute path".into());
+    }
+    let name = match requested.map(str::trim) {
+        None | Some("") => default,
+        Some(name) => name,
+    };
+    if !is_product_name(name) {
+        return Err(format!("{name:?} is not a product name").into());
+    }
+    let listed = policies.join(format!("{name}.json"));
+    match listed.canonicalize() {
+        Ok(policy) if policy.is_file() => Ok(policy),
+        Ok(_) => Err(format!("product {name} is not on this host's allowlist").into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            Err(format!("product {name} is not on this host's allowlist").into())
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// Write the binary upload request for a manifest, its adjacent `.sig`, and
 /// the artifact for the target. Send it to an enrolled OpenSSH update account.
 ///

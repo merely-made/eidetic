@@ -141,3 +141,50 @@ esac
     assert_eq!(fs::read_to_string(&running).unwrap(), "1.1.0\n");
     assert!(serve(&policy_file, request.as_bytes()).is_err());
 }
+
+#[test]
+fn a_dispatcher_serves_only_listed_products_and_the_default_for_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let policies = dir.path().canonicalize().unwrap();
+    for name in ["djinn", "djinn-resident-dev"] {
+        fs::write(policies.join(format!("{name}.json")), "{}").unwrap();
+    }
+    fs::create_dir(policies.join("folder.json")).unwrap();
+    let select = |requested| select_policy(&policies, "djinn", requested);
+    assert_eq!(select(None).unwrap(), policies.join("djinn.json"));
+    assert_eq!(select(Some("")).unwrap(), policies.join("djinn.json"));
+    assert_eq!(
+        select(Some("djinn-resident-dev")).unwrap(),
+        policies.join("djinn-resident-dev.json")
+    );
+    for refused in [
+        "unlisted",
+        "folder",
+        "../djinn",
+        "djinn.json",
+        "djinn resident",
+        "Djinn",
+        "-djinn",
+        "djinn-",
+        "djinn/../djinn",
+    ] {
+        assert!(select(Some(refused)).is_err(), "{refused:?}");
+    }
+    assert!(select_policy(Path::new("relative"), "djinn", None).is_err());
+    assert!(select_policy(&policies, "unlisted", None).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_listed_link_resolves_to_the_policy_beside_its_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let products = root.join("products.d");
+    fs::create_dir(&products).unwrap();
+    fs::write(root.join("djinn.json"), "{}").unwrap();
+    std::os::unix::fs::symlink("../djinn.json", products.join("djinn.json")).unwrap();
+    assert_eq!(
+        select_policy(&products, "djinn", None).unwrap(),
+        root.join("djinn.json")
+    );
+}
