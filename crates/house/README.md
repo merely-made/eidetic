@@ -12,7 +12,7 @@ house hooks [--no-decisions] [--bans DIR]... [--patches] [--clippy ARGS]... | ho
 house cycles [--family-dir DIR | --remote] [--repo NAME]... [--allowlist PATH] [--dev-warn] [--strict-locks] [--verbose] [--json]
 house doc-audit [--json] [--root DIR] [--docs DIR] [--ledger DIR] [--snapshot PATH] [--corrections PATH] [--moved-out PATH] [--receipt-relocations PATH] [--workspace DIR] [--snapshot-sha256 HEX]
 house patches --from URL [--branch BRANCH] [--forks PREFIX] [--manifest PATH]... [--family-dir DIR | --remote] | house patches --check [--family-dir DIR | --remote]
-house convergence [--manifest PATH]... [--repo NAME] [--all] | house convergence --list
+house convergence [--manifest PATH]... [--repo NAME] [--rows FEATURE,...] [--all] | house convergence --list
 house duplicates [--manifest PATH]... [--repo NAME]
 house watch --floor-gb GB --build-dir DIR [--interval SECS] -- COMMAND [ARGS]...
 house checkouts prune [--cargo-home DIR] [--dry-run]
@@ -242,6 +242,13 @@ set", "Family crates, one source" (Mere's one-version plan D10, D13, D14,
   runs after the check: duplicates are this check's, so cargo-deny allows
   them, and a stale skip row there only warns. A workspace with no
   `deny.toml` runs no cargo-deny.
+- **Rows** (D19). `--rows wgpu-28,wgpu-29,wgpu-30` is for a workspace
+  whose crates pick a dependency line through mutually exclusive features.
+  Instead of one every-feature pass it checks each member alone with its
+  default features (a demo is its own host), then once per row: the members
+  that offer the row, with every feature except `default` and any that turns
+  on another row, here or in a dependency (`dep/row`). Findings carry the
+  pass in brackets.
 - **Notes.** Each run prints a note, without failing, when a
   `.cargo/config.toml` (or `.cargo/config`) above the workspace patches or
   replaces sources, since a fresh clone may then resolve two sources the run

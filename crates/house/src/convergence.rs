@@ -16,7 +16,7 @@ use std::process::{Command, ExitCode};
 use crate::args::Options;
 
 const SHIPPED: &str = include_str!("convergence.toml");
-const USAGE: &str = "usage: house convergence [--manifest PATH]... [--repo NAME] [--all] | house convergence --list";
+const USAGE: &str = "usage: house convergence [--manifest PATH]... [--repo NAME] [--rows FEATURE,...] [--all] | house convergence --list";
 const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
 /// The group a family crate is reported under.
 pub const FAMILY: &str = "family";
@@ -223,17 +223,20 @@ pub fn graph(tree: &str) -> Result<BTreeMap<String, Vec<Copy>>, String> {
     Ok(out)
 }
 
-/// `cargo tree` for the workspace at `manifest`, every feature and target,
+/// `cargo tree` for the workspace at `manifest` with `selection` (packages
+/// and features: `rows::all_features` for every member and feature), every target,
 /// normal and build edges, from the manifest's directory so its
 /// `.cargo/config.toml` holds.
 ///
 /// # Errors
 /// Cargo failing, with its first error line.
-pub fn tree(manifest: &Path) -> Result<String, String> {
+pub fn tree(manifest: &Path, selection: &[String]) -> Result<String, String> {
     let manifest = std::path::absolute(manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
     let dir = manifest.parent().unwrap_or(Path::new("."));
     let out = Command::new("cargo")
-        .args(["tree", "--workspace", "--all-features", "--target", "all", "-e", "normal,build"])
+        .arg("tree")
+        .args(selection)
+        .args(["--target", "all", "-e", "normal,build"])
         .args(["--prefix", "depth", "--format", "{p}", "--color", "never", "--manifest-path"])
         .arg(&manifest)
         .current_dir(dir)
@@ -407,9 +410,32 @@ pub(crate) fn origin_repo() -> Option<String> {
     url.rsplit(['/', ':']).next().filter(|n| !n.is_empty()).map(str::to_string)
 }
 
+/// `--rows a,b,c` as its features.
+fn split_rows(rows: &str) -> Vec<String> {
+    rows.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
+}
+
+/// The passes for the workspace at `manifest`: every member and feature, or
+/// with `rows`, the default build and one pass per row (D19).
+fn passes_for(manifest: &Path, rows: &[String]) -> Result<Vec<rows::Pass>, String> {
+    if rows.is_empty() {
+        return Ok(rows::all_features());
+    }
+    let members = rows::members(&rows::metadata(manifest)?)?;
+    Ok(rows::passes(&members, rows))
+}
+
+/// `--all`'s lines: every duplicated crate with its versions and sources.
+fn print_duplicates(label: &str, graph: &BTreeMap<String, Vec<Copy>>) {
+    for (name, copies) in graph.iter().filter(|(_, c)| c.len() > 1) {
+        let each: Vec<String> = copies.iter().map(|c| format!("{} from {}", c.version, c.place())).collect();
+        println!("{label}: {name}: {}", each.join("; "));
+    }
+}
+
 /// The `convergence` command line, without `convergence` itself.
 pub fn run(args: &[String]) -> ExitCode {
-    let options = match Options::parse(args, &["list", "all"], &["manifest", "repo"]) {
+    let options = match Options::parse(args, &["list", "all"], &["manifest", "repo", "rows"]) {
         Ok(o) => o,
         Err(e) => {
             eprintln!("house convergence: {e}\n{USAGE}");
@@ -427,33 +453,40 @@ pub fn run(args: &[String]) -> ExitCode {
     let list = List::shipped();
     let default = ["Cargo.toml".to_string()];
     let manifests = if options.all("manifest").is_empty() { &default[..] } else { options.all("manifest") };
+    let rows: Vec<String> = options.value("rows").map(split_rows).unwrap_or_default();
     let (mut failed, mut used, mut checked) = (false, BTreeSet::new(), BTreeSet::new());
     for manifest in manifests {
-        let resolved = tree(Path::new(manifest)).and_then(|t| graph(&t));
-        let graph = match resolved {
-            Ok(g) => g,
+        let passes = match passes_for(Path::new(manifest), &rows) {
+            Ok(p) => p,
             Err(e) => {
                 eprintln!("house convergence: {e}");
                 return ExitCode::from(2);
             }
         };
-        if options.flag("all") {
-            for (name, copies) in graph.iter().filter(|(_, c)| c.len() > 1) {
-                let each: Vec<String> = copies.iter().map(|c| format!("{} from {}", c.version, c.place())).collect();
-                println!("{manifest}: {name}: {}", each.join("; "));
-            }
-        }
         let workspace = workspace_of(manifest);
         checked.insert(workspace.clone());
-        let (findings, granted) = check(&list, &repo, &workspace, &graph);
-        used.extend(granted.into_iter().map(|i| (i, workspace.clone())));
+        for pass in passes {
+            let label = if pass.label.is_empty() { manifest.clone() } else { format!("{manifest} [{}]", pass.label) };
+            let graph = match tree(Path::new(manifest), &pass.args).and_then(|t| graph(&t)) {
+                Ok(g) => g,
+                Err(e) => {
+                    eprintln!("house convergence: {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            if options.flag("all") {
+                print_duplicates(&label, &graph);
+            }
+            let (findings, granted) = check(&list, &repo, &workspace, &graph);
+            used.extend(granted.into_iter().map(|i| (i, workspace.clone())));
+            for f in &findings {
+                eprint!("{}", report(&label, f));
+                failed = true;
+            }
+        }
         let dir = Path::new(manifest).parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
         for note in notes(dir) {
             eprintln!("house convergence: {note}");
-        }
-        for f in &findings {
-            eprint!("{}", report(manifest, f));
-            failed = true;
         }
         if let Err(e) = other_bans(Path::new(manifest)) {
             eprintln!("house convergence: {e}");
@@ -471,6 +504,8 @@ pub fn run(args: &[String]) -> ExitCode {
     }
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
+
+pub mod rows;
 
 #[cfg(test)]
 mod tests;
