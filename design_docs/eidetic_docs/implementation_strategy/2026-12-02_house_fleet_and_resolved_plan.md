@@ -1,6 +1,6 @@
 # House fleet and resolved plan: fleet installs, safe note merges, and fast doc commits
 
-**Status (2026-12-02):** in progress. Four decisions answered (`house-fleet-and-resolved D1` to `D4`).
+**Status (2026-12-02):** landed (`76194c5`). Four decisions answered (`house-fleet-and-resolved D1` to `D4`).
 
 Follows [2026-11-30_convergence_plan.md](2026-11-30_convergence_plan.md) (`convergence D2`, `D5`, `D7`), which compiled `convergence.toml` into `house` and adopted `house` hooks across all 25 family repositories. That design surfaced three operational sharp edges:
 
@@ -63,3 +63,4 @@ Done when: `house --version` prints `house 0.0.13 (<sha>)`; unit tests verify `~
 
 - 2026-12-02: Plan created (`house-fleet-and-resolved D1` to `D4`).
 - 2026-12-02: P0, P1, and P2 implemented in `crates/house` (`0.0.13`); 107 unit tests, 25 integration tests, and `cargo clippy --all-targets -- -D warnings` passed.
+- 2026-12-02: Landed at `76194c5`; `house fleet` updated `O-PC` (`local`), `T-PC`, `Y-PC`, `S-PC`, `Q-PC`, and `iMac-M4` (via `iMac-M4-mesh`) to `house 0.0.13 (76194c5)`, with `R-PC` and `X-PC` reported unreachable.
