@@ -50,24 +50,24 @@ repos:
         name: dependency bans
         entry: cargo deny {{deny}}
         language: system
+        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
         pass_filenames: false
-        always_run: true
 #}
 #{bans
       - id: convergence{{n}}
         name: {{name}}
         entry: {{entry}}
         language: system
+        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
         pass_filenames: false
-        always_run: true
 #}
 #{patches
       - id: house-patches
         name: house patches
         entry: house patches --check
         language: system
+        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
         pass_filenames: false
-        always_run: true
 #}
 #{local
 #}

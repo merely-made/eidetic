@@ -25,26 +25,26 @@ repos:
         name: convergence
         entry: house convergence
         language: system
+        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
         pass_filenames: false
-        always_run: true
       - id: convergence-crates-house
         name: convergence crates/house
         entry: house convergence --manifest crates/house/Cargo.toml
         language: system
+        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
         pass_filenames: false
-        always_run: true
       - id: convergence-crates-line-ceiling
         name: convergence crates/line-ceiling
         entry: house convergence --manifest crates/line-ceiling/Cargo.toml
         language: system
+        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
         pass_filenames: false
-        always_run: true
       - id: convergence-crates-responsa
         name: convergence crates/responsa
         entry: house convergence --manifest crates/responsa/Cargo.toml
         language: system
+        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
         pass_filenames: false
-        always_run: true
       # No Cargo.lock is tracked; what cargo resolved rides on each commit as a
       # git note under refs/notes/resolved (`house resolved show <commit>`).
       - id: record-resolved

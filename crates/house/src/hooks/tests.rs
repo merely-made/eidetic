@@ -95,9 +95,9 @@ fn deny_adds_only_the_bans_hook() {
             "      - id: dependency-bans",
             "        name: dependency bans",
             "        entry: cargo deny check bans",
+            r"        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'",
             "        language: system",
             "        pass_filenames: false",
-            "        always_run: true",
         ]
     );
 }
@@ -242,10 +242,45 @@ fn patches_adds_the_check_hook() {
     let (added, removed) = diff(&base, &out);
     assert_eq!(removed, ["# house hooks"]);
     assert_eq!(added[0], "# house hooks --bans . --patches");
-    for want in ["      - id: house-patches", "        entry: house patches --check", "        pass_filenames: false", "        always_run: true"] {
+    for want in [
+        "      - id: house-patches",
+        "        entry: house patches --check",
+        r"        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'",
+        "        pass_filenames: false",
+    ] {
         assert!(added.iter().any(|l| l == want), "missing {want:?}");
     }
     assert_eq!(added.len(), 1 + 6 + 6);
     assert_eq!(check_text(&out), Ok(()));
     assert!(check_text(&out.replace(" --patches", "")).is_err());
+}
+
+#[test]
+fn sync_updates_stale_repo_and_family_dir_preserving_local_hooks() {
+    let tmp = std::env::temp_dir().join(format!("house-hooks-sync-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let r1 = tmp.join("repo-one");
+    let r2 = tmp.join("repo-two");
+    let r3 = tmp.join("repo-handwritten");
+    std::fs::create_dir_all(&r1).unwrap();
+    std::fs::create_dir_all(&r2).unwrap();
+    std::fs::create_dir_all(&r3).unwrap();
+
+    std::fs::write(r1.join("hooks.local.yaml"), "- id: custom\n  language: fail\n").unwrap();
+    std::fs::write(r1.join(FILE), "# house hooks --no-decisions --bans . --patches --local hooks.local.yaml\nstale\n")
+        .unwrap();
+    std::fs::write(r2.join(FILE), render(&options(&["--no-decisions"]))).unwrap();
+    std::fs::write(r3.join(FILE), "repos: []\n").unwrap();
+
+    let (updated, current, skipped) = sync_family(&tmp).unwrap();
+    assert_eq!(updated, vec!["repo-one".to_string()]);
+    assert_eq!(current, 1);
+    assert_eq!(skipped, vec!["repo-handwritten".to_string()]);
+
+    let synced = std::fs::read_to_string(r1.join(FILE)).unwrap();
+    assert_eq!(check_text_in(&synced, &r1), Ok(()));
+    assert!(synced.contains("id: custom"));
+    assert!(!sync_repo(&r1).unwrap());
+
+    let _ = std::fs::remove_dir_all(&tmp);
 }

@@ -90,25 +90,148 @@ pub(crate) fn toplevel() -> Option<PathBuf> {
     Some(PathBuf::from(text.trim_end_matches(['\n', '\r'])))
 }
 
-/// The lock beside every tracked `Cargo.toml` that has one on disk, sorted
-/// by path. Build output is never walked.
-pub fn collect(root: &Path) -> Vec<(String, Vec<u8>)> {
+/// Directory prefixes (empty for root, else `<dir>/`) of every tracked `Cargo.toml`.
+fn tracked_manifest_dirs(root: &Path) -> Vec<String> {
     let Some(out) = git_out(&["ls-files", "-z", "--", "Cargo.toml", "*/Cargo.toml"], Some(root)) else {
         return Vec::new();
     };
-    let mut paths: Vec<String> = out
+    let mut dirs: Vec<String> = out
         .split(|b| *b == 0)
         .filter_map(|p| std::str::from_utf8(p).ok())
         .filter_map(|p| p.strip_suffix("Cargo.toml"))
-        .map(|dir| format!("{dir}Cargo.lock"))
+        .map(str::to_string)
         .collect();
-    paths.sort();
-    paths.into_iter().filter_map(|p| std::fs::read(root.join(&p)).ok().map(|b| (p, b))).collect()
+    dirs.sort();
+    dirs
+}
+
+/// Whether `path` (relative to repo root, `/`-separated) can alter Cargo resolution.
+pub fn is_cargo_input(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name == "Cargo.toml"
+        || name == "Cargo.lock"
+        || name == "rust-toolchain"
+        || name == "rust-toolchain.toml"
+        || path.ends_with(".rs")
+        || path.starts_with(".cargo/")
+        || path.contains("/.cargo/")
+}
+
+/// Whether `HEAD` has no single parent or changed any Cargo/Rust input since `HEAD~1`.
+fn cargo_inputs_changed(root: &Path) -> bool {
+    // Merge commits have `HEAD^2`: recompute rather than taking one parent's note.
+    if git_out(&["rev-parse", "-q", "--verify", "HEAD^2"], Some(root)).is_some() {
+        return true;
+    }
+    let Some(out) = git_out(&["diff-tree", "--no-commit-id", "--name-only", "-r", "-z", "HEAD~1", "HEAD"], Some(root))
+    else {
+        return true;
+    };
+    out.split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .any(|p| std::str::from_utf8(p).map_or(true, is_cargo_input))
+}
+
+/// Whether `member_dir` (without trailing `/`) matches `pattern` under `ws_dir`.
+fn matches_member(ws_dir: &str, pattern: &str, member_dir: &str) -> bool {
+    let full = format!("{ws_dir}{}", pattern.trim_end_matches('/'));
+    if let Some(prefix) = full.strip_suffix("/*") {
+        let want = format!("{prefix}/");
+        member_dir.strip_prefix(&want).is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
+    } else {
+        member_dir == full
+    }
+}
+
+/// Tracked manifest directories (`""` or `"sub/"`) that own their own `Cargo.lock`.
+pub fn workspace_roots(root: &Path, dirs: &[String]) -> Vec<String> {
+    let mut parsed: Vec<(&str, toml::Table)> = Vec::new();
+    for dir in dirs {
+        let Ok(text) = std::fs::read_to_string(root.join(format!("{dir}Cargo.toml"))) else { continue };
+        let Ok(table) = text.parse::<toml::Table>() else { continue };
+        parsed.push((dir.as_str(), table));
+    }
+    let mut claimed: Vec<(&str, Vec<String>, Vec<String>)> = Vec::new();
+    for (dir, table) in &parsed {
+        if let Some(ws) = table.get("workspace").and_then(toml::Value::as_table) {
+            let list = |key| -> Vec<String> {
+                ws.get(key)
+                    .and_then(toml::Value::as_array)
+                    .map(|a| a.iter().filter_map(toml::Value::as_str).map(String::from).collect())
+                    .unwrap_or_default()
+            };
+            claimed.push((dir, list("members"), list("exclude")));
+        }
+    }
+    let mut roots = Vec::new();
+    for (dir, table) in &parsed {
+        if table.contains_key("workspace") {
+            roots.push((*dir).to_string());
+            continue;
+        }
+        let has_pkg = table
+            .get("package")
+            .and_then(toml::Value::as_table)
+            .is_some_and(|p| p.get("version").and_then(toml::Value::as_str).is_some());
+        if !has_pkg {
+            continue;
+        }
+        let bare = dir.trim_end_matches('/');
+        let in_parent = claimed.iter().any(|(ws_dir, members, exclude)| {
+            bare.starts_with(ws_dir)
+                && members.iter().any(|m| matches_member(ws_dir, m, bare))
+                && !exclude.iter().any(|e| matches_member(ws_dir, e, bare))
+        });
+        if !in_parent {
+            roots.push((*dir).to_string());
+        }
+    }
+    roots
+}
+
+fn generate_missing_locks(root: &Path) {
+    let dirs = tracked_manifest_dirs(root);
+    for dir in workspace_roots(root, &dirs) {
+        let lock = root.join(format!("{dir}Cargo.lock"));
+        if lock.exists() {
+            continue;
+        }
+        let manifest = root.join(format!("{dir}Cargo.toml"));
+        let _ = Command::new("cargo")
+            .args(["generate-lockfile", "--quiet", "--manifest-path"])
+            .arg(&manifest)
+            .current_dir(root)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+/// The lock beside every tracked `Cargo.toml` that has one on disk, sorted
+/// by path. Build output is never walked.
+pub fn collect(root: &Path) -> Vec<(String, Vec<u8>)> {
+    tracked_manifest_dirs(root)
+        .into_iter()
+        .map(|dir| format!("{dir}Cargo.lock"))
+        .filter_map(|p| std::fs::read(root.join(&p)).ok().map(|b| (p, b)))
+        .collect()
 }
 
 /// Attaches every lock to `HEAD`, replacing any note there. Never fails.
 pub fn record() {
     let Some(root) = toplevel() else { return };
+    let note_ref = format!("--ref={REF}");
+    if !cargo_inputs_changed(&root)
+        && let Some(parent_note) = git_out(&["notes", &note_ref, "show", "HEAD~1"], Some(&root))
+        && !parent_note.is_empty()
+    {
+        if !attach(&root, &parent_note) {
+            eprintln!("record-resolved: could not attach the note");
+        }
+        return;
+    }
+    generate_missing_locks(&root);
     let note = notes::assemble(&collect(&root));
     if note.is_empty() {
         return;
@@ -150,7 +273,7 @@ pub fn push() {
     let local_copy = format!("refs/notes/{REF}-remote");
     match git_quiet(&["fetch", "-q", remote, &format!("+{full}:{local_copy}")], false) {
         Ok(()) => {
-            let merge = ["notes", &notes_ref, "merge", "-q", "-s", "cat_sort_uniq", &local_copy];
+            let merge = ["notes", &notes_ref, "merge", "-q", "-s", "ours", &local_copy];
             if let Err(e) = git_quiet(&merge, false) {
                 eprintln!("house resolved push: could not merge {full} from {remote}: {e}");
             }
@@ -161,6 +284,41 @@ pub fn push() {
     }
     if let Err(e) = git_quiet(&["push", "-q", remote, &full], true) {
         eprintln!("house resolved push: could not push {full} to {remote}: {e}");
+    }
+}
+
+/// Fetches `refs/notes/resolved` from `origin` without prompting and merges with `-s ours`.
+fn fetch_notes_on_miss() {
+    let full = format!("refs/notes/{REF}");
+    let local_copy = format!("refs/notes/{REF}-remote");
+    let notes_ref = format!("--ref={REF}");
+    let mut cmd = git();
+    cmd.args(["fetch", "-q", "origin", &format!("+{full}:{local_copy}")])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if cmd.status().is_ok_and(|s| s.success()) {
+        if !git_ok(&["rev-parse", "-q", "--verify", &full]) {
+            let _ = git_out(&["update-ref", &full, &local_copy], None);
+        } else {
+            let _ = git_out(
+                &[
+                    "-c",
+                    "user.name=house",
+                    "-c",
+                    "user.email=house@localhost",
+                    "notes",
+                    &notes_ref,
+                    "merge",
+                    "-q",
+                    "-s",
+                    "ours",
+                    &local_copy,
+                ],
+                None,
+            );
+        }
     }
 }
 
@@ -195,7 +353,12 @@ fn show(args: &[String]) -> Result<(), Failure> {
     if force && !write {
         return Err(Failure::Usage);
     }
-    let note = git_out(&["notes", &format!("--ref={REF}"), "show", commit], None)
+    let query = ["notes", &format!("--ref={REF}"), "show", commit];
+    let note = git_out(&query, None)
+        .or_else(|| {
+            fetch_notes_on_miss();
+            git_out(&query, None)
+        })
         .ok_or_else(|| Failure::Message(format!("{commit} has no note under refs/notes/{REF}")))?;
     let note = String::from_utf8(note).map_err(|_| Failure::Message("the note is not UTF-8".into()))?;
     if !write {

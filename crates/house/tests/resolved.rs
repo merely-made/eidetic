@@ -141,7 +141,7 @@ fn push_reports_a_failure_and_still_exits_zero() {
 
     // Positive control: a real remote takes the notes without a word.
     let bare = t.0.join("remote.git");
-    git(&t.0, &["init", "-q", "--bare", bare.to_str().unwrap()]);
+    git(&t.0, &["init", "-q", "--bare", "-b", "main", bare.to_str().unwrap()]);
     git(dir, &["remote", "add", "good", bare.to_str().unwrap()]);
     let ok = push(dir, "good");
     assert!(ok.status.success());
@@ -182,4 +182,104 @@ fn record_outside_a_repository_and_push_when_pushing_exit_zero() {
     assert!(push.status.success());
     assert_eq!(house(&t.0, &["resolved", "frob"]).status.code(), Some(2));
     assert_eq!(house(&t.0, &["resolved", "show"]).status.code(), Some(2));
+}
+
+#[test]
+fn push_merges_conflicting_notes_with_ours_without_corrupting_toml() {
+    let t = Tree::new("ours-merge");
+    let bare = t.0.join("remote.git");
+    git(&t.0, &["init", "-q", "--bare", "-b", "main", bare.to_str().unwrap()]);
+
+    let a = t.0.join("a");
+    std::fs::create_dir_all(&a).unwrap();
+    git(&a, &["init", "-q"]);
+    git(&a, &["config", "core.hooksPath", &a.join(".no-hooks").display().to_string()]);
+    git(&a, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    std::fs::write(a.join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n").unwrap();
+    std::fs::write(a.join("Cargo.lock"), lock("alpha-from-remote")).unwrap();
+    git(&a, &["add", "Cargo.toml"]);
+    git(&a, &["commit", "-q", "-m", "c1"]);
+    let c1 = String::from_utf8(git(&a, &["rev-parse", "HEAD"]).stdout).unwrap().trim().to_string();
+    assert!(house(&a, &["resolved", "record"]).status.success());
+
+    // Remote also holds a second commit's note that local lacks.
+    std::fs::write(a.join("README.md"), "doc\n").unwrap();
+    git(&a, &["add", "README.md"]);
+    git(&a, &["commit", "-q", "-m", "c2"]);
+    let c2 = String::from_utf8(git(&a, &["rev-parse", "HEAD"]).stdout).unwrap().trim().to_string();
+    assert!(house(&a, &["resolved", "record"]).status.success());
+    git(&a, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
+    assert!(push(&a, "origin").status.success());
+
+    // Clone into `b` (notes are not cloned), check out `c1`, attach a distinct lock note, and push.
+    let b = t.0.join("b");
+    git(&t.0, &["clone", "-q", bare.to_str().unwrap(), b.to_str().unwrap()]);
+    git(&b, &["config", "core.hooksPath", &b.join(".no-hooks").display().to_string()]);
+    git(&b, &["checkout", "-q", &c1]);
+    let local_lock = lock("zeta-from-local");
+    std::fs::write(b.join("Cargo.lock"), &local_lock).unwrap();
+    assert!(house(&b, &["resolved", "record"]).status.success());
+    let ok = push(&b, "origin");
+    assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
+
+    // `c1` keeps `b`'s valid uncorrupted note (`ours`), and `c2`'s remote note also survives.
+    let c1_note = String::from_utf8(git(&bare, &["notes", "--ref=resolved", "show", &c1]).stdout).unwrap();
+    assert_eq!(c1_note, format!("# ---- Cargo.lock\n{local_lock}"));
+    let c2_note = String::from_utf8(git(&bare, &["notes", "--ref=resolved", "show", &c2]).stdout).unwrap();
+    assert_eq!(c2_note, format!("# ---- Cargo.lock\n{}", lock("alpha-from-remote")));
+}
+
+#[test]
+fn show_fetches_notes_from_origin_when_missing_on_fresh_clone() {
+    let t = Tree::new("show-fetch");
+    let bare = t.0.join("remote.git");
+    git(&t.0, &["init", "-q", "--bare", "-b", "main", bare.to_str().unwrap()]);
+
+    let src = t.0.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    git(&src, &["init", "-q"]);
+    git(&src, &["config", "core.hooksPath", &src.join(".no-hooks").display().to_string()]);
+    git(&src, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    std::fs::write(src.join("Cargo.toml"), "").unwrap();
+    std::fs::write(src.join("Cargo.lock"), lock("fetched-pkg")).unwrap();
+    git(&src, &["add", "Cargo.toml"]);
+    git(&src, &["commit", "-q", "-m", "init"]);
+    assert!(house(&src, &["resolved", "record"]).status.success());
+    git(&src, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
+    assert!(push(&src, "origin").status.success());
+
+    let clone = t.0.join("clone");
+    git(&t.0, &["clone", "-q", bare.to_str().unwrap(), clone.to_str().unwrap()]);
+    let shown = house(&clone, &["resolved", "show", "HEAD"]);
+    assert!(shown.status.success(), "{}", String::from_utf8_lossy(&shown.stderr));
+    assert_eq!(String::from_utf8(shown.stdout).unwrap(), format!("# ---- Cargo.lock\n{}", lock("fetched-pkg")));
+}
+
+#[test]
+fn record_reuses_parent_note_on_doc_commit_and_generates_missing_lock_on_cargo_commit() {
+    let t = Tree::new("doc-and-gen");
+    let dir = &t.0;
+    git(dir, &["init", "-q"]);
+    t.write("Cargo.toml", "[package]\nname = \"solo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    t.write("src/lib.rs", "pub fn x() -> u32 { 1 }\n");
+    git(dir, &["add", "Cargo.toml", "src/lib.rs"]);
+    git(dir, &["commit", "-q", "-m", "initial cargo commit without Cargo.lock on disk"]);
+
+    // Cargo inputs changed on initial commit and `Cargo.lock` is absent: `record` generates and attaches it.
+    let rec1 = house(dir, &["resolved", "record"]);
+    assert!(rec1.status.success(), "{}", String::from_utf8_lossy(&rec1.stderr));
+    assert!(dir.join("Cargo.lock").exists(), "expected cargo generate-lockfile to write Cargo.lock");
+    let c1_note = String::from_utf8(git(dir, &["notes", "--ref=resolved", "show", "HEAD"]).stdout).unwrap();
+    assert!(c1_note.contains("name = \"solo\""), "{c1_note}");
+
+    // Remove on-disk `Cargo.lock` and make a pure Markdown commit: `record` reuses `HEAD~1`'s note without regenerating.
+    std::fs::remove_file(dir.join("Cargo.lock")).unwrap();
+    t.write("README.md", "# Docs only\n");
+    git(dir, &["add", "README.md"]);
+    git(dir, &["commit", "-q", "-m", "docs only"]);
+    let rec2 = house(dir, &["resolved", "record"]);
+    assert!(rec2.status.success(), "{}", String::from_utf8_lossy(&rec2.stderr));
+    assert!(!dir.join("Cargo.lock").exists(), "doc-only commit should reuse parent note without running cargo");
+    let c2_note = String::from_utf8(git(dir, &["notes", "--ref=resolved", "show", "HEAD"]).stdout).unwrap();
+    assert_eq!(c2_note, c1_note);
 }

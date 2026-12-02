@@ -426,3 +426,24 @@ generated `.cargo/config.toml` in the primary worktree's root, pointing at
 the sibling clones (`~/lanes/<other>`), as a lane's
 `C:/t/<lane>/.cargo/config.toml` does locally; `git clean -ffdx` removes it
 before the next run, since it is untracked.
+
+## `house fleet` and `house --version`
+
+```text
+house --version
+house fleet [--ssh-config PATH] [--eidetic DIR] [--host HOST]... [--local-only] [--force] [--dry-run] [--timeout SECS] [--ssh PROG]
+```
+
+`house --version` prints `house <version> (<7-char git sha>)`. `house fleet`,
+run from a clean `eidetic` checkout (or with `--eidetic DIR`), installs `house`
+locally first (renaming a running `house.exe` aside on Windows), reads concrete
+`Host` stanzas from `~/.ssh/config` (grouping stanzas that share a
+`HostKeyAlias` as ordered fallback routes to one machine), probes them in
+parallel under `BatchMode=yes`, skips hosts already at the target `house
+--version` unless `--force` is passed, ships a git bundle of `HEAD` into
+`~/.cache/house-fleet/eidetic` to run `cargo install --path crates/house
+--force`, and prints an aligned `host | status | version` table.
+
+`house hooks --sync [--family-dir DIR]` re-renders `.pre-commit-config.yaml`
+from its `# house hooks` first line in the current checkout or across every
+repository under `DIR`.

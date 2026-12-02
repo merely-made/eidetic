@@ -1,11 +1,12 @@
 // Copyright 2026 Mark Alan Boykin
 // SPDX-License-Identifier: MPL-2.0
 
-//! `house hooks [--no-decisions] [--bans DIR]... [--patches] [--clippy ARGS]... | --check`:
+//! `house hooks [--no-decisions] [--bans DIR]... [--patches] [--clippy ARGS]... | --check | --sync [--family-dir DIR]`:
 //! the canonical `.pre-commit-config.yaml`, rendered from `template.yaml`.
 //! In the template a `#{name` line opens a block kept only when its option
 //! is on (`clippy` and `bans` repeat once per pass) and `#}` closes it.
 
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::words;
@@ -14,9 +15,17 @@ const TEMPLATE: &str = include_str!("template.yaml");
 /// The file a consumer repository carries at its root.
 pub const FILE: &str = ".pre-commit-config.yaml";
 const HEADER: &str = "# house hooks";
-const USAGE: &str = "usage: house hooks [--no-decisions] [--regen] [--bans DIR]... [--patches] [--deny] [--deny-args ARGS] [--clippy-base ARGS] [--clippy ARGS]... [--local FILE] | house hooks --check";
+const USAGE: &str = "usage: house hooks [--no-decisions] [--regen] [--bans DIR]... [--patches] [--deny] [--deny-args ARGS] [--clippy-base ARGS] [--clippy ARGS]... [--local FILE] | house hooks --check | house hooks --sync [--family-dir DIR]";
 /// What the first clippy pass runs when a repository names nothing else.
 const CLIPPY_BASE: &str = "--all-targets";
+
+/// What `house hooks` was asked to do when not printing a rendered template.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mode {
+    Render,
+    Check,
+    Sync { family_dir: Option<PathBuf> },
+}
 
 /// What a repository's hook file carries beyond the fixed hooks.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,29 +55,62 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { decisions: true, deny: false, clippy: Vec::new(), regen: false, clippy_base: None, local: None, deny_args: None, bans: Vec::new(), patches: false }
+        Options {
+            decisions: true,
+            deny: false,
+            clippy: Vec::new(),
+            regen: false,
+            clippy_base: None,
+            local: None,
+            deny_args: None,
+            bans: Vec::new(),
+            patches: false,
+        }
     }
 }
 
 impl Options {
-    /// Parses options; `Ok((options, check))`.
+    /// Parses options relative to the current directory; `Ok((options, check))`.
     ///
     /// # Errors
     /// An unknown option, an option with no usable argument, a `--bans`
-    /// directory that is not a plain relative path or is named twice, or
-    /// `--bans` beside the `--deny` form it replaces.
+    /// directory that is not a plain relative path or is named twice, `--sync`
+    /// passed where only render/check is accepted, or `--bans` beside `--deny`.
     pub fn parse(args: &[String]) -> Result<(Options, bool), String> {
+        let (o, mode) = Self::parse_mode_in(args, Path::new("."))?;
+        match mode {
+            Mode::Render => Ok((o, false)),
+            Mode::Check => Ok((o, true)),
+            Mode::Sync { .. } => Err(USAGE.into()),
+        }
+    }
+
+    /// Parses options and execution mode, resolving `--local` against `base`.
+    ///
+    /// # Errors
+    /// Invalid flags, conflicting modes, or an unreadable `--local` file.
+    pub fn parse_mode_in(args: &[String], base: &Path) -> Result<(Options, Mode), String> {
         let mut o = Options::default();
         let mut check = false;
-        let mut args = args.iter();
-        while let Some(a) = args.next() {
+        let mut sync = false;
+        let mut family_dir: Option<PathBuf> = None;
+        let mut iter = args.iter();
+        while let Some(a) = iter.next() {
             match a.as_str() {
                 "--no-decisions" => o.decisions = false,
                 "--deny" => o.deny = true,
                 "--patches" => o.patches = true,
                 "--check" => check = true,
+                "--sync" => sync = true,
+                "--family-dir" => {
+                    let dir = iter.next().ok_or("--family-dir needs a directory")?;
+                    if dir.trim().is_empty() {
+                        return Err("--family-dir needs a directory".into());
+                    }
+                    family_dir = Some(PathBuf::from(dir));
+                }
                 "--bans" => {
-                    let dir = args.next().ok_or("--bans needs a workspace directory")?;
+                    let dir = iter.next().ok_or("--bans needs a workspace directory")?;
                     if !plain_dir(dir) {
                         return Err(format!("--bans {dir}: name `.` or a relative directory with `/` separators"));
                     }
@@ -79,7 +121,7 @@ impl Options {
                 }
                 "--regen" => o.regen = true,
                 "--deny-args" => {
-                    let extra = args.next().ok_or("--deny-args needs its cargo deny arguments")?;
+                    let extra = iter.next().ok_or("--deny-args needs its cargo deny arguments")?;
                     if extra.trim().is_empty() || extra.contains(['\n', '\r']) {
                         return Err("--deny-args needs arguments on one line".into());
                     }
@@ -87,19 +129,20 @@ impl Options {
                     o.deny_args = Some(extra.clone());
                 }
                 "--clippy-base" => {
-                    let base = args.next().ok_or("--clippy-base needs its cargo clippy arguments")?;
-                    if base.trim().is_empty() || base.contains(['\n', '\r']) {
+                    let base_args = iter.next().ok_or("--clippy-base needs its cargo clippy arguments")?;
+                    if base_args.trim().is_empty() || base_args.contains(['\n', '\r']) {
                         return Err("--clippy-base needs arguments on one line".into());
                     }
-                    o.clippy_base = Some(base.clone());
+                    o.clippy_base = Some(base_args.clone());
                 }
                 "--local" => {
-                    let path = args.next().ok_or("--local needs a file")?;
-                    let text = std::fs::read_to_string(path).map_err(|e| format!("--local {path}: {e}"))?;
+                    let path = iter.next().ok_or("--local needs a file")?;
+                    let full = base.join(path);
+                    let text = std::fs::read_to_string(&full).map_err(|e| format!("--local {path}: {e}"))?;
                     o.local = Some((path.clone(), text.replace("\r\n", "\n")));
                 }
                 "--clippy" => {
-                    let extra = args.next().ok_or("--clippy needs its cargo clippy arguments")?;
+                    let extra = iter.next().ok_or("--clippy needs its cargo clippy arguments")?;
                     if extra.trim().is_empty() || extra.contains(['\n', '\r']) {
                         return Err("--clippy needs arguments on one line".into());
                     }
@@ -108,10 +151,23 @@ impl Options {
                 _ => return Err(USAGE.into()),
             }
         }
+        if check && sync {
+            return Err("pass either --check or --sync, not both".into());
+        }
+        if family_dir.is_some() && !sync {
+            return Err("--family-dir requires --sync".into());
+        }
         if o.deny && !o.bans.is_empty() {
             return Err("--bans replaces --deny and --deny-args; name one form".into());
         }
-        Ok((o, check))
+        let mode = if check {
+            Mode::Check
+        } else if sync {
+            Mode::Sync { family_dir }
+        } else {
+            Mode::Render
+        };
+        Ok((o, mode))
     }
 
     /// The options as the first line writes them, each with a leading space.
@@ -197,11 +253,15 @@ fn fill(line: &str, vars: &[(&str, &str)]) -> String {
 fn yaml_scalar(s: &str) -> String {
     let risky = s.contains(": ")
         || s.contains(" #")
-        || s.ends_with(':')
+        || ends_colon(s)
         || s.contains('\t')
         || s.starts_with(|c: char| "-?:,[]{}#&*!|>'\"%@`".contains(c) || c.is_whitespace())
         || s.ends_with(char::is_whitespace);
     if risky { format!("'{}'", s.replace('\'', "''")) } else { s.to_string() }
+}
+
+fn ends_colon(s: &str) -> bool {
+    s.ends_with(':')
 }
 
 /// The hook file for `options`.
@@ -283,23 +343,33 @@ fn bans_pass(dir: &str) -> [String; 3] {
     [format!("-{}", dir.replace('/', "-")), yaml_scalar(&format!("convergence {dir}")), yaml_scalar(&entry)]
 }
 
-/// Checks a hook file against what its own first line says would render.
-///
-/// # Errors
-/// A one-line reason: no `# house hooks` first line, unreadable options, or
-/// a body that differs from the rendering.
-pub fn check_text(text: &str) -> Result<(), String> {
-    let text = text.replace("\r\n", "\n");
+fn options_from_header(text: &str, base: &Path) -> Result<Options, String> {
     let first = text.lines().next().unwrap_or("");
     let rest = first
         .strip_prefix(HEADER)
         .filter(|r| r.is_empty() || r.starts_with(char::is_whitespace))
         .ok_or_else(|| format!("{FILE} does not start with `{HEADER}`; write it with `house hooks`"))?;
     let words = words::split(rest).map_err(|e| format!("{FILE}: first line: {e}"))?;
-    let (options, check) = Options::parse(&words).map_err(|e| format!("{FILE}: first line: {e}"))?;
-    if check {
-        return Err(format!("{FILE}: first line names --check"));
+    let (options, mode) = Options::parse_mode_in(&words, base).map_err(|e| format!("{FILE}: first line: {e}"))?;
+    match mode {
+        Mode::Render => Ok(options),
+        Mode::Check => Err(format!("{FILE}: first line names --check")),
+        Mode::Sync { .. } => Err(format!("{FILE}: first line names --sync")),
     }
+}
+
+/// Checks a hook file against what its own first line says would render.
+///
+/// # Errors
+/// A one-line reason: no `# house hooks` first line, unreadable options, or
+/// a body that differs from the rendering.
+pub fn check_text(text: &str) -> Result<(), String> {
+    check_text_in(text, Path::new("."))
+}
+
+fn check_text_in(text: &str, base: &Path) -> Result<(), String> {
+    let text = text.replace("\r\n", "\n");
+    let options = options_from_header(&text, base)?;
     if text == render(&options) {
         Ok(())
     } else {
@@ -310,29 +380,131 @@ pub fn check_text(text: &str) -> Result<(), String> {
     }
 }
 
+/// Re-renders `repo_dir/.pre-commit-config.yaml` from its own `# house hooks` first line.
+/// Returns `Ok(true)` when the file changed on disk, `Ok(false)` when already current.
+///
+/// # Errors
+/// Missing or unreadable file, missing `# house hooks` header, or failed write.
+pub fn sync_repo(repo_dir: &Path) -> Result<bool, String> {
+    let path = repo_dir.join(FILE);
+    let raw = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let normalized = raw.replace("\r\n", "\n");
+    let options = options_from_header(&normalized, repo_dir)?;
+    let want = render(&options);
+    if normalized == want {
+        return Ok(false);
+    }
+    std::fs::write(&path, want).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(true)
+}
+
+/// Re-renders `.pre-commit-config.yaml` across child repositories under `family_dir`
+/// whose file starts with `# house hooks`. Returns `(updated, current, skipped_handwritten)`.
+///
+/// # Errors
+/// Unreadable `family_dir`, or a `# house hooks` file whose options fail to parse or write.
+pub fn sync_family(family_dir: &Path) -> Result<(Vec<String>, usize, Vec<String>), String> {
+    let entries = std::fs::read_dir(family_dir).map_err(|e| format!("{}: {e}", family_dir.display()))?;
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.path())
+        .collect();
+    dirs.sort();
+    let mut updated = Vec::new();
+    let mut current = 0usize;
+    let mut skipped = Vec::new();
+    for dir in dirs {
+        let hook = dir.join(FILE);
+        if !hook.is_file() {
+            continue;
+        }
+        let name = dir.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let raw = std::fs::read_to_string(&hook).map_err(|e| format!("{}: {e}", hook.display()))?;
+        let first = raw.lines().next().unwrap_or("");
+        let has_header = first.strip_prefix(HEADER).is_some_and(|r| r.is_empty() || r.starts_with(char::is_whitespace));
+        if !has_header {
+            skipped.push(name);
+            continue;
+        }
+        if sync_repo(&dir)? {
+            updated.push(name);
+        } else {
+            current += 1;
+        }
+    }
+    Ok((updated, current, skipped))
+}
+
+fn run_sync(family_dir: Option<&Path>) -> ExitCode {
+    if let Some(dir) = family_dir {
+        match sync_family(dir) {
+            Ok((updated, current, skipped)) => {
+                for name in &updated {
+                    eprintln!("house hooks --sync: updated {name}");
+                }
+                if !skipped.is_empty() {
+                    eprintln!("house hooks --sync: skipped hand-written: {}", skipped.join(", "));
+                }
+                eprintln!("house hooks --sync: {} updated, {current} already current", updated.len());
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("house hooks: {e}");
+                ExitCode::FAILURE
+            }
+        }
+    } else {
+        match sync_repo(Path::new(".")) {
+            Ok(true) => {
+                eprintln!("house hooks --sync: updated {FILE}");
+                ExitCode::SUCCESS
+            }
+            Ok(false) => {
+                eprintln!("house hooks --sync: {FILE} already current");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("house hooks: {e}");
+                ExitCode::FAILURE
+            }
+        }
+    }
+}
+
 /// The `hooks` command line, without `hooks` itself.
 pub fn run(args: &[String]) -> ExitCode {
-    let (options, check) = match Options::parse(args) {
+    let (options, mode) = match Options::parse_mode_in(args, Path::new(".")) {
         Ok(parsed) => parsed,
         Err(e) => {
             eprintln!("house hooks: {e}");
             return ExitCode::from(2);
         }
     };
-    if !check {
-        print!("{}", render(&options));
-        return ExitCode::SUCCESS;
-    }
-    if options != Options::default() {
-        eprintln!("house hooks: --check reads its options from the file's first line; pass none");
-        return ExitCode::from(2);
-    }
-    let result = std::fs::read_to_string(FILE).map_err(|e| format!("{FILE}: {e}")).and_then(|t| check_text(&t));
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("house hooks: {e}");
-            ExitCode::FAILURE
+    match mode {
+        Mode::Render => {
+            print!("{}", render(&options));
+            ExitCode::SUCCESS
+        }
+        Mode::Check => {
+            if options != Options::default() {
+                eprintln!("house hooks: --check reads its options from the file's first line; pass none");
+                return ExitCode::from(2);
+            }
+            match std::fs::read_to_string(FILE).map_err(|e| format!("{FILE}: {e}")).and_then(|t| check_text(&t)) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("house hooks: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Mode::Sync { family_dir } => {
+            if options != Options::default() {
+                eprintln!("house hooks: --sync reads its options from each file's first line; pass none");
+                return ExitCode::from(2);
+            }
+            run_sync(family_dir.as_deref())
         }
     }
 }
