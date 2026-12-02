@@ -150,12 +150,16 @@ impl Policy {
             .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
             .current_dir("/");
         // Windows programs, the system's own tools included, expect the
-        // Windows directory named; the receiver runs as the installation's
-        // owner here, so there is no privilege boundary to guard.
+        // Windows directory and its drive named (the shell's known folders
+        // resolve through SystemDrive); the receiver runs as the
+        // installation's owner here, so there is no privilege boundary.
         #[cfg(windows)]
         {
             let root = windows_directory();
             let system = root.join("System32");
+            if let Some(drive) = root.components().next() {
+                command.env("SystemDrive", drive.as_os_str());
+            }
             command
                 .env("SystemRoot", &root)
                 .env("windir", &root)

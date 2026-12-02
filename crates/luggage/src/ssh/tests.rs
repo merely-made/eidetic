@@ -109,8 +109,9 @@ esac
 
 /// The same installer as a batch file. It requires what the receiver's
 /// cleared environment must still give a Windows program: the Windows
-/// directory named (PowerShell and sockets fail without it) and System32's
-/// tools on the path (`findstr` checks the package).
+/// directory named (PowerShell and sockets fail without it), its drive (the
+/// shell's known folders fail without it) and System32's tools on the path
+/// (`findstr` checks the package).
 #[cfg(windows)]
 fn write_installer(root: &Path) -> PathBuf {
     let installer = root.join("installer.cmd");
@@ -118,6 +119,7 @@ fn write_installer(root: &Path) -> PathBuf {
         &installer,
         "@echo off\r\n\
          if not defined SystemRoot exit /b 3\r\n\
+         if not \"%SystemDrive%\"==\"%SystemRoot:~0,2%\" exit /b 4\r\n\
          if \"%~1\"==\"running-version\" goto version\r\n\
          if \"%~1\"==\"install\" goto install\r\n\
          exit /b 2\r\n\
