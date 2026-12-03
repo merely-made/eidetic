@@ -41,7 +41,24 @@ What is absent:
 - **A pull path for facts.** Every probe is a push from O-PC.
 - **A join between identities.** `HostKeyAlias` appears in no `.rs` file under `dramatis`, `mere/ports` or `murm`. The SSH alias and the `DeviceId` name the same machines and nothing relates them.
 - **A machine-readable cohort.** "e356/c538/23c" is prose in the fleet custody rollout plan, whose D10 ("there better be a way to bump the fleet at the end of this") still owes a fleet-wide update path.
-- **Windows as a target.** The probe and install scripts use `uname`, `command -v` and `sh`, so O-PC is only ever the controller.
+- **Windows as a target of `house fleet`.** Its probe and install scripts use `uname`, `command -v` and `sh`, so O-PC is only ever the controller there. Luggage's receiver is no longer in this position (see 2026-12-03).
+
+## Findings (2026-12-03)
+
+Three Luggage commits reached `main` after the read above (`3c38baf`, `f8e48aa`, `4601ed5`; merged at `0bcaf2e`). `Policy`'s four fields are unchanged.
+
+- **One update account serves several products** (`3c38baf`, `graphshell:long-runs D38`). `luggage-ssh-update --policies DIR --default PRODUCT` serves the product the client names as its SSH command, read from `SSH_ORIGINAL_COMMAND` (`PRODUCT_REQUEST_ENV`, `crates/luggage/src/ssh.rs:346`), and only when `DIR` lists `<product>.json` (`select_policy`, `:370`). A request naming no product gets the default, so a sender written before products still reaches the custodian. A listed entry may link to a policy kept elsewhere, and that policy's own path is served so its lock and staging stay beside it. The single-policy form is unchanged.
+- **Product names are constrained** (`is_product_name`, `crates/luggage/src/ssh.rs:350`): 1 to 64 lowercase ASCII letters, digits and inner hyphens, so a name is never a path. The README's example names are `djinn` and `djinn-resident-dev`.
+- **The sudoers rule must keep the variable.** Under `sudo`, `SSH_ORIGINAL_COMMAND` is dropped unless the rule carries `env_keep` for it (`crates/luggage/README.md`, "One account for several products").
+- **The receiver runs on Windows** (`f8e48aa`, `4601ed5`, `graphshell:long-runs D34`). `Policy::command` (`crates/luggage/src/ssh.rs:145`) still clears the installer's environment, then on Windows names `SystemRoot`, `windir` and `SystemDrive`, with `System32` as both the path and the working directory. The checks are the same on every platform: both signatures, the artifact digest, the version against the running one, and the allowlist. It runs as the installation's owner for a per-user install, so policy, feed and installer sit in that user's profile and no step crosses a privilege boundary.
+- **Rehearsed on O-PC** (commit messages of `f8e48aa` and `4601ed5`): 39 tests passed; the receiver refused an unlisted product, a release by another key, an artifact signed by another key under a good manifest, and a release not newer than the running one, and published a good one. This is a local rehearsal without sshd in front, not a fleet install.
+
+What these change here:
+
+- **Cohort keys.** A cohort component is addressed on a host by its Luggage product name, so the keys under `[components]` take the product-name rule above.
+- **P5.** A bump names a product per publish. A host lists only the products its administrator allowlisted, so "not listed on this host" is a third per-host outcome beside updated and unreachable.
+- **P5 on O-PC.** The Windows receiver gives O-PC the same signed install path as the other hosts, so the bump no longer needs a separate Windows route. Reaching O-PC from another machine still needs sshd there, which the rehearsal did not use.
+- **P7.** The OS-update verb's restricted account, forced command and `sudo` rule already exist in this shape for Luggage. Whether the verb is a listed product or a separate command is part of Fork 1 and is not settled here.
 
 ## Target shape
 
@@ -151,7 +168,7 @@ Done when: drift is reported per host and component with both versions named; a 
 Done when: golden tests fix each output; `ansible-inventory --list` accepts the inventory executable; `promtool check metrics` accepts the `.prom` file; and `ssh -G <alias>` resolves through the generated include.
 
 **P5. Fleet bump through Luggage.** Needs P3. Bring a drifting host to the cohort by publishing and installing the named release through its existing protected feed. Discharges `dramatis:fleet_custody_rollout D10`.
-Done when: one command moves every reachable host to the cohort's releases, an unreachable host is reported and left alone, and a follow-up drift run reads clean for the hosts that updated.
+Done when: one command moves every reachable host to the cohort's releases, an unreachable host is reported and left alone, a product a host does not list is reported for that host and left alone, and a follow-up drift run reads clean for the hosts that updated.
 
 **P6. Check-in carriage.** Blocked on Fork 3.
 Done when (either answer): a host that the controller cannot dial still delivers a report the controller accepts, shown with a host on the second network.
@@ -162,3 +179,4 @@ Done when: the verb runs the native updater through a restricted account with a 
 ## Progress
 
 - 2026-12-02: Plan created (`fleet-facts D1`). Nothing built.
+- 2026-12-03: Findings added for Luggage's product dispatch and Windows receiver (`3c38baf`, `f8e48aa`, `4601ed5`); P5's done-condition gains the unlisted-product outcome. Nothing built.
