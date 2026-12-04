@@ -16,8 +16,9 @@ published as `murm-replication` through 0.1.0.
 
 Since 0.2.0, live sessions and transport addresses live in Murm's `murm-sync`
 crate. Depend on it for `JoinedSpace`, `SyncedSpace`, `MunimentAddressBook`,
-`Endpoint`, `Gossip` and the `GroupKeySync` extension. Stickleback itself has no
-network feature or dependency on p2panda-net/sync. `GroupKeyLane::receiver`
+`IrohOverlay` (whose `sync_parts()` gives the `CarrierHandle` and `Gossip`) and
+the `GroupKeySync` extension. Stickleback itself has no network feature or
+dependency on Murm's overlay or p2mere-sync. `GroupKeyLane::receiver`
 grants a network task the existing admission path without its signing seed.
 
 ## Public surface
