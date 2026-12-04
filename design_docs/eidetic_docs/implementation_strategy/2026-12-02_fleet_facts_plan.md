@@ -1,6 +1,6 @@
 # Fleet facts plan: host records, signed fact reports, a cohort file and projections for outside tools
 
-**Status (2026-12-03):** plan, a draft awaiting review; nothing built. Four decisions answered (`fleet-facts D1` to `D4`); two open items under P6.
+**Status (2026-12-03):** plan, a draft awaiting review; nothing built. Six decisions answered (`fleet-facts D1` to `D6`); no fork open.
 
 Follows [2026-12-02_house_fleet_and_resolved_plan.md](2026-12-02_house_fleet_and_resolved_plan.md), which gave `house` a fleet updater for itself. This plan covers what that updater leaves out: what each machine is running, whether its OS is patched, what the fleet is supposed to be running, and how existing tools (Ansible, Prometheus, OpenSSH, osquery) read that without the mesh becoming a configuration manager.
 
@@ -24,12 +24,19 @@ Code samples here are illustrative, not compile-ready.
 
   Links: plans fleet-facts P6 · summary Fact reports travel over an SSH push adapter and a Murm holder adapter behind one carriage trait, and a report verifies the same over either.
 
+  The option's "a host that is reachable from both networks" was a wrong premise of the question, corrected in Findings (2026-12-03) and by D5.
+
+- **fleet-facts D5, a receivers list with T-PC first (Mark, 2026-12-03):** "sure 1, but t-pc (q-pc will be busy for probably a month and r-pc needs a new ssd)", where option 1 read: "The cohort file gets a [report] receivers list; a sender tries them in order and the controller reads from all. [...] Other hosts are added by editing the list. Each receiver gets one report account with a forced command." The list starts as T-PC alone. A receiver holds reports for a controller that is off or away; it bridges no network.
+
+  Links: refines fleet-facts D4 · plans fleet-facts P6 · summary SSH report pushes go to the hosts named in the cohort file's receivers list, which starts with T-PC.
+
+- **fleet-facts D6, the loaned M4 is pulled, never pushes (Mark, 2026-12-03):** "Controller pull only (Recommended)", whose text was: "The M4 gets the collector binary and nothing else: no timer, no new account, no service. It reports when a fleet run reaches it over the mesh; otherwise it shows its last report with its age. P6's Murm proof is shown between mesh hosts with the controller offline at report time, and the 'second network' wording leaves the done-condition."
+
+  Links: applies dramatis:fleet_custody_rollout D9 · refines fleet-facts D4 · plans fleet-facts P6 · summary The loaned M4 carries only the fact collector binary and reports when the controller pulls it over the mesh.
+
 ## Open items
 
-The three forks this plan opened with are answered (D2 to D4). D4 leaves two choices under P6, each Mark's:
-
-1. **Which host receives SSH pushes.** O-PC runs no sshd, so the report account sits on another machine that both networks can reach. No host is named yet.
-2. **The Murm adapter on the loaned M4.** A Murm service there is more footprint than `dramatis:fleet_custody_rollout D9` allows. Until ruled otherwise the M4 reports over SSH only.
+None. The three forks this plan opened with are answered (D2 to D4), and the two choices D4 left under P6 are answered (D5, D6).
 
 One constraint is not a choice: Murm takes four crates from `eidetic.git` and Eidetic takes nothing from Murm, so an Eidetic crate depending on `murm-holder` closes a repository cycle that `house cycles` refuses. The carriage trait lives in the new crate and the Murm adapter lives in Murm.
 
@@ -70,7 +77,7 @@ What these change here:
 
 - **Cohort keys.** A cohort component is addressed on a host by its Luggage product name, so the keys under `[components]` take the product-name rule above.
 - **P5.** A bump names a product per publish. A host lists only the products its administrator allowlisted, so "not listed on this host" is a third per-host outcome beside updated and unreachable.
-- **P5 on O-PC.** The Windows receiver gives O-PC the same signed install path as the other hosts, so the bump no longer needs a separate Windows route. Reaching O-PC from another machine still needs sshd there, which the rehearsal did not use.
+- **P5 on O-PC.** The Windows receiver gives O-PC the same signed install path as the other hosts, so the bump no longer needs a separate Windows route. The rehearsal did not go through sshd. O-PC does run one (see the corrections below), and its `AllowUsers mark_` line would need the update account added.
 - **P7.** The OS-update verb's restricted account, forced command and `sudo` rule already exist in this shape for Luggage. D2 dropped the verb later the same day, so nothing here uses that.
 
 Read for the forks, same day:
@@ -81,6 +88,15 @@ Read for the forks, same day:
 - **Dependency direction.** `murm/Cargo.toml` takes `muniment`, `stickleback`, `mere-proofs` and `luggage` from `eidetic.git`; no Eidetic manifest names Murm.
 - **Luggage's signatures** are minisign (`crates/luggage/src/signing.rs:21`, `minisign-verify` under the `native` feature), a publisher key and not a device key. Report signing uses the roster's device key and shares nothing with it.
 - **Live patch state was not read.** From O-PC, T-PC, S-PC, Y-PC, Q-PC and iMac-M4 (mesh address) answered on port 22 and refused the key; the custodian's agent pipe offered none. R-PC and X-PC timed out, as did iMac-M4 on its `192.168.1.224` address. Which hosts have an auto-updater enabled is unmeasured.
+
+Corrections and additions read for D5 and D6, same day:
+
+- **O-PC runs sshd.** Service `sshd` is running with automatic start, listening on port 22 (`0.0.0.0` and `::`), with the inbound firewall rule enabled; `sshd_config` sets `PubkeyAuthentication yes`, `PasswordAuthentication no` and `AllowUsers mark_`. Earlier text here said O-PC ran none; that was an inference from the Luggage rehearsal and was never checked.
+- **One machine is on the second network, and nothing bridges it.** `~/.ssh/config` puts T-PC, Y-PC, S-PC, R-PC, Q-PC and X-PC on `192.168.4.x`, and O-PC holds `192.168.4.36/22`. Only iMac-M4 has an address on the wired `192.168.1.0/24` line (`192.168.1.224`), plus `192.168.4.28` while its Wi-Fi is joined to the mesh. The two networks have no route in either direction. Off the mesh Wi-Fi, SSH from the M4 reaches no fleet host.
+- **What a push receiver is for.** A host that is up and on the mesh is dialable by the controller whenever the controller is on. A receiver matters when O-PC, a laptop, is off or away at check-in time.
+- **The M4 today.** It carries the custodian, a resident and Luggage's restricted update account as hidden UID 450 (`dramatis/design_docs/2026-11-05_fleet_custody_rollout_plan.md`, Progress 2026-11-17).
+- **Murm's carriers.** `murm-resolve` offers Memory and Noise-over-TCP by default, with `reticulum` and `p2panda` behind features; `murm-i2p` is a separate crate.
+- **Host availability, from Mark (D5).** Q-PC is busy for about a month and R-PC needs a new SSD, which accounts for R-PC's timeouts.
 
 ## Target shape
 
@@ -139,7 +155,12 @@ release = "<manifest blake3>:<publisher key id>"   # ReleaseRefV1
 
 [os]
 auto_updates = true      # an expectation; a host reporting otherwise is drift (D2)
+
+[report]
+receivers = ["t-pc"]     # tried in order by a pushing host; the controller reads all (D5)
 ```
+
+Receivers are named by roster label and resolved through the host records, never by address.
 
 ### Carriage
 
@@ -153,7 +174,7 @@ trait Carriage {
 struct SignedReport { cbor: Vec<u8>, signature: [u8; 64] }
 ```
 
-- **SSH.** When the controller can dial a host, it runs the collector there and reads the report from stdout. Otherwise the host pushes: it sends one report to a restricted account whose forced command accepts exactly one size-capped frame, checks the signature against the roster, and files it by `device_id` and `seq`. That is Luggage's publish in reverse, with the device key in place of the publisher key. The controller's adapter reads the filed reports.
+- **SSH.** When the controller can dial a host, it runs the collector there and reads the report from stdout. Otherwise the host pushes on its own timer to the cohort's receivers in order (D5): it sends one report to a restricted account whose forced command accepts exactly one size-capped frame, checks the signature against the roster, and files it by `device_id` and `seq`. That is Luggage's publish in reverse, with the device key in place of the publisher key. The controller's adapter reads the filed reports from every receiver. The loaned M4 never pushes and has no timer; it is read only by a controller pull (D6).
 - **Murm.** Each device appends its reports to a log keyed by its device key. The controller is a holder that has agreed to that key (`HolderNode::agree`), pulls editions over whatever carrier `murm-resolve` can dial, and signs a custody ack the device can check. The adapter lives in Murm.
 
 Both feed the same acceptance check (see Invariants), so the same report arriving twice is one stored report.
@@ -185,6 +206,8 @@ Pure functions of (hosts, last report per host). Outside tools read them and nev
 - **Auto-updates off.** The report shows it and drift names it. Turning it on is a manual step on that host (D2).
 - **MDM.** Windows 11 Home cannot enroll, and enrolling the loaned M4 would breach `dramatis:fleet_custody_rollout D9`. MDM is out of this plan.
 - **SELinux.** A new binary under `/usr/local/libexec` on an SELinux host needs the `bin_t` rule of `dramatis:fleet_custody_rollout D2`.
+- **The loaned M4.** It carries the collector binary and nothing else new (D6). Off the mesh Wi-Fi it is unreachable by any carriage here and shows its last report with its age.
+- **A receiver that is off.** A pushing host tries the next receiver; with none answering it keeps the report and sends it at its next check-in. T-PC is a laptop, so the list is the remedy when it travels.
 - **Privacy.** Package and service lists are sensitive. Reports carried beyond SSH are sealed to roster devices.
 - **Clock skew.** `observed_unix` is the host's claim; age is computed from the receiver's stamp.
 - **Stale reference.** The SSH CA projection plan cites a device pairing plan that now sits at `mere/design_docs/archive_docs/2026-10-28/2026-10-02_device_pairing_by_key_plan.md`.
@@ -211,8 +234,8 @@ Done when: golden tests fix each output; `ansible-inventory --list` accepts the 
 **P5. Fleet bump through Luggage.** Needs P3. Bring a drifting host to the cohort by publishing and installing the named release through its existing protected feed. Discharges `dramatis:fleet_custody_rollout D10`.
 Done when: one command moves every reachable host to the cohort's releases, an unreachable host is reported and left alone, a product a host does not list is reported for that host and left alone, and a follow-up drift run reads clean for the hosts that updated.
 
-**P6. Check-in carriage.** Needs P2 (D4). The carriage trait, the SSH adapter with its report account, and the Murm adapter in Murm. The SSH receiving host is open item 1.
-Done when: a host the controller cannot dial delivers a report the controller accepts over SSH push, and again over the Murm adapter, shown with a host on the second network; the report account refuses the ordinary SSH key, a frame over its size cap, a revoked device and a replayed `seq`; the same report arriving over both carriages is stored once; and the device checks the controller's custody ack.
+**P6. Check-in carriage.** Needs P2 (D4). The carriage trait, the SSH adapter with its report account, and the Murm adapter in Murm. Receivers come from the cohort file, T-PC first (D5); the M4 takes the collector binary only (D6).
+Done when: with the controller offline at report time, a mesh host delivers a report the controller later accepts over SSH push to T-PC, and again over the Murm adapter; a pushing host whose first receiver is off delivers to the second; the M4 reports on a controller pull and has no timer, account or service added; the report account refuses the ordinary SSH key, a frame over its size cap, a revoked device and a replayed `seq`; the same report arriving over both carriages is stored once; and the device checks the controller's custody ack.
 
 P7 (an OS update verb) was dropped by D2. The number is not reused.
 
@@ -221,3 +244,4 @@ P7 (an OS update verb) was dropped by D2. The number is not reused.
 - 2026-12-02: Plan created (`fleet-facts D1`). Nothing built.
 - 2026-12-03: Findings added for Luggage's product dispatch and Windows receiver (`3c38baf`, `f8e48aa`, `4601ed5`); P5's done-condition gains the unlisted-product outcome. Nothing built.
 - 2026-12-03: The three opening forks answered (`fleet-facts D2` to `D4`): OS updates observed only, a `fleet-facts` crate in Eidetic's main workspace, and SSH plus Murm carriages behind one trait. P7 dropped, P6 unblocked with two open items, the cohort's `reboot` key removed. Nothing built.
+- 2026-12-03: The two P6 items answered (`fleet-facts D5`, `D6`): a receivers list in the cohort file starting with T-PC, and the loaned M4 pulled by the controller only. Two earlier statements corrected in Findings (O-PC runs sshd; no host bridges the two networks). Nothing built.
