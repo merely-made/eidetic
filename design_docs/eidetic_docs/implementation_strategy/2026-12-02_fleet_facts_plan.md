@@ -1,6 +1,6 @@
 # Fleet facts plan: host records, signed fact reports, a cohort file and projections for outside tools
 
-**Status (2026-12-02):** plan, a draft awaiting review; nothing built. One decision answered (`fleet-facts D1`); three forks open.
+**Status (2026-12-03):** plan, a draft awaiting review; nothing built. Four decisions answered (`fleet-facts D1` to `D4`); two open items under P6.
 
 Follows [2026-12-02_house_fleet_and_resolved_plan.md](2026-12-02_house_fleet_and_resolved_plan.md), which gave `house` a fleet updater for itself. This plan covers what that updater leaves out: what each machine is running, whether its OS is patched, what the fleet is supposed to be running, and how existing tools (Ansible, Prometheus, OpenSSH, osquery) read that without the mesh becoming a configuration manager.
 
@@ -8,17 +8,30 @@ Code samples here are illustrative, not compile-ready.
 
 ## Decisions
 
-- **fleet-facts D1, plan document in Eidetic (Mark, 2026-12-02):** "write this up as a plan doc in eidetic". The plan lives here beside the `house fleet` plan. Where the code lives is Fork 2 and is not settled by this answer.
+- **fleet-facts D1, plan document in Eidetic (Mark, 2026-12-02):** "write this up as a plan doc in eidetic". The plan lives here beside the `house fleet` plan. Where the code lives is D3.
 
   Links: draws on house-fleet-and-resolved D1, house-fleet-and-resolved D4 · summary The fleet facts plan is tracked in 2026-12-02_fleet_facts_plan.md in Eidetic.
 
-## Open forks
+- **fleet-facts D2, OS updates are observed, never run (Mark, 2026-12-03):** "Observe only (Recommended)", whose text was: "Reports carry manager, pending count, security count, reboot-needed and whether the OS's own auto-updater is on. Patching stays with unattended-upgrades, dnf-automatic, softwareupdate and Windows Update. A host with auto-updates off shows as drift and is fixed by hand. P7 is dropped; no new root rule on any host." The cohort's `[os]` table is an expectation checked against reports and commands nothing.
 
-Each is Mark's. Phases that depend on one say so.
+  Links: plans fleet-facts P1, fleet-facts P3 · summary Fleet tooling reports each host's OS patch state and auto-updater setting and never runs an OS updater or a reboot.
 
-1. **OS updates: observe or trigger.** Observe only, leaving patching to each OS's own auto-updater and reporting its state. Or add a fixed `os-update` verb beside Luggage's publish and install, which needs one root rule per host for exactly that command.
-2. **Home for facts and projections.** Inside `house`, which already carries `fleet` and `remote`. Or a separate crate, leaving `house` as repository checks plus installs.
-3. **Carriage for check-in reports.** Murm's holder path (pull over any carrier, signed custody acks). Or SSH only, with last-known reports cached on the controller.
+- **fleet-facts D3, a new crate in Eidetic's main workspace (Mark, 2026-12-03):** "New crate in eidetic (Recommended)", whose text was: "A library plus binary in eidetic's main workspace beside luggage, under a plain working name (fleet-facts) until a naming round. house stays repository checks plus installs, keeps its 8 dependencies, and may shell out to the new binary."
+
+  Links: draws on line-ceiling D7 · plans fleet-facts P0 · summary Host records, fact reports, the cohort file and projections live in a fleet-facts crate in Eidetic's main workspace, and house takes no new dependency.
+
+- **fleet-facts D4, two carriages behind one seam (Mark, 2026-12-03):** "Both, behind one seam (Recommended)", whose text was: "A carriage trait with two adapters. SSH: the host pushes to a forced-command report account on a host that is reachable from both networks, the reverse of Luggage's publish. Murm: each device's reports are a log the controller holds, pulled over any carrier with custody acks. P6 is done when both deliver the same accepted report."
+
+  Links: plans fleet-facts P6 · summary Fact reports travel over an SSH push adapter and a Murm holder adapter behind one carriage trait, and a report verifies the same over either.
+
+## Open items
+
+The three forks this plan opened with are answered (D2 to D4). D4 leaves two choices under P6, each Mark's:
+
+1. **Which host receives SSH pushes.** O-PC runs no sshd, so the report account sits on another machine that both networks can reach. No host is named yet.
+2. **The Murm adapter on the loaned M4.** A Murm service there is more footprint than `dramatis:fleet_custody_rollout D9` allows. Until ruled otherwise the M4 reports over SSH only.
+
+One constraint is not a choice: Murm takes four crates from `eidetic.git` and Eidetic takes nothing from Murm, so an Eidetic crate depending on `murm-holder` closes a repository cycle that `house cycles` refuses. The carriage trait lives in the new crate and the Murm adapter lives in Murm.
 
 ## Findings (2026-12-02)
 
@@ -58,7 +71,16 @@ What these change here:
 - **Cohort keys.** A cohort component is addressed on a host by its Luggage product name, so the keys under `[components]` take the product-name rule above.
 - **P5.** A bump names a product per publish. A host lists only the products its administrator allowlisted, so "not listed on this host" is a third per-host outcome beside updated and unreachable.
 - **P5 on O-PC.** The Windows receiver gives O-PC the same signed install path as the other hosts, so the bump no longer needs a separate Windows route. Reaching O-PC from another machine still needs sshd there, which the rehearsal did not use.
-- **P7.** The OS-update verb's restricted account, forced command and `sudo` rule already exist in this shape for Luggage. Whether the verb is a listed product or a separate command is part of Fork 1 and is not settled here.
+- **P7.** The OS-update verb's restricted account, forced command and `sudo` rule already exist in this shape for Luggage. D2 dropped the verb later the same day, so nothing here uses that.
+
+Read for the forks, same day:
+
+- **`house` is its own workspace** (`crates/house/Cargo.toml`): 9,675 lines of Rust, 8 dependencies (`line-ceiling`, `responsa`, `regex`, `serde`, `serde_json`, `toml`, `sha2`, `semver`), with no signing, CBOR or git source. Its manifest comment gives the reason: a tagged install fetches no git sources of Eidetic's workspace (`line-ceiling D7`). `fleet`, `remote` and `watch` are 2,810 of those lines.
+- **Eidetic's main workspace already takes `personae`** from `dramatis.git` as `identity` (`Cargo.toml`, `[workspace.dependencies.identity]`), so a crate there reads the roster without a new repository edge.
+- **`murm-holder`** (`murm/crates/holder`, 1,107 lines): `HolderNode::agree(key: [u8; 32], retention)` (`src/node.rs:105`) over Stickleback logs, Memory and Noise-over-TCP carriers by default, Reticulum behind a feature. No other manifest in any family repository names it.
+- **Dependency direction.** `murm/Cargo.toml` takes `muniment`, `stickleback`, `mere-proofs` and `luggage` from `eidetic.git`; no Eidetic manifest names Murm.
+- **Luggage's signatures** are minisign (`crates/luggage/src/signing.rs:21`, `minisign-verify` under the `native` feature), a publisher key and not a device key. Report signing uses the roster's device key and shares nothing with it.
+- **Live patch state was not read.** From O-PC, T-PC, S-PC, Y-PC, Q-PC and iMac-M4 (mesh address) answered on port 22 and refused the key; the custodian's agent pipe offered none. R-PC and X-PC timed out, as did iMac-M4 on its `192.168.1.224` address. Which hosts have an auto-updater enabled is unmeasured.
 
 ## Target shape
 
@@ -116,9 +138,25 @@ version = "0.0.4"
 release = "<manifest blake3>:<publisher key id>"   # ReleaseRefV1
 
 [os]
-auto_updates = true
-reboot = "report"        # report | window
+auto_updates = true      # an expectation; a host reporting otherwise is drift (D2)
 ```
+
+### Carriage
+
+A report is signed by the device key, so acceptance never depends on what carried it. One trait in the new crate, two adapters (D4):
+
+```rust
+trait Carriage {
+    /// Reports this carriage has for `device` with `seq` above `after`, oldest first.
+    fn fetch(&self, device: &DeviceId, after: u64) -> Result<Vec<SignedReport>, CarriageError>;
+}
+struct SignedReport { cbor: Vec<u8>, signature: [u8; 64] }
+```
+
+- **SSH.** When the controller can dial a host, it runs the collector there and reads the report from stdout. Otherwise the host pushes: it sends one report to a restricted account whose forced command accepts exactly one size-capped frame, checks the signature against the roster, and files it by `device_id` and `seq`. That is Luggage's publish in reverse, with the device key in place of the publisher key. The controller's adapter reads the filed reports.
+- **Murm.** Each device appends its reports to a log keyed by its device key. The controller is a holder that has agreed to that key (`HolderNode::agree`), pulls editions over whatever carrier `murm-resolve` can dial, and signs a custody ack the device can check. The adapter lives in Murm.
+
+Both feed the same acceptance check (see Invariants), so the same report arriving twice is one stored report.
 
 ### Projections
 
@@ -135,13 +173,16 @@ Pure functions of (hosts, last report per host). Outside tools read them and nev
 - A report is accepted only from a non-revoked roster key, with a valid signature and `seq` above the last seen for that device.
 - Every projection carries report age. A missing report reads as unknown, never as current.
 - Projections are read-only and rebuildable from the roster and stored reports.
-- Actuation goes through fixed-verb restricted accounts, as Luggage does today.
+- Actuation goes through fixed-verb restricted accounts, as Luggage does today, and covers family components only.
+- The tooling never runs an OS updater and never reboots a host (D2).
+- Acceptance is the same over every carriage. A carriage delivers bytes and decides nothing.
 
 ## Edge cases
 
 - **Ansible controller.** It does not run natively on Windows and O-PC is the controller, so using it means WSL or a Linux controller.
 - **Ansible authority.** It needs a general shell on each target, which Luggage's restricted account refuses on purpose. Adopting it adds a second, wider actuator outside the custody model.
-- **Reboots.** A restart leaves the vault locked until an attended native unlock (fleet custody rollout Progress), so an unattended reboot costs that host its SSH agent until a person is present.
+- **Reboots.** A restart leaves the vault locked until an attended native unlock (fleet custody rollout Progress), so a reboot costs that host its SSH agent until a person is present. Under D2 a needed reboot is only reported; an OS auto-updater that restarts on its own still has this cost.
+- **Auto-updates off.** The report shows it and drift names it. Turning it on is a manual step on that host (D2).
 - **MDM.** Windows 11 Home cannot enroll, and enrolling the loaned M4 would breach `dramatis:fleet_custody_rollout D9`. MDM is out of this plan.
 - **SELinux.** A new binary under `/usr/local/libexec` on an SELinux host needs the `bin_t` rule of `dramatis:fleet_custody_rollout D2`.
 - **Privacy.** Package and service lists are sensitive. Reports carried beyond SSH are sealed to roster devices.
@@ -152,7 +193,7 @@ Pure functions of (hosts, last report per host). Outside tools read them and nev
 
 Numbered for reference. Each names what it needs.
 
-**P0. Host records.** A `Host` list built from the roster's public view and the SSH config, joined on a recorded device-to-alias mapping.
+**P0. Host records.** Opens the `fleet-facts` crate in Eidetic's main workspace (D3). A `Host` list built from the roster's public view and the SSH config, joined on a recorded device-to-alias mapping.
 Done when: unit tests cover a device with two routes under one `HostKeyAlias`, a revoked device dropping out, and an alias with no roster entry being reported rather than silently included; and a live run on O-PC lists all eight fleet machines with their `device_id`.
 
 **P1. Fact collectors and `FactReportV1`.** Needs P0. The four OS collectors, canonical CBOR encoding and device-key signing.
@@ -170,13 +211,13 @@ Done when: golden tests fix each output; `ansible-inventory --list` accepts the 
 **P5. Fleet bump through Luggage.** Needs P3. Bring a drifting host to the cohort by publishing and installing the named release through its existing protected feed. Discharges `dramatis:fleet_custody_rollout D10`.
 Done when: one command moves every reachable host to the cohort's releases, an unreachable host is reported and left alone, a product a host does not list is reported for that host and left alone, and a follow-up drift run reads clean for the hosts that updated.
 
-**P6. Check-in carriage.** Blocked on Fork 3.
-Done when (either answer): a host that the controller cannot dial still delivers a report the controller accepts, shown with a host on the second network.
+**P6. Check-in carriage.** Needs P2 (D4). The carriage trait, the SSH adapter with its report account, and the Murm adapter in Murm. The SSH receiving host is open item 1.
+Done when: a host the controller cannot dial delivers a report the controller accepts over SSH push, and again over the Murm adapter, shown with a host on the second network; the report account refuses the ordinary SSH key, a frame over its size cap, a revoked device and a replayed `seq`; the same report arriving over both carriages is stored once; and the device checks the controller's custody ack.
 
-**P7. OS update verb.** Blocked on Fork 1; exists only if the answer is "trigger".
-Done when: the verb runs the native updater through a restricted account with a fixed argument list, returns a result record, refuses the ordinary SSH key, and never reboots unless the cohort's `reboot` setting allows it.
+P7 (an OS update verb) was dropped by D2. The number is not reused.
 
 ## Progress
 
 - 2026-12-02: Plan created (`fleet-facts D1`). Nothing built.
 - 2026-12-03: Findings added for Luggage's product dispatch and Windows receiver (`3c38baf`, `f8e48aa`, `4601ed5`); P5's done-condition gains the unlisted-product outcome. Nothing built.
+- 2026-12-03: The three opening forks answered (`fleet-facts D2` to `D4`): OS updates observed only, a `fleet-facts` crate in Eidetic's main workspace, and SSH plus Murm carriages behind one trait. P7 dropped, P6 unblocked with two open items, the cohort's `reboot` key removed. Nothing built.
