@@ -4,6 +4,8 @@ The source promotion preserves the existing licenses, published grants and per-f
 
 ## Luggage derivative notices
 
+`crates/luggage` was deleted from this repository on 2026-12-04 (Mark: "we are not doing this weird bespoke approach. We are going to rely upon established standards as intended for these simple tasks, not overengineer replacement implementations."). This section stays for the published Luggage 0.1.0 and for the source in history, tag `save-2026-12-04`.
+
 `crates/luggage` is a substantial derivative of cargo-packager-updater, originally MIT OR Apache-2.0. Derived files retain these upstream notices:
 
 - Copyright 2019-2023 Tauri Programme within The Commons Conservancy

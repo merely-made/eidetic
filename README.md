@@ -21,7 +21,6 @@ and its historical receipts:
 | [eidetic-search](crates/eidetic-search) | Derived lexical recall over browsing traces: BM25, weighted fields, reports and ranking fusion | Indexes are rebuildable views; callers supply vector rankings |
 | [hagiograph](crates/hagiograph) | Standing marks, significant events and a product-driven deep-time seam | Products define significance and run their own simulation |
 | [stickleback](crates/stickleback) | Replicated-operation storage, policy-before-insert, retention/epoch mechanics, group state and bounded drop carriage | Domains supply addressing, authorization and deterministic materialization |
-| [luggage](crates/luggage) | Signed application-release identity and optional native update/install mechanics | The release-identity core is usable without the native updater |
 | [mere-proofs](crates/proofs) | Typed commitments, digests and content references | Operation identity and application commitments remain distinct |
 | [servitor](crates/servitor) | Scoped participant petitions, graph admission, watches and recorded run reduction | Hosts execute work, supply time and reconcile outcomes; this is not an execution supervisor |
 | [impresa](crates/impresa) | Validated association records for anything pointable, and their lapses | Products store the records in their own accepted history and derive readings from them |

@@ -1,6 +1,6 @@
 # Fleet facts plan: host records, signed fact reports, a cohort file and projections for outside tools
 
-**Status (2026-12-03):** plan, a draft awaiting review; nothing built. Six decisions answered (`fleet-facts D1` to `D6`); no fork open.
+**Status (2026-12-04):** a draft, nothing built, and cut back by `fleet-facts D7`: Luggage is deleted, P5 is withdrawn, and no account is made for reports or updates. Whether the rest is built is Mark's to say; it is not scheduled. Seven decisions (`fleet-facts D1` to `D7`).
 
 Follows [2026-12-02_house_fleet_and_resolved_plan.md](2026-12-02_house_fleet_and_resolved_plan.md), which gave `house` a fleet updater for itself. This plan covers what that updater leaves out: what each machine is running, whether its OS is patched, what the fleet is supposed to be running, and how existing tools (Ansible, Prometheus, OpenSSH, osquery) read that without the mesh becoming a configuration manager.
 
@@ -34,9 +34,13 @@ Code samples here are illustrative, not compile-ready.
 
   Links: applies dramatis:fleet_custody_rollout D9 · refines fleet-facts D4 · plans fleet-facts P6 · summary The loaned M4 carries only the fact collector binary and reports when the controller pulls it over the mesh.
 
+- **fleet-facts D7, no update system and no accounts of our own (Mark, 2026-12-04):** "we are not doing this weird bespoke approach. We are going to rely upon established standards as intended for these simple tasks, not overengineer replacement implementations." The same day: "I don't think anybody should be making hidden accounts" and "I am one guy. I don't need to make a fucking fleet enterprise management layer". `crates/luggage` is deleted from this workspace (about 3,700 lines: the cargo-packager-updater fork, the SSH publish and receive binaries and the product dispatcher); the tag `save-2026-12-04` holds it. P5 is withdrawn: it has no actuator, and none of ours replaces it. The restricted report account and its forced command in D4's SSH carriage, and the invariant that actuation goes through fixed-verb restricted accounts, are withdrawn with it. A report a controller reads over the owner's ordinary SSH login needs no account and is untouched. The Findings that describe Luggage are history. Not ruled: whether the rest of this plan (host records, signed reports, the cohort file, the projections for Ansible, Prometheus and OpenSSH) is built at all; nothing is built until Mark says. Outcome: contradicts D4 in part.
+
+  Links: contradicts fleet-facts D4 · plans fleet-facts P5 · summary Luggage is deleted and P5 withdrawn; no account is made for reports or updates; established tools used as intended.
+
 ## Open items
 
-None. The three forks this plan opened with are answered (D2 to D4), and the two choices D4 left under P6 are answered (D5, D6).
+Whether the plan's remaining phases are built at all (D7). Otherwise: the three forks this plan opened with are answered (D2 to D4), and the two choices D4 left under P6 are answered (D5, D6).
 
 One constraint is not a choice: Murm takes four crates from `eidetic.git` and Eidetic takes nothing from Murm, so an Eidetic crate depending on `murm-holder` closes a repository cycle that `house cycles` refuses. The carriage trait lives in the new crate and the Murm adapter lives in Murm.
 
@@ -231,7 +235,7 @@ Done when: drift is reported per host and component with both versions named; a 
 **P4. Projections.** Needs P2. Ansible inventory, OpenMetrics text and the OpenSSH include.
 Done when: golden tests fix each output; `ansible-inventory --list` accepts the inventory executable; `promtool check metrics` accepts the `.prom` file; and `ssh -G <alias>` resolves through the generated include.
 
-**P5. Fleet bump through Luggage.** Needs P3. Bring a drifting host to the cohort by publishing and installing the named release through its existing protected feed. Discharges `dramatis:fleet_custody_rollout D10`.
+**P5. Fleet bump through Luggage (withdrawn, D7).** Needed P3. Bring a drifting host to the cohort by publishing and installing the named release through its existing protected feed. Discharges `dramatis:fleet_custody_rollout D10`.
 Done when: one command moves every reachable host to the cohort's releases, an unreachable host is reported and left alone, a product a host does not list is reported for that host and left alone, and a follow-up drift run reads clean for the hosts that updated.
 
 **P6. Check-in carriage.** Needs P2 (D4). The carriage trait, the SSH adapter with its report account, and the Murm adapter in Murm. Receivers come from the cohort file, T-PC first (D5); the M4 takes the collector binary only (D6).
@@ -245,3 +249,4 @@ P7 (an OS update verb) was dropped by D2. The number is not reused.
 - 2026-12-03: Findings added for Luggage's product dispatch and Windows receiver (`3c38baf`, `f8e48aa`, `4601ed5`); P5's done-condition gains the unlisted-product outcome. Nothing built.
 - 2026-12-03: The three opening forks answered (`fleet-facts D2` to `D4`): OS updates observed only, a `fleet-facts` crate in Eidetic's main workspace, and SSH plus Murm carriages behind one trait. P7 dropped, P6 unblocked with two open items, the cohort's `reboot` key removed. Nothing built.
 - 2026-12-03: The two P6 items answered (`fleet-facts D5`, `D6`): a receivers list in the cohort file starting with T-PC, and the loaned M4 pulled by the controller only. Two earlier statements corrected in Findings (O-PC runs sshd; no host bridges the two networks). Nothing built.
+- 2026-12-04: `fleet-facts D7`. Luggage deleted from the workspace, P5 withdrawn, the report account and restricted-account actuation withdrawn. Nothing built.

@@ -60,8 +60,6 @@ Responsa or line-ceiling workspaces; this pass does not modify those tools.
 - `crates/eidetic-search/examples/eidetic-recall.rs`
 - `crates/eidetic-search/src/index.rs`
 - `crates/eidetic-search/tests/lexical_ngram_recall.rs`
-- `crates/luggage/src/install.rs`
-- `crates/luggage/src/updater.rs`
 - `crates/muniment/src/directory_backend.rs`
 - `crates/servitor/src/delegation.rs`
 - `crates/servitor/src/gate.rs`

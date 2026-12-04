@@ -13,7 +13,6 @@ members = [
     "crates/eidetic-search",
     "crates/hagiograph",
     "crates/stickleback",
-    "crates/luggage",
     "crates/proofs",
     "crates/servitor",
     "crates/impresa",
@@ -133,9 +132,6 @@ path = "crates/hagiograph"
 [patch."https://github.com/merely-made/eidetic.git".stickleback]
 path = "crates/stickleback"
 
-[patch."https://github.com/merely-made/eidetic.git".luggage]
-path = "crates/luggage"
-
 [patch."https://github.com/merely-made/eidetic.git".mere-proofs]
 path = "crates/proofs"
 
@@ -156,9 +152,6 @@ path = "crates/hagiograph"
 
 [patch."https://github.com/merely-made/mere.git".stickleback]
 path = "crates/stickleback"
-
-[patch."https://github.com/merely-made/mere.git".luggage]
-path = "crates/luggage"
 
 [patch."https://github.com/merely-made/mere.git".mere-proofs]
 path = "crates/proofs"
