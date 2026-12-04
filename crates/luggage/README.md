@@ -168,6 +168,24 @@ reach a product, name it as the command:
 luggage-ssh-publish luggage.json djinn | ssh -T djinn-updates-s-pc djinn-resident-dev
 ```
 
+### On Windows
+
+The receiver builds and runs on Windows with the same checks: the
+signatures, the digest, the version against the running one, and the
+allowlist (Graphshell's long-runs plan, D34). It clears the installer's
+environment as on Linux, then names the Windows directory (`SystemRoot`,
+`windir`) and puts `System32` on the path and as the working directory.
+Windows programs need these; PowerShell, for one, will not start without
+`SystemRoot`. Run it as the installation's owner when the product is installed
+per user. Then policy, feed and installer sit in that user's profile, and no
+step crosses a privilege boundary. Without sshd in front, the product name
+comes from the same variable sshd sets:
+
+```powershell
+$env:SSH_ORIGINAL_COMMAND = 'djinn-resident-dev'
+luggage-ssh-publish luggage.json djinn.exe | luggage-ssh-update --policies $products --default djinn-resident-dev
+```
+
 ## Manifest
 
 `luggage.json`, the shape upstream documents plus the optional per-platform

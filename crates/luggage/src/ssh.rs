@@ -140,13 +140,32 @@ struct Policy {
 }
 
 impl Policy {
+    /// The installer in a cleared environment holding only what the
+    /// platform's own programs need to start.
     fn command(&self) -> Command {
         let mut command = Command::new(&self.installer);
+        command.env_clear().stdin(Stdio::null());
+        #[cfg(not(windows))]
         command
-            .env_clear()
             .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
-            .current_dir("/")
-            .stdin(Stdio::null());
+            .current_dir("/");
+        // Windows programs, the system's own tools included, expect the
+        // Windows directory and its drive named (the shell's known folders
+        // resolve through SystemDrive); the receiver runs as the
+        // installation's owner here, so there is no privilege boundary.
+        #[cfg(windows)]
+        {
+            let root = windows_directory();
+            let system = root.join("System32");
+            if let Some(drive) = root.components().next() {
+                command.env("SystemDrive", drive.as_os_str());
+            }
+            command
+                .env("SystemRoot", &root)
+                .env("windir", &root)
+                .env("PATH", &system)
+                .current_dir(&system);
+        }
         command
     }
 
@@ -197,6 +216,15 @@ impl Policy {
             Url::from_file_path(artifact).map_err(|()| "invalid artifact path")?;
         Ok((update.version.parse()?, update.download()?))
     }
+}
+
+/// The Windows directory, from `SystemRoot` when it names an absolute path.
+#[cfg(windows)]
+fn windows_directory() -> PathBuf {
+    std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .filter(|root| root.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
 }
 
 fn require_upgrade(version: &Version, running: &Version) -> Result<()> {
