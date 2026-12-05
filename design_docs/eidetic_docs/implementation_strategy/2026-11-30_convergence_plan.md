@@ -270,6 +270,22 @@ All measurements are at each repository's `origin/main` on 2026-11-30
 
   Links: refines convergence D6, convergence D20 · plans convergence P0, P1 · summary The check runs once per desktop target, and for wasm32 where a workspace builds for the web.
 
+- **convergence D24, wgpu 31 waits for vello and cubecl (Mark,
+  2026-12-04):** wgpu 31.0.0 came out on 2026-12-04, and wgpu-cue's
+  `>=30.0.2` took it on a fresh resolve while Cambium, Genet, Netrender
+  and the rest stay on a caret 30, so graphshell's `host/` held two wgpus
+  and failed this hook. "Cap and wait": wgpu-cue takes a caret `30.0.2`
+  like every other family manifest, and the family moves to 31 once vello
+  and cubecl are on 31 upstream, so no fork carries a port ahead of its
+  upstream. welding's `cef` crate also depends on wgpu 30.0.2 (D21) and is
+  checked at the same time. Against capping and then moving at once with
+  fork ports, and moving uncapped. When the family moves, wgpu-weld,
+  wgpu-scry and wgpu-graft add a `wgpu-31` row and make it the default,
+  keeping 28 to 30 ("Add a wgpu-31 row (Recommended)"); against dropping
+  28, and replacing 30.
+
+  Links: refines convergence D19, convergence D21 · summary wgpu-cue is capped at 30; the family moves to 31 after vello and cubecl, adding a wgpu-31 row.
+
 ## Findings (2026-11-30)
 
 **What the gate carries today.** 29 `deny.toml` files in 17 repositories, all
