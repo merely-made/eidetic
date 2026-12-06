@@ -557,7 +557,10 @@ each repository skipped as dirty and each device that did not answer.
 - 2026-12-05, D12's first grant retired: `ipc-channel` 0.23.2 takes `uuid` 1,
   so a fresh Genet resolve holds `uuid` 1.29.3 alone and the hook called the
   Genet grant stale. That grant is removed (Mark: "make the fix yourself").
-  Turnstone's and wgpu-graft `demo-servo-iced`'s `uuid` 0.8.2 grants stay
-  until their own resolves move off `ipc-channel` 0.23.1; their `until` lines
-  still call 0.23.1 the latest.
+  Turnstone's grant followed the same day (Mark: "yes, drop turnstone's
+  grant"): servo 0.8.0's crates ask for `ipc-channel` "0.23", so a fresh
+  Turnstone resolve takes 0.23.2. A checkout whose lock still holds 0.23.1
+  now fails on two `uuid` versions until `cargo update -p ipc-channel` runs
+  there. wgpu-graft `demo-servo-iced`'s grant stays, since that repository
+  tracks its lock; its `until` line still calls 0.23.1 the latest.
 
