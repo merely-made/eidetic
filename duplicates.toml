@@ -3,13 +3,6 @@
 # the weekly sweep rewrites it and no hook reads it. Eidetic's convergence plan D4.
 
 [[duplicate]]
-crate = "base64"
-copies = ["0.22.1 from crates.io", "0.23.1 from crates.io"]
-holders = [
-  { holds = "0.22.1", holder = "reqwest 0.12.28", class = "drops it", newer = "0.13.5" },
-]
-
-[[duplicate]]
 crate = "foldhash"
 copies = ["0.1.5 from crates.io", "0.2.0 from crates.io"]
 holders = [
@@ -18,12 +11,11 @@ holders = [
 
 [[duplicate]]
 crate = "getrandom"
-copies = ["0.2.17 from crates.io", "0.3.4 from crates.io", "0.4.3 from crates.io"]
+copies = ["0.3.4 from crates.io", "0.4.3 from crates.io"]
 holders = [
-  { holds = "0.2.17", holder = "ring 0.17.14", class = "latest" },
-  { holds = "0.3.4", holder = "jsonschema 0.61.2", class = "still needs it", newer = "0.64.0" },
-  { holds = "0.3.4", holder = "jsonschema-value 0.61.2", class = "still needs it", newer = "0.64.0" },
-  { holds = "0.3.4", holder = "referencing 0.61.2", class = "still needs it", newer = "0.64.0" },
+  { holds = "0.3.4", holder = "jsonschema 0.61.2", class = "still needs it", newer = "0.64.1" },
+  { holds = "0.3.4", holder = "jsonschema-value 0.61.2", class = "still needs it", newer = "0.64.1" },
+  { holds = "0.3.4", holder = "referencing 0.61.2", class = "still needs it", newer = "0.64.1" },
 ]
 
 [[duplicate]]
@@ -66,7 +58,6 @@ holders = [
 crate = "syn"
 copies = ["2.0.119 from crates.io", "3.0.10 from crates.io"]
 holders = [
-  { holds = "2.0.119", holder = "ctor 0.2.9", class = "drops it", newer = "1.0.14" },
   { holds = "2.0.119", holder = "curve25519-dalek-derive 0.1.1", class = "latest" },
   { holds = "2.0.119", holder = "enum_dispatch 0.3.13", class = "latest" },
   { holds = "2.0.119", holder = "hax-lib-macros 0.3.7", class = "goes with it" },
@@ -76,11 +67,4 @@ holders = [
   { holds = "2.0.119", holder = "strum_macros 0.28.0", class = "latest" },
   { holds = "2.0.119", holder = "zerocopy-derive 0.8.66", class = "latest" },
   { holds = "2.0.119", holder = "zeroize_derive 1.5.0", class = "latest" },
-]
-
-[[duplicate]]
-crate = "windows-sys"
-copies = ["0.52.0 from crates.io", "0.61.2 from crates.io"]
-holders = [
-  { holds = "0.52.0", holder = "ring 0.17.14", class = "latest" },
 ]
