@@ -16,6 +16,7 @@ pub struct Lookup {
 }
 
 const FIELDS: &[&str] = &[
+    "archived",
     "area",
     "summary",
     "draws_on",

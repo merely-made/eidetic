@@ -67,7 +67,12 @@ impl Snapshot {
             .flat_map(|(_, t)| docs::case_numbers(t))
             .max()
             .unwrap_or(0);
-        let plans = files.iter().filter_map(|(p, _)| model::plan_keyword(p).filter(|_| scan::is_doc(p))).collect();
+        // Archived plans' keywords too, so a citation of an archived ruling
+        // resolves rather than reading as prose.
+        let plans = files
+            .iter()
+            .filter_map(|(p, _)| model::plan_keyword(p).filter(|_| scan::is_doc(p) || scan::is_archived_plan(p)))
+            .collect();
         Ok(Snapshot { files, max_case, plans, config })
     }
 
