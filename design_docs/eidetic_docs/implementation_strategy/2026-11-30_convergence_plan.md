@@ -554,4 +554,10 @@ each repository skipped as dirty and each device that did not answer.
   to fail clippy until refreshed; wgpu-graft tracks two locks, against
   engine-split D139, and the hook's resolve rewrote one until its stale
   line was committed (`9863cac`).
+- 2026-12-05, D12's first grant retired: `ipc-channel` 0.23.2 takes `uuid` 1,
+  so a fresh Genet resolve holds `uuid` 1.29.3 alone and the hook called the
+  Genet grant stale. That grant is removed (Mark: "make the fix yourself").
+  Turnstone's and wgpu-graft `demo-servo-iced`'s `uuid` 0.8.2 grants stay
+  until their own resolves move off `ipc-channel` 0.23.1; their `until` lines
+  still call 0.23.1 the latest.
 

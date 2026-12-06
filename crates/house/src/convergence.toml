@@ -59,13 +59,6 @@ by = "Mark, 2026-11-30 (convergence D12): \"Grant until upstream moves\""
 until = "ipc-channel (0.23.1, its latest) moves to uuid 1"
 
 [[grant]]
-repo = "genet"
-crate = "uuid"
-version = "0.8.2"
-by = "Mark, 2026-11-30 (convergence D12): \"Grant until upstream moves\""
-until = "ipc-channel (0.23.1, its latest) moves to uuid 1"
-
-[[grant]]
 repo = "isocosm"
 crate = "winit"
 version = "0.30.13"
