@@ -70,7 +70,7 @@ fn regen(repo: &Repo, stage: bool) -> Result<ExitCode, String> {
         }
         _ => println!("register: left as it is until every live case carries an area and a summary (L3)"),
     }
-    let live = m.items.values().filter(|i| i.entry.is_some()).count();
+    let live = m.items.values().filter(|i| i.entry.as_ref().is_some_and(|e| !e.archived)).count();
     println!("manifest: {} decisions ({live} live), {} files read", m.items.len(), snap.files.len());
     for e in &m.errors {
         eprintln!("  {e}");

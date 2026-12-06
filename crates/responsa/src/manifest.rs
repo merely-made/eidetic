@@ -36,8 +36,16 @@ impl Manifest {
             for e in &f.entries {
                 m.errors.extend(e.errors.iter().cloned());
                 let item = m.items.entry(e.key.clone()).or_default();
-                if let Some(prev) = &item.entry {
-                    m.errors.push(format!("{} declared twice: {}:{} and {}:{}", e.key, prev.source, prev.line, e.source, e.line));
+                match &item.entry {
+                    // A live declaration wins over an archived one, and the
+                    // later archived plan over an earlier: a plan cut from an
+                    // archived one may reuse its keyword.
+                    Some(prev) if !prev.archived && e.archived => continue,
+                    Some(prev) if prev.archived && e.archived && prev.source > e.source => continue,
+                    Some(prev) if !prev.archived && !e.archived => {
+                        m.errors.push(format!("{} declared twice: {}:{} and {}:{}", e.key, prev.source, prev.line, e.source, e.line));
+                    }
+                    _ => {}
                 }
                 item.entry = Some(e.clone());
             }
@@ -97,6 +105,9 @@ impl Manifest {
                     field(&mut s, "title", &e.title);
                     let src = if declared { e.source.clone() } else { format!("{}:{}", e.source, e.line) };
                     field(&mut s, "source", &src);
+                    if e.archived {
+                        s.push_str("archived = true\n");
+                    }
                     let l = &e.links;
                     if let Some(a) = &l.area {
                         field(&mut s, "area", a);
@@ -244,5 +255,28 @@ mod tests {
         assert!(m.register(&["A".to_string()], "d").is_none());
         assert_eq!(relative("design_docs/a.md", "design_docs"), "a.md");
         assert_eq!(relative("mesocosm/design_docs/b.md", "design_docs"), "../mesocosm/design_docs/b.md");
+    }
+
+    #[test]
+    fn an_archived_ruling_stays_declared_and_a_live_one_of_the_same_key_wins() {
+        let plans = BTreeSet::from(["spine".to_string()]);
+        let c = Citer { max_case: 984, plans: &plans, record: None };
+        let old = "design_docs/archive_docs/2026-12-06/2026-11-11_spine_plan.md";
+        let new = "design_docs/x/2026-12-07_spine_plan.md";
+        let code = "s/a.rs";
+        let files = vec![
+            (old.to_string(), facts(old, "## Decisions\n\n- **D1. Federated:** text.\n- **D2. Kept:** text.\n", &c)),
+            (new.to_string(), facts(new, "## Decisions\n\n- **D1. Federated again:** text.\n", &c)),
+            (code.to_string(), facts(code, "// spine D2\n", &c)),
+        ];
+        let m = Manifest::build(&files);
+        assert!(m.errors.is_empty(), "{:?}", m.errors);
+        let one = m.items[&Key::Plan("spine".into(), 1)].entry.as_ref().unwrap();
+        assert!(!one.archived && one.source == new, "the live declaration wins");
+        let two = &m.items[&Key::Plan("spine".into(), 2)];
+        assert!(two.entry.as_ref().unwrap().archived);
+        assert!(two.cited_in_code.contains("s/a.rs:1"), "code citing an archived ruling resolves");
+        let d = m.to_toml(true);
+        assert!(d.contains("[decisions.\"spine D2\"]\ntitle = \"Kept\"\nsource = \"design_docs/archive_docs/2026-12-06/2026-11-11_spine_plan.md\"\narchived = true\n"), "{d}");
     }
 }

@@ -20,6 +20,9 @@ pub struct Entry {
     pub links: Links,
     pub mentions: BTreeSet<Key>,
     pub errors: Vec<String>,
+    /// Declared in a plan under `archive_docs/`: the ruling still exists and
+    /// resolves, but it is history, not live doctrine.
+    pub archived: bool,
 }
 
 static CASE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d{1,4})\. \*\*(.+?)(?:\*\*|$)").unwrap());
@@ -112,6 +115,7 @@ fn entries(
                 links: Links::default(),
                 mentions: BTreeSet::new(),
                 errors: Vec::new(),
+                archived: false,
             });
         }
         let Some(e) = out.last_mut() else { continue };

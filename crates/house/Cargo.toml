@@ -12,7 +12,7 @@ license = "MPL-2.0"
 
 [dependencies]
 line-ceiling = { path = "../line-ceiling", version = "0.0.1" }
-responsa = { path = "../responsa", version = "0.0.3" }
+responsa = { path = "../responsa", version = "0.0.4" }
 # Already in the tree through responsa: TOML and JSON parsing, the scripts' patterns.
 regex = "1"
 serde = "1"

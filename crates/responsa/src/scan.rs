@@ -29,8 +29,18 @@ pub fn is_rust(path: &str) -> bool {
     path.ends_with(".rs") && !path.starts_with("vendor/") && !path.contains("/target/")
 }
 
+/// A plan moved into `archive_docs/`. Its decisions stay declared, marked
+/// archived, so a ruling that code still cites resolves to the one text that
+/// holds it; it cites nothing, being history.
+pub fn is_archived_plan(path: &str) -> bool {
+    path.ends_with(".md")
+        && path.contains("design_docs/")
+        && path.contains("archive_docs/")
+        && model::plan_keyword(path).is_some()
+}
+
 pub fn relevant(path: &str) -> bool {
-    is_doc(path) || is_rust(path)
+    is_doc(path) || is_rust(path) || is_archived_plan(path)
 }
 
 /// What one file says.
@@ -49,6 +59,13 @@ pub fn facts(path: &str, text: &str, citer: &Citer) -> Facts {
         f.entries = docs::doctrine_statements(path, text, citer);
     } else if let Some(k) = model::plan_keyword(path).filter(|_| is_doc(path)) {
         f.entries = docs::plan_decisions(path, text, &k, citer);
+    } else if let Some(k) = model::plan_keyword(path).filter(|_| is_archived_plan(path)) {
+        f.entries = docs::plan_decisions(path, text, &k, citer);
+        for e in &mut f.entries {
+            e.archived = true;
+            // History is not linted: its links were checked when it was live.
+            e.errors.clear();
+        }
     }
     if is_rust(path) {
         for (i, line) in text.lines().enumerate() {
@@ -124,5 +141,18 @@ mod tests {
         assert_eq!(keys, ["975@1", "338@2"]);
         assert!(!relevant("vendor/taplo/src/lib.rs"));
         assert!(!relevant("mesocosm/design_docs/archive_docs/x/y.md"));
+        assert!(relevant("mesocosm/design_docs/archive_docs/x/2026-01-01_y_plan.md"));
+    }
+
+    #[test]
+    fn an_archived_plan_declares_its_decisions_as_archived_and_cites_nothing() {
+        let plans = BTreeSet::new();
+        let c = Citer { max_case: 984, plans: &plans, record: None };
+        let path = "design_docs/archive_docs/2026-12-06/2026-11-11_uxtree_spine_plan.md";
+        let f = facts(path, "## Decisions\n\n- **D1. The spine is federated:** see 975.\n", &c);
+        assert_eq!(f.entries.len(), 1);
+        assert_eq!(f.entries[0].key.id(), Key::Plan("uxtree-spine".into(), 1).id());
+        assert!(f.entries[0].archived);
+        assert!(f.cites.is_empty(), "an archived plan cites nothing");
     }
 }
