@@ -442,7 +442,9 @@ locally first (renaming a running `house.exe` aside on Windows), reads concrete
 parallel under `BatchMode=yes`, skips hosts already at the target `house
 --version` unless `--force` is passed, ships a git bundle of `HEAD` into
 `~/.cache/house-fleet/eidetic` to run `cargo install --path crates/house
---force`, and prints an aligned `host | status | version` table.
+--force`, and prints an aligned `host | status | version` table. On a machine
+with no `~/.ssh/config`, and no `--ssh-config` or `--host` given, it installs
+locally, prints a `fleet  skipped` row and exits clean.
 
 `house hooks --sync [--family-dir DIR]` re-renders `.pre-commit-config.yaml`
 from its `# house hooks` first line in the current checkout or across every

@@ -25,6 +25,7 @@ const MAX_WORKERS: usize = 3;
 #[derive(Debug)]
 struct Config {
     ssh_config: PathBuf,
+    ssh_config_given: bool,
     eidetic: Option<PathBuf>,
     hosts: Vec<String>,
     local_only: bool,
@@ -85,6 +86,7 @@ fn parse_config(args: &[String]) -> Result<Config, String> {
     };
     Ok(Config {
         ssh_config,
+        ssh_config_given: o.value("ssh-config").is_some(),
         eidetic: o.value("eidetic").map(PathBuf::from),
         hosts: o.all("host").to_vec(),
         local_only: o.flag("local-only"),
@@ -344,11 +346,26 @@ fn copy_from_donor(cfg: &Config, donor_route: &str, target: &Target, recipient_r
     }
 }
 
+/// No fleet is described on this machine: no host was named, no `--ssh-config`
+/// was passed, and the default config file is absent.
+fn no_fleet_here(hosts: &[String], ssh_config_given: bool, ssh_config: &Path) -> bool {
+    hosts.is_empty() && !ssh_config_given && !ssh_config.exists()
+}
+
 fn execute(cfg: &Config) -> Result<Vec<Row>, String> {
     let root = find_eidetic_root(cfg.eidetic.as_deref())?;
     let (commit, want_ver) = target_revision(&root, cfg.dry_run)?;
     let mut rows = vec![install_local(&root, &want_ver, cfg.force, cfg.dry_run)];
     if rows[0].failed || cfg.local_only {
+        return Ok(rows);
+    }
+    if no_fleet_here(&cfg.hosts, cfg.ssh_config_given, &cfg.ssh_config) {
+        rows.push(Row {
+            host: "fleet".into(),
+            status: "skipped",
+            detail: format!("no SSH config at {}; installed here only", cfg.ssh_config.display()),
+            failed: false,
+        });
         return Ok(rows);
     }
     let targets = ssh::resolve_targets(&cfg.ssh_config, &cfg.hosts)?;

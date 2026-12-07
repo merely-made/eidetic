@@ -563,4 +563,9 @@ each repository skipped as dirty and each device that did not answer.
   now fails on two `uuid` versions until `cargo update -p ipc-channel` runs
   there. wgpu-graft `demo-servo-iced`'s grant stays, since that repository
   tracks its lock; its `until` line still calls 0.23.1 the latest.
+- 2026-12-07, the last `ipc-channel` grant retired: wgpu-graft no longer
+  tracks working locks, `demo-servo-iced` resolved `ipc-channel` 0.23.2,
+  and the hook reported its `uuid` 0.8.2 grant as letting nothing through.
+  The grant is removed (Mark, on the trailer and the blocked items:
+  "proceed"). No `uuid` grant remains.
 
