@@ -5,11 +5,11 @@ Written 2026-12-08 against Eidetic `main` `2c393e1` and live sibling checkouts u
 | doc | disposition | status accurate | claims | holds | stale | unverifiable |
 | --- | --- | --- | --- | --- | --- | --- |
 | DOC_POLICY | current | yes | 7 | 6 | 1 | 0 |
-| DOC_README | current | n/a | 17 | 11 | 6 | 0 |
-| eidetic_docs/implementation_strategy/2026-10-23_responsa_plan | current | yes | 12 | 10 | 2 | 0 |
+| DOC_README | current | n/a | 20 | 20 | 0 | 0 |
+| eidetic_docs/implementation_strategy/2026-10-23_responsa_plan | current | yes | 12 | 12 | 0 | 0 |
 | eidetic_docs/implementation_strategy/2026-10-30_line_ceiling_plan | historical-marked | yes | 11 | 11 | 0 | 0 |
-| eidetic_docs/implementation_strategy/2026-11-01_memory_gates_plan | current | no | 19 | 13 | 6 | 0 |
-| eidetic_docs/implementation_strategy/2026-11-03_source_splits_plan | historical-marked | yes | 7 | 6 | 1 | 0 |
+| eidetic_docs/implementation_strategy/2026-11-01_memory_gates_plan | current | yes | 19 | 19 | 0 | 0 |
+| eidetic_docs/implementation_strategy/2026-11-03_source_splits_plan | historical-marked | yes | 7 | 7 | 0 | 0 |
 | eidetic_docs/implementation_strategy/2026-12-02_house_fleet_and_resolved_plan | historical-marked | yes | 12 | 11 | 0 | 1 |
 
 ## DOC_POLICY.md
@@ -38,53 +38,49 @@ Holds: `archive_docs/receipts/<stem>_receipts.md` layout exists in Eidetic (thre
 
 - disposition: current
 - status line: "(none)" - accurate: n/a
-- claims checked: 17 - holds: 11, stale: 6, unverifiable: 0
+- claims checked: 20 - holds: 20, stale: 0, unverifiable: 0
 
 ### Stale claims
 
-- Line 4 cites `murm/design_docs/2026-10-28_transport_consolidation_plan.md`, T7; that path is absent, and the plan (with T7 landed) is `retinue/design_docs/2026-10-28_transport_consolidation_plan.md:3,147`.
-- Line 52 cites `mere/design_docs/mere_docs/implementation_strategy/2026-10-31_distillery_extraction_plan.md`; absent in Mere, the plan is `distillery/design_docs/implementation_strategy/2026-10-31_distillery_extraction_plan.md` (Mere keeps only `archive_docs/receipts/2026-10-31_distillery_extraction_plan_receipts.md`).
-- Line 25 describes the memory gates plan as "a draft awaiting review" with P4's remainder "next"; the plan's own Progress records S1, S3, S4's Eidetic half, S5's lexical path, S6a and D8 phase 1 landed and D1 to D24 answered (see that record).
-- Line 28 says convergence "P0 to P2 are built ... adoption elsewhere is next"; `2026-11-30_convergence_plan.md:3-5` says P0 to P3 are done (adopted in all 25 repositories) and P4's weekly run is next.
-- Line 29 says the portolan plan is "a draft awaiting review; nothing built ... twelve forks open"; `crates/portolan`, `crates/hodograph`, `crates/quadstore` and `crates/fieldbook` exist since `6596eea` (2026-11-12), `crates/chartulary/src/lib.rs` is a re-export shim, and `2026-11-12_portolan_plan.md:3-5` says the forks are answered and P1 is built.
-- Line 73 says "zero owned exceptions remain"; `line-ceiling.toml` holds four owned exceptions (`crates/muniment-opfs-probe/src/fault.rs`, `opfs_backend.rs`, `worker.rs`, `web/probe.js`, 633 to 1,385 lines) added by `0227a74` (2026-11-12).
+- none
 
 ### Contradictions
 
-- Line 31 (line-ceiling: "H6 retires fifteen") and line 73 (source splits: "zero owned exceptions remain") are consistent with each other but both predate `0227a74`; neither mentions the probe exceptions.
+- none
 
 ### Recommended action
 
-- fix-refs (line 4 -> `retinue/design_docs/2026-10-28_transport_consolidation_plan.md`; line 52 -> `distillery/design_docs/implementation_strategy/2026-10-31_distillery_extraction_plan.md`)
-- update-status (lines 25, 28, 29 to match their plans' Status and Progress; line 73 to name the four `muniment-opfs-probe` exceptions)
+- none
 
 ### Notes
 
-Holds: the index lists all 19 active docs under `eidetic_docs/` plus a pointer to `DOC_POLICY.md`; `PROJECT_DESCRIPTION.md` is absent as line 8 says; `eidetic-search` keeps only `GoalEmbedder` (`crates/eidetic-search/src/goal_model.rs:50`) and no Eidetic manifest names `esp`; `distillery/crates/esp` exists; Mere's `2026-10-28_workspace_hygiene_plan.md`, `2026-10-28_family_promotion_plan.md`, archived `2026-10-19_family_promotion_plan.md`, `2026-11-06_cycle_breaks_plan.md`, `2026-11-07_engine_split_plan.md` and `2026-11-12_declared_lens_plan.md` exist; `crates/state-witness` and `crates/framing` exist and Mere `0adc6b1dc` resolves; `crates/eidetic-core/src/pack/mere-pack-2.cddl` exists and `Code/crates/cose-examples` resolves `53c9d634`; house fleet `76194c5` resolves; the responsa entry's "nothing built" holds; the fleet-facts entry's "nothing built" and "Luggage deleted" hold (`crates/luggage` absent, no fleet-facts crate). Both archive entries exist. The convergence and portolan plans are judged in other batches; only this index's summaries of them are judged here.
+Fixed 2026-12-08: line 4 now cites `retinue/design_docs/2026-10-28_transport_consolidation_plan.md` (T7 at its lines 3 and 147); line 52 now cites `distillery/design_docs/implementation_strategy/2026-10-31_distillery_extraction_plan.md`; the memory_gates, convergence and portolan entries now match their plans' 2026-12-08 status lines (memory_gates D1 to D24 and its landed slices; convergence P0 to P3 done and P4 runs `3258726`, `b3476fc`; portolan P1 `6596eea`, four crates published, `crates/chartulary` a shim, two consumer manifests left); the line-ceiling and source-splits entries name the four `muniment-opfs-probe` exceptions added by `0227a74`; every research and founding-proposal entry now says it is historical; the codicil entry names muniment's `Journal<T>` (`crates/muniment/src/journal/log.rs:30`) and eidetic-core's `Codicil` envelope (`crates/eidetic-core/src/codicil.rs:50`); the browser-storage entry records its decisions 1, 2 and 7 as memory_gates D7, D6 and D8. Before the fix: 17 claims, 11 holds, 6 stale.
+
+Holds: the index lists all 19 active docs under `eidetic_docs/` plus a pointer to `DOC_POLICY.md`; `PROJECT_DESCRIPTION.md` is absent as line 8 says; `eidetic-search` keeps only `GoalEmbedder` (`crates/eidetic-search/src/goal_model.rs:50`) and no Eidetic manifest names `esp`; `distillery/crates/esp` exists; Mere's `2026-10-28_workspace_hygiene_plan.md`, `2026-10-28_family_promotion_plan.md`, archived `2026-10-19_family_promotion_plan.md`, `2026-11-06_cycle_breaks_plan.md`, `2026-11-07_engine_split_plan.md` and `2026-11-12_declared_lens_plan.md` exist; `crates/state-witness` and `crates/framing` exist and Mere `0adc6b1dc` resolves; `crates/eidetic-core/src/pack/mere-pack-2.cddl` exists and `Code/crates/cose-examples` resolves `53c9d634`; house fleet `76194c5` resolves; the responsa entry's "nothing built" holds; the fleet-facts entry's "nothing built" and "Luggage deleted" hold; both archive entries exist. Crates.io publishes of quadstore and fieldbook are taken from the portolan plan's 2026-12-08 entry; only portolan and hodograph were seen in the local registry cache. The entries before the line-ceiling one still use an em-dash separator from earlier edits.
 
 ## eidetic_docs/implementation_strategy/2026-10-23_responsa_plan.md
 
 - disposition: current
 - status line: "plan; nothing built. Opened when isocosm's decision-links plan was archived, to hold the two points it left owed to this tool. responsa 0.0.1 (eidetic `4210cec`) does neither." - accurate: yes
-- claims checked: 12 - holds: 10, stale: 2, unverifiable: 0
+- claims checked: 12 - holds: 12, stale: 0, unverifiable: 0
 
 ### Stale claims
 
-- Line 66 says "Isocosm's pin is `1.99.1` (`rust-toolchain.toml`)"; `isocosm/rust-toolchain.toml` now reads `channel = "stable"`, changed by isocosm `ea43506f` (2026-11-12).
-- Line 96 says isocosm's doctrine "holds 133 statements across 17 areas"; `isocosm/design_docs/doctrine.md` now has 145 `###` statements under 17 `##` areas.
+- none
 
 ### Contradictions
 
-- A1 (lines 66-68) says the first answer-key rerun is "the next bump of any consumer's pin". Isocosm's pin moved from `1.99.1` to `stable` on 2026-11-12 (`ea43506f`) and the Progress log (lines 116-119) records no rerun and no finding.
+- A1 says the first answer-key rerun is "the next bump of any consumer's pin". Isocosm's pin moved from `1.99.1` to `stable` on 2026-11-12 (`ea43506f`), which the plan now records, and the Progress log records no rerun and no finding.
 
 ### Recommended action
 
-- update-status (line 66: record isocosm's move to the stable channel)
 - escalate (whether tracking `stable` counts as A1's toolchain bump, so the owed answer-key rerun is due now, or A1's trigger needs restating for repositories on a floating channel)
 
 ### Notes
 
-Holds: `4210cec` resolves in Eidetic; `crates/responsa` and `crates/responsa/examples/answer_key.rs` exist; `isocosm/design_docs/archive_docs/2026-10-22/2026-10-20_decision_links_plan.md` exists; `Code/testing/isocosm/anchor-probe-2026-10-20/` holds `isocosm.scip`, `report.md` and score files; `decay_per_tick` and `legend_floor` are in `isocosm/shared/cosmograph/src/reach.rs:75,86,127`; `crates/hagiograph/src/reckoning.rs` exists; subcommands `regen`, `check`, `lookup`, `anchors` at `crates/responsa/src/cli.rs:41-44`; no fade, fading, standing, renew or candidate in responsa's `src/`, README or examples, so "nothing built" holds; no `responsa D1` is recorded anywhere. The dated Finding "1,999 lines in `src/`" is now 2,208 at responsa 0.0.4; dated, so not counted. Last touched 2026-11-01 (a mechanical commit); opened 2026-10-23.
+Fixed 2026-12-08: the A1 pin sentence now records isocosm's move to `channel = "stable"` (`ea43506f`, 2026-11-12); the doctrine count now reads 145 statements across 17 areas, with 133 kept as the count when written, and the unverified "within its budget" was dropped. Before the fix: 12 claims, 10 holds, 2 stale.
+
+Holds: `4210cec` resolves in Eidetic; `crates/responsa` and `crates/responsa/examples/answer_key.rs` exist; `isocosm/design_docs/archive_docs/2026-10-22/2026-10-20_decision_links_plan.md` exists; `Code/testing/isocosm/anchor-probe-2026-10-20/` holds `isocosm.scip`, `report.md` and score files; `decay_per_tick` and `legend_floor` are in `isocosm/shared/cosmograph/src/reach.rs:75,86,127`; `crates/hagiograph/src/reckoning.rs` exists; subcommands `regen`, `check`, `lookup`, `anchors` at `crates/responsa/src/cli.rs:41-44`; no fade, fading, standing, renew or candidate in responsa's `src/`, README or examples, so "nothing built" holds; no `responsa D1` is recorded anywhere; `isocosm/rust-toolchain.toml` reads `channel = "stable"`; `isocosm/design_docs/doctrine.md` has 145 `###` statements under 17 `##` areas. The dated Finding "1,999 lines in `src/`" is now 2,208 at responsa 0.0.4; dated, so not counted.
 
 ## eidetic_docs/implementation_strategy/2026-10-30_line_ceiling_plan.md
 
@@ -111,46 +107,40 @@ Holds: the house-style plan path at line 8 exists; `crates/line-ceiling/Cargo.to
 ## eidetic_docs/implementation_strategy/2026-11-01_memory_gates_plan.md
 
 - disposition: current
-- status line: "2026-11-01: plan, a draft awaiting review. Cut from `2026-10-11_eidetic_development_plan.md`, archived whole in `../../archive_docs/2026-11-01/` (D1). ... Open: the capability ledger (P0), the encounter, admission and capture gates ... (P1, P2, P3), P4's remainder, which is next (D2), headed browser qualification (P5) and storage, custody, retention and exchange (P6)." - accurate: no
-- claims checked: 19 - holds: 13, stale: 6, unverifiable: 0
+- status line: "Status (2026-12-08): in progress. D1 to D24 are answered, the last (D24) on 2026-11-15. Landed in Eidetic: P4 S1 ... Since then `b793dd1` (2026-11-13) moved muniment to redb 4, removed upgrade-on-open and refuses redb 2 files; this overtakes D8, and the ruling is pending with Mark. Open: ... (P0) ... (P1, P2, P3), the rest of P4 ... (P5) ... (P6)." - accurate: yes
+- claims checked: 19 - holds: 19, stale: 0, unverifiable: 0
 
 ### Stale claims
 
-- Status (lines 3-16) says "plan, a draft awaiting review" with P4's remainder next; Progress records S1 (`496ad9d`), S4's Eidetic half (`c96092d`), D8 phase 1 (`26c5efa`, `0cd9047`), S3 (`365f569`, `067e295`), S5's lexical path, S6a (`9dcb2c8` and three more) and the ESP move landed, D1 to D24 answered, last on 2026-11-15 (lines 472-652, 848-1092); all cited Eidetic commits resolve.
-- Line 48 names `archive_docs/receipts/2026-11-01_memory_gates_plan_receipts.md` as this plan's receipt file; it does not exist, though Progress records runs (the MiniLM run, `067e295`, line 915).
-- Lines 100 and 676 cite `esp/crates/esp/src/embed/provider.rs:75,117,156`; no `esp` repository exists, and `compatibility_space()` is at `distillery/crates/esp/src/embed/provider.rs:75,117,156`.
-- Line 119 cites `mere/crates/distillery/alembic/src/workshop.rs`; absent, the workshop is `distillery/crates/athanor/src/alembic/workshop.rs`.
-- Lines 37-38 cite `mere/design_docs/mere_docs/implementation_strategy/2026-10-28_resident_inference_plan.md` and `2026-10-28_distillery_models_plan.md` there; both absent in Mere, now `graphshell/design_docs/graphshell_docs/implementation_strategy/2026-10-28_resident_inference_plan.md` and `distillery/design_docs/implementation_strategy/2026-10-28_distillery_models_plan.md`.
-- D8 (lines 524-531) rules upgrade-on-open to redb v3 before a bump past 2.x, and Progress (lines 861-867) says `RedbBackend::open` upgrades v2 files and `open_reporting` returns `RedbOpenOutcome`; Eidetic `b793dd1` (2026-11-13, "No migration, new format only", Mark) moved muniment to redb 4 (`crates/muniment/Cargo.toml:45`), removed the upgrade module, `RedbOpenOutcome` and `open_reporting`, and refuses a redb 2 file (`crates/muniment/src/redb_backend.rs:80`).
+- none
 
 ### Contradictions
 
-- The Status block (lines 3-16, "draft awaiting review") contradicts the Decisions (D1 to D24, all answered) and Progress sections of the same plan.
-- D8 and its phase 2 plan contradict the later ruling carried in `b793dd1`'s commit message; the plan records neither the ruling nor the change.
+- D8 (upgrade-on-open to redb v3, then a bump past 2.x) and its Progress entry (`RedbOpenOutcome`, `open_reporting`) still describe what `b793dd1` removed. The plan now says so in its status and in a note under D8; the replacing ruling is Mark's.
 
 ### Recommended action
 
-- update-status (to in progress, naming what landed in P4 and D8 phase 1, and what remains open in P0 to P3, P5, P6 and P4's done clause)
-- fix-refs (lines 100 and 676 -> `distillery/crates/esp/src/embed/provider.rs`; line 119 -> `distillery/crates/athanor/src/alembic/workshop.rs`; lines 37-38 -> the graphshell and distillery plan paths above)
-- escalate (record the redb 4 "No migration, new format only" ruling as a memory_gates decision replacing D8, or say where it lives; create the named receipt file or drop the reference; and at 1,092 lines, DOC_POLICY §8 suggests cutting a new plan from the open items)
+- escalate (record the redb 4 "No migration, new format only" ruling as a memory_gates decision replacing D8, or say where it lives; write the receipt file or drop the convention for this plan; and at 1,109 lines, DOC_POLICY §8 suggests cutting a new plan from the open items)
 
 ### Notes
 
-Holds: `archive_docs/2026-11-01/2026-10-11_eidetic_development_plan.md` exists; `Code/testing/eidetic/` exists; `EmbeddingEnvelopeV1::ensure_compatible` is at `crates/eidetic-core/src/models/embedding.rs:126` and `937d777` resolves; `mere/support/receipts/resident-embedding-20261020/qualification.json` exists; `mere/design_docs/2026-10-06_data_formats_brief.md` and `gemot/design_docs/moothold_docs/implementation_strategy/2026-11-01_moot_publication_plan.md` exist; `GoalRecord` at `crates/eidetic-search/src/goal.rs:163`; `suggest_tags` at `crates/eidetic-search/src/tag_suggest.rs:102`; `KeepingTier` and `PersonalTagAssertionDraftV1` at `crates/eidetic-core/src/records/suggestions.rs:24,109`; Eidetic names no `esp` dependency; `MINILM_L6_V2_MATCH_SIMILARITY_MILLI = 220` at `distillery/crates/esp/src/embed/goal_model.rs:75`; `run_traversal` exists at `inker/crates/fleece/src/traversal.rs:139` (the plan calls Fleece Mere's; it now lives in Inker); `8c490e23` resolves in Mere, not Eidetic (the plan does not name its repository); `4aaa64d` resolves. Not judged line by line: P0 to P3, P5 and P6 bodies and the Findings section. Whether P4's done clause (headed native receipt) is met was not settled; no headed receipt was located.
+Fixed 2026-12-08: the status block is rewritten as "Status (2026-12-08)" with D1 to D24 answered, the landed slices and their commits, the `b793dd1` sentence and the open phases, followed by the archived plan's landed list as it was; lines 37-38 now cite `graphshell/design_docs/graphshell_docs/implementation_strategy/2026-10-28_resident_inference_plan.md` and `distillery/design_docs/implementation_strategy/2026-10-28_distillery_models_plan.md`; both ESP citations now read `distillery/crates/esp/src/embed/provider.rs:75,117,156`; the Alembic citation now reads `distillery/crates/athanor/src/alembic/workshop.rs`; the receipt sentence says the file has not been written; D8 gains an italic "Overtaken (2026-12-08)" note. D8's text and the Progress entries are unchanged. Before the fix: 19 claims, 13 holds, 6 stale, status accurate: no.
+
+Holds: every Eidetic commit named in the status resolves (`496ad9d`, `8960601`, `c96092d`, `365f569`, `067e295`, `9dcb2c8`, `a799cdd`, `ec516fc`, `0b615d4`, `26c5efa`, `0cd9047`, `aea66e8`, `6b4ec49`); `archive_docs/2026-11-01/2026-10-11_eidetic_development_plan.md` exists; `Code/testing/eidetic/` exists; `EmbeddingEnvelopeV1::ensure_compatible` is at `crates/eidetic-core/src/models/embedding.rs:126` and `937d777` resolves; `compatibility_space()` is at `distillery/crates/esp/src/embed/provider.rs:75,117,156`; `distillery/crates/athanor/src/alembic/workshop.rs` exists; `mere/support/receipts/resident-embedding-20261020/qualification.json` exists; `mere/design_docs/2026-10-06_data_formats_brief.md` and `gemot/design_docs/moothold_docs/implementation_strategy/2026-11-01_moot_publication_plan.md` exist; `GoalRecord` at `crates/eidetic-search/src/goal.rs:163`; `suggest_tags` at `crates/eidetic-search/src/tag_suggest.rs:102`; `KeepingTier` and `PersonalTagAssertionDraftV1` at `crates/eidetic-core/src/records/suggestions.rs:24,109`; Eidetic names no `esp` dependency; `MINILM_L6_V2_MATCH_SIMILARITY_MILLI = 220` at `distillery/crates/esp/src/embed/goal_model.rs:75`; `run_traversal` at `inker/crates/fleece/src/traversal.rs:139` (the plan calls Fleece Mere's; it now lives in Inker); `8c490e23` resolves in Mere, not Eidetic; `4aaa64d` resolves; muniment's redb row is `version = "4"` (`crates/muniment/Cargo.toml:45`) and a redb 2 file maps to `StoreError::Unsupported` (`crates/muniment/src/redb_backend.rs:80`). Mere-side commits in the status were taken from the plan's Progress, not re-resolved in Mere. Not judged line by line: P0 to P3, P5 and P6 bodies and the Findings section. Whether P4's done clause (headed native receipt) is met was not settled.
 
 ## eidetic_docs/implementation_strategy/2026-11-03_source_splits_plan.md
 
 - disposition: historical-marked
-- status line: "landed; H6 fifteen and H8 five additional originals qualified; zero owned exceptions remain." - accurate: yes
-- claims checked: 7 - holds: 6, stale: 1, unverifiable: 0
+- status line: "landed 2026-11-04; H6 fifteen and H8 five additional originals qualified, leaving zero owned exceptions that day. Four owned exceptions for `crates/muniment-opfs-probe` were added later by `0227a74` (2026-11-12), when that crate arrived from Mere." - accurate: yes
+- claims checked: 7 - holds: 7, stale: 0, unverifiable: 0
 
 ### Stale claims
 
-- Line 3, "zero owned exceptions remain", held on 2026-11-04 (`171f789` emptied the list) but `0227a74` (2026-11-12) added four owned exceptions for `crates/muniment-opfs-probe` to `line-ceiling.toml`.
+- none
 
 ### Contradictions
 
-- Lines 44, 72 and 75 say fifteen paths form the H6 batch and fifteen exceptions retired, but "Selected original paths" (lines 56-68) lists 13; `5b805a1` also retired `crates/luggage/src/install.rs` and `crates/luggage/src/updater.rs`, which the list omits (Luggage has since been deleted).
+- none
 
 ### Recommended action
 
@@ -158,7 +148,9 @@ Holds: `archive_docs/2026-11-01/2026-10-11_eidetic_development_plan.md` exists; 
 
 ### Notes
 
-Holds: `archive_docs/receipts/2026-11-03_source_splits_plan_receipts.md` exists; `5b805a1` removed 15 exception entries and `171f789` the remaining 5; every listed original still in place fits the ceiling (largest `crates/stickleback/src/drop.rs` at 592); moved originals fit too (`crates/portolan/src/commit.rs` 392, `spine.rs` 389, after the chartulary split); `eidetic-recall.rs` and `lexical_ngram_recall.rs` left for ESP, as DOC_README line 10 records; the five H8 originals are 473 to 546 lines; Mere's house-style plan is archived at `mere/design_docs/archive_docs/2026-12-08/2026-10-30_house_style_plan.md`. The status is dated 2026-11-04 and its "landed" holds; the exception count is the one drift.
+Fixed 2026-12-08: the status is now dated 2026-12-08 and names the four exceptions `0227a74` added; the H6 path list now carries `crates/luggage/src/install.rs` and `crates/luggage/src/updater.rs`, which `5b805a1` retired but the list omitted, so the list (15) matches "fifteen" at lines 44, 72 and 75. The counts were left at fifteen rather than cut to thirteen, because fifteen is what `5b805a1` retired. Before the fix: 7 claims, 6 holds, 1 stale, and one internal contradiction.
+
+Holds: `archive_docs/receipts/2026-11-03_source_splits_plan_receipts.md` exists; `5b805a1` removed 15 exception entries and `171f789` the remaining 5; every listed original still in place fits the ceiling (largest `crates/stickleback/src/drop.rs` at 592); moved originals fit too (`crates/portolan/src/commit.rs` 392, `spine.rs` 389, after the chartulary split); `eidetic-recall.rs` and `lexical_ngram_recall.rs` left for ESP, as DOC_README line 10 records; `crates/luggage` is gone; the five H8 originals are 473 to 546 lines; `line-ceiling.toml` holds exactly the four probe exceptions; Mere's house-style plan is archived at `mere/design_docs/archive_docs/2026-12-08/2026-10-30_house_style_plan.md`.
 
 ## eidetic_docs/implementation_strategy/2026-12-02_house_fleet_and_resolved_plan.md
 

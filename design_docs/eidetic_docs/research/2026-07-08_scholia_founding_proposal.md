@@ -3,8 +3,16 @@
 **Date:** 2026-07-08
 **Status:** founded. G4 of the generic graph substrate program (canonical plan:
 mere's
-`design_docs/mere_docs/technical_architecture/2026-07-08_generic_graph_substrate_plan.md`).
+`design_docs/archive_docs/2026-10-28/2026-07-08_generic_graph_substrate_plan.md`,
+archived).
 The export half of the RDF projection is built and green (5 tests).
+
+**Historical (2026-12-08):** scholia is no longer a crate. It was folded into
+chartulary's `rdf` module and now lives at `crates/portolan/src/rdf.rs`
+(`portolan::rdf`); chartulary itself is a transitional re-export of portolan,
+hodograph, quadstore and fieldbook. Mere's `linked-data` is now part of
+`mere/crates/graph/engine`, and stemma is now `hodograph`. The body below is the
+founding record as written, with those references updated.
 
 ## 1. What scholia is
 
@@ -38,7 +46,8 @@ Founded (the export half): the trait-driven projection to quads, expanded JSON-L
 and N-Quads. Curated literals (`schema:name` / `schema:keywords`), skolemization of
 address-less nodes, semantic-ring-only edges.
 
-Roadmap (harvested from mere's `linked-data`, 3,450 LOC, as the deeper cut lands):
+Roadmap (harvested from mere's `linked-data`, 3,450 LOC, now part of
+`mere/crates/graph/engine`, as the deeper cut lands):
 
 - **Compact JSON-LD** with an inline `@context` (recognized predicates as short
   terms).
@@ -61,13 +70,14 @@ that point.
 
 *scholia* are the explanatory annotations copied into a manuscript's margins.
 Sitting in the family: muniment keeps the records, codicil appends the amendments,
-chartulary binds them into the register, stemma traces the descent of copies, and
-scholia writes the commentary that makes the register legible to the outside world,
-which is exactly what an RDF projection is: the graph, annotated for others to read.
+chartulary binds them into the register, stemma (now hodograph) traces the descent
+of copies, and scholia writes the commentary that makes the register legible to
+the outside world, which is exactly what an RDF projection is: the graph, annotated for others to read.
 
 ## Provenance
 
-Grounded in the 2026-07-08 read of mere's `linked-data` (lib, the JSON-LD / N-Quads
-/ SPARQL machinery, the CiTO alignment, the losslessness gate) and built on
+Grounded in the 2026-07-08 read of mere's `linked-data` (now part of
+`mere/crates/graph/engine`; lib, the JSON-LD / N-Quads / SPARQL machinery, the
+CiTO alignment, the losslessness gate) and built on
 chartulary's capability traits. Sibling to chartulary (the graph), muniment (the
-store), codicil (the log), stemma (the lineage).
+store), codicil (the log), hodograph (the lineage, formerly stemma).

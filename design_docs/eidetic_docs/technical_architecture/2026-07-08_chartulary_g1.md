@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-08
 **Status:** G1 landed. Follows G0 (`2026-07-08_chartulary_g0.md`). Canonical program
-plan in mere: `design_docs/mere_docs/technical_architecture/2026-07-08_generic_graph_substrate_plan.md`.
+plan, archived in mere (path updated 2026-12-08): `design_docs/archive_docs/2026-10-28/2026-07-08_generic_graph_substrate_plan.md`.
 
 ## What G1 is
 

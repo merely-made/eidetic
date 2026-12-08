@@ -7,6 +7,15 @@ survey of four consumers that were each hand-rolling the same seam. The store,
 the two access patterns, and the codec are ported to code and green in this
 commit.
 
+**Historical (2026-12-08):** muniment is now a crate in this repo
+(`crates/muniment`, 0.3.0). It ships `DirectoryBackend`, `FjallStore`,
+`RedbBackend`, `IndexedDbBackend` and `ZipBackend` beside `MemoryBackend`; the
+browser lane is IndexedDB, with OPFS only a probe (`crates/muniment-opfs-probe`).
+`Backend` is `Send` on native and `?Send` on wasm, and has gained `scan`,
+`apply` and `transact`. The codicil log was folded in as `muniment::Journal`
+(`370d96f`), and woodshed, isocosm and mere depend on muniment. The body below
+is the founding record as written.
+
 ## 1. What muniment is
 
 muniment is a portable persistence store: a small contract for durable bytes,

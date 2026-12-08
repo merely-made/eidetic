@@ -1,6 +1,22 @@
 # Memory gates plan: Eidetic's open phases after P4a
 
-**Status:** 2026-11-01: plan, a draft awaiting review. Cut from
+**Status (2026-12-08):** in progress. D1 to D24 are answered, the last (D24)
+on 2026-11-15. Landed in Eidetic: P4 S1 (`496ad9d`, stop-word polish
+`8960601`), S4's records (`c96092d`), S3's model assessor (`365f569`, first
+real-model run `067e295`), S6a's promoted capture core (`9dcb2c8`, `a799cdd`,
+`ec516fc`, `0b615d4`), D8 phase 1 (`26c5efa`, `0cd9047`) and the IndexedDB
+lifecycle (`aea66e8`); the ESP adapter left for Distillery (`6b4ec49`).
+Landed in Mere: S2 and S4's Mere half (from branch `agent/p4-s2`), D6's
+follower queue, S5's lexical goal surface (merge `f23ddcc0e`) and its model
+path (merge `b82e62ed4`). Turnstone runs on the promoted capture core
+(`9f01378a`). Since then `b793dd1` (2026-11-13) moved muniment to redb 4,
+removed upgrade-on-open and refuses redb 2 files; this overtakes D8, and the
+ruling is pending with Mark. Open: the capability ledger (P0), the encounter,
+admission and capture gates (P1, P2, P3), the rest of P4 (proposals through
+Alembic's workshop wait on D11; S6 past S6a), headed browser qualification
+(P5) and storage, custody, retention and exchange (P6).
+
+Cut on 2026-11-01 from
 `2026-10-11_eidetic_development_plan.md`, archived whole in
 `../../archive_docs/2026-11-01/` (D1). Landed there: P4a, the model-free
 retained research milestone M1-M5, complete for the recorded Linux source
@@ -10,10 +26,7 @@ surface (resident I5); the first browser encounter slice (`8c490e23`,
 2026-10-12); the first portable-clip transfer draft and its native receiver
 (2026-10-11, 2026-10-12); the native Knot and Redshank custody, retention and
 onward-export receipts (2026-10-19, 2026-10-20); and lexical recall's source
-home in `crates/eidetic-search`. Open: the capability ledger (P0), the
-encounter, admission and capture gates the 2026-10-12 qualification left open
-(P1, P2, P3), P4's remainder, which is next (D2), headed browser qualification
-(P5) and storage, custody, retention and exchange (P6).
+home in `crates/eidetic-search`.
 
 The keyword is `memory_gates`. The archived plan's keyword, `eidetic_development`,
 named the founding program, which has landed its model-free baseline. What
@@ -34,8 +47,8 @@ Not here:
   its own claim without them.
 - Generated-answer quality (the 8/15 semantic score) and the optional-inference
   path: Distillery and Turnstone's `cross_source_answers_20261022` packet, and
-  `mere/design_docs/mere_docs/implementation_strategy/2026-10-28_resident_inference_plan.md`
-  and `2026-10-28_distillery_models_plan.md`.
+  `graphshell/design_docs/graphshell_docs/implementation_strategy/2026-10-28_resident_inference_plan.md`
+  and `distillery/design_docs/implementation_strategy/2026-10-28_distillery_models_plan.md`.
 - Dependency version moves and lockfile migrations:
   `mere/design_docs/mere_docs/implementation_strategy/2026-10-28_workspace_hygiene_plan.md`.
   This plan supplies use cases and gates for Fjall storage, JSON Schema and
@@ -44,9 +57,9 @@ Not here:
   `gemot/design_docs/moothold_docs/implementation_strategy/2026-11-01_moot_publication_plan.md`.
 - The source-size check and prek hooks: `2026-10-30_line_ceiling_plan.md`.
 
-Receipts from this plan's runs go to
-`archive_docs/receipts/2026-11-01_memory_gates_plan_receipts.md`, never into this
-plan (DOC_POLICY §8). The archived plan's receipts stay in
+Receipts from this plan's runs belong in
+`archive_docs/receipts/2026-11-01_memory_gates_plan_receipts.md`, never in this
+plan (DOC_POLICY §8); as of 2026-12-08 that file has not been written. The archived plan's receipts stay in
 `archive_docs/receipts/2026-10-11_eidetic_development_plan_receipts.md`; the M1-M5
 run outputs they cite are at `Code/testing/eidetic/` (D3). Evidence that matters
 is a test in the repository or a line in Findings.
@@ -97,7 +110,7 @@ Carried from the archived plan; none is a new ruling.
 `EmbeddingEnvelopeV1::ensure_compatible`
 (`crates/eidetic-core/src/models/embedding.rs:126`, commit `937d777`) with ESP's
 provider-bound `compatibility_space()`
-(`esp/crates/esp/src/embed/provider.rs:75,117,156`), qualified through Mere's
+(`distillery/crates/esp/src/embed/provider.rs:75,117,156`), qualified through Mere's
 resident I10 gate (`mere/support/receipts/resident-embedding-20261020/qualification.json`):
 cold reopen accepts a matching space, refuses a same-dimension foreign space and
 changed source, chunker or legacy records, and measures lexical, vector and
@@ -116,7 +129,7 @@ constraints:
    receipts), and assesses retrieved material through ESP. Results cite exact
    retained source versions and explain the traversal choices. Graph changes
    are proposals the owning application admits. Alembic's workshop
-   (`mere/crates/distillery/alembic/src/workshop.rs`) already owns shared
+   (`distillery/crates/athanor/src/alembic/workshop.rs`) already owns shared
    selected-source proposals, review and acceptance; reuse it rather than
    building a second review surface. Alembic selectors are UTF-8 byte offsets
    and Eidetic passage selectors are Unicode scalar offsets, so any handoff
@@ -530,6 +543,10 @@ decided here.
 
   Links: area storage · plans P6 · summary Native redb databases migrate to file format v3 via upgrade-on-open before the crate moves past 2.x.
 
+  *Overtaken (2026-12-08): `b793dd1` (2026-11-13) moved muniment to redb 4,
+  removed the upgrade-on-open path and refuses a redb 2 file; the ruling that
+  replaces this decision is pending with Mark.*
+
 - **D9, the Mere half rides the p2mere 0.9 repin (2026-11-05):** Mark: "Ride
   the 0.9 repin". Eidetic main reached p2mere 0.9 (`4aaa64d`) while the family
   still builds on 0.8, so no Eidetic rev with this round's APIs builds in the
@@ -673,7 +690,7 @@ Verified 2026-11-01 against the current tree unless marked otherwise.
 
 - The embedding envelope exists: `EmbeddingEnvelopeV1` at
   `crates/eidetic-core/src/models/embedding.rs:113`, `ensure_compatible` at `:126`;
-  ESP's `compatibility_space()` at `esp/crates/esp/src/embed/provider.rs:75,117,156`.
+  ESP's `compatibility_space()` at `distillery/crates/esp/src/embed/provider.rs:75,117,156`.
 - Stemma keeps entries, visits and owners as distinct arena keys
   (`crates/chartulary/src/stemma/mod.rs:60-62`). `visit_entry` takes the
   owner's current visit as parent and moves the cursor

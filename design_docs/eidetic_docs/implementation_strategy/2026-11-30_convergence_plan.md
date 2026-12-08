@@ -1,7 +1,7 @@
 # Convergence plan: house checks the convergence set and writes the watch list
 
-**Status (2026-11-30):** in progress (Mark: "We can do the plan"). Nine
-forks are answered (D1 to D9). P0 to P3 are done: every family repository runs the convergence hook and carries its watch list (see Progress). P4's weekly session is scheduled and its first run is next. Ahead of P4, the fleet was
+**Status (2026-12-08):** in progress (Mark: "We can do the plan"). The
+forks are answered (D1 to D24). P0 to P3 are done: every family repository runs the convergence hook and carries its watch list (see Progress). P4's weekly session has run: the inaugural run on 2026-11-30 and the first Sunday run on 2026-12-06 pushed their watch lists. Whether the device-version part of P4's done-condition was met is not recorded. Ahead of P4, the fleet was
 brought level by hand that day: `house` on T-PC, S-PC, Q-PC, the M4 and Y-PC,
 clean checkouts fast-forwarded, and 19 clean merged worktrees and 28 merged
 branches removed on T-PC and Q-PC.
@@ -573,3 +573,9 @@ each repository skipped as dirty and each device that did not answer.
   but only because eponym's and mesocosm's ignored locks were stale (eponym's
   could not re-resolve). Fresh, both resolve `winit` 0.30.13 beside
   Cambium's 0.31.0-beta.4, so the grant holds until the fold, as ruled.
+- P4, recorded 2026-12-08 from the pushed commits: the inaugural run pushed
+  "duplicates: the weekly watch list" on 2026-11-30 (Eidetic `3258726`),
+  and the first Sunday run pushed it on 2026-12-06 at 06:08 and 06:10
+  Eastern (Eidetic `b3476fc`, Genet `244a7bc27f7`). The run reports and
+  each device's `house` version were not read for this entry, so the rest
+  of P4's done-condition is unconfirmed.

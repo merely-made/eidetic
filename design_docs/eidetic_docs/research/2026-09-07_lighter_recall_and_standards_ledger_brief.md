@@ -3,6 +3,14 @@
 **Date**: 2026-09-07
 **Status**: Brainstorm brief with Mark. Research, contradictions, ideas and a
 proposed ledger; no code changed. Every ruling is Mark's.
+**Historical (2026-12-08)**: the ruled directions have landed.
+`eidetic-search` is an in-tree BM25 with no tantivy dependency
+(`crates/eidetic-search/src/bm25.rs`); frecency is a fold in
+`crates/eidetic-core/src/browsing/frecency.rs`; the UAX #29 segmenter is
+Genet's `genet-text`, shared through `crates/eidetic-search/src/tokenize.rs`;
+page text has its own store (`browsing/text.rs`). The `crates/eidetic/...` paths
+are mere-era, and the turnstone line citations predate its later restructuring.
+The body below is the 2026-09-07 record.
 **Occasion**: Mark, 2026-09-07, on the [eidetic review brief](2026-09-04_eidetic_review_brief.md)'s
 conclusion: *"tantivy is pretty sizeable and we could get away with a lighter
 approach given our web platform skill tree we're gonna grind. Ideas? And it
@@ -37,7 +45,7 @@ engine is chosen, the decision should assume bodies come back.
 
 ### 1.2 Two docs disagree about whether text reaches the corpus
 
-The [search surface wiring plan](https://github.com/merely-made/mere/blob/main/design_docs/mere_docs/implementation_strategy/2026-08-12_search_surface_wiring_plan.md)'s
+The [search surface wiring plan](https://github.com/merely-made/mere/blob/main/design_docs/archive_docs/2026-10-28/2026-08-12_search_surface_wiring_plan.md)'s
 W3 note of 2026-08-26 states that "the live host capture path supplies
 extracted page text to the trace corpus." It does not: the trace type has no
 text field and no producer extracts body text. That note justified removing
@@ -229,7 +237,7 @@ dependency. Founding it there is Mark's call, and outside this brief's repo.
 
 **Ruled 2026-09-07, all six yes.** Numbers first; frecency before the
 engine; C5 re-queued as W6c of the
-[search surface wiring plan](https://github.com/merely-made/mere/blob/main/design_docs/mere_docs/implementation_strategy/2026-08-12_search_surface_wiring_plan.md)
+[search surface wiring plan](https://github.com/merely-made/mere/blob/main/design_docs/archive_docs/2026-10-28/2026-08-12_search_surface_wiring_plan.md)
 and the W3 note corrected there; the UAX #29 segmenter is genet's to found;
 the ledger is founded in genet as
 `genet/design_docs/2026-09-07_standards_to_features_ledger.md`; traces are an

@@ -5,6 +5,15 @@
 founded alongside muniment from the same four-consumer survey. The append-only
 log and its muniment persistence are ported to code and green in this commit.
 
+**Historical (2026-12-08):** codicil is no longer a crate or a repo. Since
+`370d96f` (2026-08-31) the log is muniment's `Journal<T>`
+(`crates/muniment/src/journal/`), which has since gained causal links, fork
+provenance and one-entry-per-key storage. The name `Codicil` now belongs to
+eidetic-core's schema-typed envelope (`crates/eidetic-core/src/codicil.rs`).
+Isometry's consumer is now Isocosm's `isonetry::HostSession`
+(`isocosm/crates/isonetry/src/session/host.rs`). The body below is the
+founding record as written.
+
 ## 1. What codicil is
 
 codicil is an append-only, replayable log. A `Codicil<T>` is a linear sequence of

@@ -63,8 +63,9 @@ Done when, for a toolchain a consumer has just moved to:
 - a different count is a finding, written up before the bump lands, and the
   Progress entry names the toolchain version either way.
 
-Isocosm's pin is `1.99.1` (`rust-toolchain.toml`), the toolchain
-rust-analyzer was installed for on 2026-10-20. The first rerun is the next
+Isocosm's pin was `1.99.1` (`rust-toolchain.toml`), the toolchain
+rust-analyzer was installed for on 2026-10-20; since isocosm `ea43506f`
+(2026-11-12) it is `channel = "stable"`. The first rerun is the next
 bump of any consumer's pin.
 
 ### F1. Fading marks candidates
@@ -93,7 +94,7 @@ them read from configuration.
    (`isocosm/shared/cosmograph/src/reach.rs`); the hagiograph's feat rule judges
    a mark that stood before the batch
    (`crates/hagiograph/src/reckoning.rs`). The doctrine's size is evidence
-   too: isocosm's holds 133 statements across 17 areas, within its budget. Put as a card round with those numbers; recorded as
+   too: isocosm's holds 145 statements across 17 areas (2026-12-08; 133 when this plan was written). Put as a card round with those numbers; recorded as
    `responsa D1` when answered.
 
 ## Findings

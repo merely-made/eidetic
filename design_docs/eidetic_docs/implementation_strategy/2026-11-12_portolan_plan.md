@@ -1,8 +1,11 @@
 # Portolan plan: split and rename chartulary
 
-**Status (2026-11-12):** in progress. The twelve forks are answered (D3 to D15);
-P0 is done; P1 is built in the `eidetic-portolan` worktree, unpushed. P2 (land
-on main, then Mark publishes) is next.
+**Status (2026-12-08):** in progress. The twelve forks are answered (D3 to D15);
+P0 is done; P1 landed on main as `6596eea` (2026-11-12); P2's publishes are
+done (portolan 0.1.0 and 0.2.0, hodograph 0.1.0 and 0.1.1, quadstore 0.1.0,
+fieldbook 0.1.0). P3 is done apart from two manifests that still take the
+git shim for registry eidetic 0.0.3: `cleromancy/core/Cargo.toml` and
+`woodshed/validation/relationship-recipe/Cargo.toml`. P4 to P6 are open.
 
 Eidetic's `chartulary` crate (`crates/chartulary`, 10,190 source lines in 19
 modules, plus a 157-line example) becomes four crates. The core is renamed
@@ -588,3 +591,12 @@ F12 D15.
   publish dry runs (portolan against muniment 0.2.1 from crates.io),
   `house hooks --check` and the line ceiling pass. The shim compiles 31 verbatim
   Mere and Turnstone import lines plus 8 more, and a bogus path fails.
+- 2026-11-12: P1 landed on Eidetic main as `6596eea`.
+- 2026-12-08 (doc audit): P2 and P3 recorded from the tree. The crates.io
+  index lists portolan 0.1.0 and 0.2.0, hodograph 0.1.0 and 0.1.1, quadstore
+  0.1.0 and fieldbook 0.1.0. The consumers take the new crates (Mere's
+  `Cargo.toml` names hodograph, portolan and quadstore). Two dependency rows
+  on the git shim remain, `cleromancy/core/Cargo.toml:84` and
+  `woodshed/validation/relationship-recipe/Cargo.toml:41`, both kept for
+  registry eidetic 0.0.3. Eidetic still carries the shim and its patch rows
+  (`Cargo.toml:11,111,144`), as P4 expects.

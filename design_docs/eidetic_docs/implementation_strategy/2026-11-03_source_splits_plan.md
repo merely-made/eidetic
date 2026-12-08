@@ -1,6 +1,6 @@
 # Source splits: Eidetic H6 and H8
 
-**Status (2026-11-04):** landed; H6 fifteen and H8 five additional originals qualified; zero owned exceptions remain.
+**Status (2026-12-08):** landed 2026-11-04; H6 fifteen and H8 five additional originals qualified, leaving zero owned exceptions that day. Four owned exceptions for `crates/muniment-opfs-probe` were added later by `0227a74` (2026-11-12), when that crate arrived from Mere.
 
 This is the second fifty-file pass under Mere's house-style plan, H6.
 The eight earlier splits and all fifty H5 paths are excluded. Mark's
@@ -60,6 +60,8 @@ Responsa or line-ceiling workspaces; this pass does not modify those tools.
 - `crates/eidetic-search/examples/eidetic-recall.rs`
 - `crates/eidetic-search/src/index.rs`
 - `crates/eidetic-search/tests/lexical_ngram_recall.rs`
+- `crates/luggage/src/install.rs` (Luggage was deleted later, `fleet-facts D7`)
+- `crates/luggage/src/updater.rs` (likewise)
 - `crates/muniment/src/directory_backend.rs`
 - `crates/servitor/src/delegation.rs`
 - `crates/servitor/src/gate.rs`

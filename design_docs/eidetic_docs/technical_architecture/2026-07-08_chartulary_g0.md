@@ -1,8 +1,9 @@
 # chartulary G0
 
 **Date:** 2026-07-08
-**Status:** G0 landed. The canonical program plan lives in mere:
-`design_docs/mere_docs/technical_architecture/2026-07-08_generic_graph_substrate_plan.md`
+**Status:** G0 landed. The canonical program plan is archived in mere
+(path updated 2026-12-08):
+`design_docs/archive_docs/2026-10-28/2026-07-08_generic_graph_substrate_plan.md`
 (phases, decisions, the wider stack). This doc records what the G0 cut is and the
 choices made in it.
 

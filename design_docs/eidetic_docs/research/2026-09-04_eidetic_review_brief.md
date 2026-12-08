@@ -3,6 +3,16 @@
 **Date**: 2026-09-04
 **Status**: Review brief. Findings only; every recommendation ends in a
 question for Mark rather than a change.
+**Historical (2026-12-08)**: written inside mere before Eidetic became its own
+repository, so its paths (`crates/eidetic/...`, `crates/intel/...`) and package
+names (`mere-eidetic`) are mere-era; the crates now live under this repo's
+`crates/` as `eidetic`, `eidetic-search`, `muniment` and the rest. Its questions
+were taken up and ruled in the
+[lighter recall brief](2026-09-07_lighter_recall_and_standards_ledger_brief.md).
+Tantivy is retired: `eidetic-search` is an in-tree BM25. Chartulary is now a
+re-export over `portolan` (graph and `rdf`) and `hodograph` (formerly stemma),
+`hagiograph` has an implementation, and mere's `linked-data` is part of
+`mere/crates/graph/engine`. The body below is the 2026-09-04 record.
 **Occasion**: Mark, 2026-09-04, under the [platform boundary
 plan](https://github.com/merely-made/mere/blob/main/design_docs/archive_docs/2026-10-06_completed_plans/2026-09-02_platform_boundary_and_repository_topology_plan.md)'s
 P5: *"we should scrutinize the tantivy index and its utility; are there better

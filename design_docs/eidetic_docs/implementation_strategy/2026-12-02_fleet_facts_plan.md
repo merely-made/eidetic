@@ -42,7 +42,7 @@ Code samples here are illustrative, not compile-ready.
 
 Whether the plan's remaining phases are built at all (D7). Otherwise: the three forks this plan opened with are answered (D2 to D4), and the two choices D4 left under P6 are answered (D5, D6).
 
-One constraint is not a choice: Murm takes four crates from `eidetic.git` and Eidetic takes nothing from Murm, so an Eidetic crate depending on `murm-holder` closes a repository cycle that `house cycles` refuses. The carriage trait lives in the new crate and the Murm adapter lives in Murm.
+One constraint is not a choice: Murm takes three crates from `eidetic.git` (`muniment`, `stickleback`, `mere-proofs`; `luggage` left with D7) and Eidetic takes nothing from Murm, so an Eidetic crate depending on `murm-holder` closes a repository cycle that `house cycles` refuses. The carriage trait lives in the new crate and the Murm adapter lives in Murm.
 
 ## Findings (2026-12-02)
 
@@ -53,7 +53,7 @@ What exists, read at `be8b350`:
 - **Job records.** `Record` (`crates/house/src/remote/record.rs:179`) carries `host`, `free_before`, `free_after` and `build_dir_bytes` per `house remote` run, as JSON under `~/lanes/records/`.
 - **Signed update actuator.** Luggage's `publish-v1` frame of manifest, signature and artifact (`crates/luggage/src/ssh.rs`), verified against `Policy { feed, publisher_key, target, installer }` through a forced-command account. Limits: manifest 256 KiB, signature 16 KiB, artifact 128 MiB. The release must be `UpdateFormat::External` with an artifact BLAKE3.
 - **Release pin.** `ReleaseRefV1 { manifest_blake3, publisher_key_id }` (`crates/luggage/src/release.rs:62`), a fixed 64-byte wire contract.
-- **Identity roster.** `DeviceRecord { device_id, device_pubkey, label, mode, exposure, carriage, grant_ref }` and `DeviceRoster.revoked` (`dramatis/crates/personae/src/carry/mod.rs:368`, `:392`); public projection `DeviceView` (`dramatis/crates/dramatis/src/view.rs:77`).
+- **Identity roster.** `DeviceRecord { device_id, device_pubkey, label, mode, exposure, carriage, grant_ref }` and `DeviceRoster.revoked` (`dramatis/crates/personae/src/carry/mod.rs:403`, `:387`, as of Dramatis `b0b2fce`); public projection `DeviceView` (`dramatis/crates/dramatis/src/view.rs:64`).
 - **Login authority.** Delegation certificates render to OpenSSH user certificates; host certificates were never built, so first-contact host-key prompts remain (`dramatis/design_docs/2026-08-12_ssh_ca_projection_plan.md`, 2026-10-02 correction).
 - **Pull-based carriage.** Murm holders pull verified release-log editions over any carrier and sign custody acks (`murm/crates/holder/src/lib.rs`). Read at the module doc only.
 - **Luggage in service.** `dramatis/design_docs/2026-11-05_fleet_custody_rollout_plan.md` records live signed publish and install on T-PC, S-PC, Y-PC, R-PC, Q-PC and iMac-M4, with X-PC unreachable during that rollout.
