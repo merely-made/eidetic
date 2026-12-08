@@ -8,8 +8,8 @@ archived).
 The export half of the RDF projection is built and green (5 tests).
 
 **Historical (2026-12-08):** scholia is no longer a crate. It was folded into
-chartulary's `rdf` module and now lives at `crates/portolan/src/rdf.rs`
-(`portolan::rdf`); chartulary itself is a transitional re-export of portolan,
+chartulary's `rdf` module and now lives at `crates/periplus/src/rdf.rs`
+(`periplus::rdf`); chartulary itself is a transitional re-export of periplus,
 hodograph, quadstore and fieldbook. Mere's `linked-data` is now part of
 `mere/crates/graph/engine`, and stemma is now `hodograph`. The body below is the
 founding record as written, with those references updated.

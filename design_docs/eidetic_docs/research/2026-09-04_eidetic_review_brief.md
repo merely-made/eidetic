@@ -10,7 +10,7 @@ names (`mere-eidetic`) are mere-era; the crates now live under this repo's
 were taken up and ruled in the
 [lighter recall brief](2026-09-07_lighter_recall_and_standards_ledger_brief.md).
 Tantivy is retired: `eidetic-search` is an in-tree BM25. Chartulary is now a
-re-export over `portolan` (graph and `rdf`) and `hodograph` (formerly stemma),
+re-export over `periplus` (graph and `rdf`) and `hodograph` (formerly stemma),
 `hagiograph` has an implementation, and mere's `linked-data` is part of
 `mere/crates/graph/engine`. The body below is the 2026-09-04 record.
 **Occasion**: Mark, 2026-09-04, under the [platform boundary

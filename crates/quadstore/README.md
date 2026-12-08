@@ -15,7 +15,7 @@ binds some of subject, predicate, object and graph reads one contiguous range.
 
 The crate never learns what a term is. Mere's engine interns `oxrdf` terms and
 implements its SPARQL evaluator's dataset seam over this index;
-`portolan::rdf::Term` works as well. `examples/quads_apply.rs` times
+`periplus::rdf::Term` works as well. `examples/quads_apply.rs` times
 maintenance against rebuilds (`cargo run --release -p quadstore --example
 quads_apply`).
 

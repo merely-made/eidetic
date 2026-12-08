@@ -12,7 +12,7 @@ and its historical receipts:
 | Crate | Responsibility | Boundary |
 |---|---|---|
 | [muniment](crates/muniment) | Byte backends, immutable blobs, mutable slots, journals and atomic storage operations | Callers choose the backend; transaction support is a backend capability |
-| [portolan](crates/portolan) | Generic resource graph, attributed edits/assertions, facets, content classes and the RDF projection | Domain meaning and destination admission stay with the caller |
+| [periplus](crates/periplus) | Generic resource graph, attributed edits/assertions, facets, content classes and the RDF projection | Domain meaning and destination admission stay with the caller |
 | [hodograph](crates/hodograph) | Owner-scoped Stemma encounters: lineage through branching visits | What an entry or owner is stays with the caller |
 | [quadstore](crates/quadstore) | Dictionary and six-ordering quad index over dense term ids | What a term is stays with the caller |
 | [fieldbook](crates/fieldbook) | Graph fields, couplings and edge paths as portable data | Evaluation stays with the caller |

@@ -7,8 +7,8 @@
 //! The RDF projection's terms intern and index in a quadstore. Moved from
 //! chartulary's `quads/tests.rs` when quads became its own crate (portolan D7).
 
-use portolan::rdf::{self, Term};
-use portolan::{Container, Graph, Recognized, Relation, RelationClass};
+use periplus::rdf::{self, Term};
+use periplus::{Container, Graph, Recognized, Relation, RelationClass};
 use quadstore::{Dictionary, Quad, QuadIndex, QuadMeta, View};
 
 #[test]

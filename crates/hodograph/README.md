@@ -27,7 +27,7 @@ Until 2026-11-12 this was the `stemma` module of the `chartulary` crate
 (the crates.io name `stemma` belongs to an unrelated project). It moved here
 unchanged: item names, including `Stemma` and `StemmaSnapshot`, and serialized
 forms are as they were. The graph core it projects over is
-[`portolan`](../portolan). The split is planned in Eidetic's
+[`periplus`](../periplus). The split is planned in Eidetic's
 `design_docs/eidetic_docs/implementation_strategy/2026-11-12_portolan_plan.md`.
 
 The Entry / Visit / Owner data model is adapted from Atlas Engineer's

@@ -1,9 +1,9 @@
 [package]
 rust-version = "1.97.1"
-name = "portolan"
-version = "0.2.0"
+name = "periplus"
+version = "0.1.0"
 edition = "2024"
-description = "A generic content-addressed container graph: Graph<N, E> on petgraph with capability traits, default Container/Relation payloads, an event-sourced edit spine over muniment journals, typed node facets and content classes, and an RDF projection of the semantic relation ring. The core of the former chartulary crate."
+description = "A generic content-addressed container graph: Graph<N, E> on petgraph with capability traits, default Container/Relation payloads, an event-sourced edit spine over muniment journals, typed node facets and content classes, and an RDF projection of the semantic relation ring. The core of the former chartulary crate; published as portolan 0.1 to 0.2 until 2026-12-08."
 repository = "https://github.com/merely-made/eidetic"
 keywords = [
     "graph",

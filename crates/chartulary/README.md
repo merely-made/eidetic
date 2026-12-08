@@ -5,7 +5,7 @@ became, under the old paths, so existing consumers compile while each moves:
 
 | Old path | New crate |
 |---|---|
-| `chartulary::<core item or module>` (graph, spine, commit, facet, canonical, rdf, …) | [portolan](../portolan) |
+| `chartulary::<core item or module>` (graph, spine, commit, facet, canonical, rdf, …) | [periplus](../periplus) |
 | `chartulary::stemma` | [hodograph](../hodograph) |
 | `chartulary::quads` | [quadstore](../quadstore) |
 | `chartulary::{field, field_ast, coupling, edge_path}` | [fieldbook](../fieldbook) |

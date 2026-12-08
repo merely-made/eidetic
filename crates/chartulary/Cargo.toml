@@ -4,14 +4,14 @@ name = "chartulary"
 # Above 0.3.1 so consumers' `version = "0.3.1"` lower bounds still hold.
 version = "0.3.2"
 edition = "2024"
-description = "Transitional re-export of portolan, hodograph, quadstore and fieldbook under chartulary's old paths. Git-only; never published; removed when no consumer names it (portolan plan P4)."
+description = "Transitional re-export of periplus, hodograph, quadstore and fieldbook under chartulary's old paths. Git-only; never published; removed when no consumer names it (portolan plan P4)."
 repository = "https://github.com/merely-made/eidetic"
 publish = false
 
 [package.license]
 workspace = true
 
-[dependencies.portolan]
+[dependencies.periplus]
 workspace = true
 
 [dependencies.hodograph]

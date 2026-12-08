@@ -7,12 +7,12 @@
 //! Transitional shim: chartulary's old paths over the crates it split into
 //! (Eidetic `design_docs/eidetic_docs/implementation_strategy/2026-11-12_portolan_plan.md`).
 //!
-//! `chartulary::X` is `portolan::X`, `chartulary::stemma` is `hodograph`,
+//! `chartulary::X` is `periplus::X`, `chartulary::stemma` is `hodograph`,
 //! `chartulary::quads` is `quadstore`, and `chartulary::{field, field_ast,
 //! coupling, edge_path}` are fieldbook's modules. The types are the same types.
 //! Git-only and never published; it goes when no consumer names it (P4).
 
-pub use portolan::*;
+pub use periplus::*;
 
 pub use fieldbook::{coupling, edge_path, field, field_ast};
 pub use hodograph as stemma;

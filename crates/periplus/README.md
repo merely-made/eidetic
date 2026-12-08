@@ -1,4 +1,4 @@
-# portolan
+# periplus
 
 The generic content-addressed container graph. A `Graph<N, E>`
 where nodes are content-addressed containers and edges are typed relations, over
@@ -10,7 +10,7 @@ Fully generic: a node needs one capability, `Identified`, to live in the graph.
 Everything else is an opt-in trait that unlocks a feature.
 
 ```rust
-use portolan::{Container, Graph, Recognized, Relation, RelationClass};
+use periplus::{Container, Graph, Recognized, Relation, RelationClass};
 
 let mut g: Graph<Container, Relation> = Graph::new();
 let a = g.insert(Container::new("a").with_title("Article A").with_tag("research"));
@@ -72,7 +72,7 @@ the blake3 `Hash` and append-only journal), `serde`, `serde_json`, and `uuid`
 
 Until 2026-11-12 this code was the core of the `chartulary` crate (aka
 **chart**; a chartulary is the register a house kept its charters and muniments
-in). That crate split four ways: this core became `portolan`; its lineage layer
+in). That crate split four ways: this core became `periplus`; its lineage layer
 (`chartulary::stemma`) became [`hodograph`](../hodograph); its quad index
 (`chartulary::quads`) became [`quadstore`](../quadstore); and its field
 definitions became [`fieldbook`](../fieldbook). Item names and behaviour are

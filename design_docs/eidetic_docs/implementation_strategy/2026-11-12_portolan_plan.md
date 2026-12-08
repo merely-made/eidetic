@@ -1,6 +1,7 @@
 # Portolan plan: split and rename chartulary
 
-**Status (2026-12-08):** in progress. The twelve forks are answered (D3 to D15);
+**Status (2026-12-08):** in progress. The core crate is now `periplus` and
+`portolan` is being released (D16). The twelve forks are answered (D3 to D15);
 P0 is done; P1 landed on main as `6596eea` (2026-11-12); P2's publishes are
 done (portolan 0.1.0 and 0.2.0, hodograph 0.1.0 and 0.1.1, quadstore 0.1.0,
 fieldbook 0.1.0). P3 is done apart from two manifests that still take the
@@ -108,6 +109,20 @@ overrule.
   lands on Eidetic main; publishing is Mark's to run.
 
   Links: area The stack · plans portolan · summary Publish right after P1 lands; Mark runs it.
+
+- **portolan D16, the core crate is renamed `periplus` and `portolan` is
+  released (Mark, 2026-12-08):** "we need to replace and release the portolan
+  name. as a preemptive favor to the forest-rs folks. i didn't intend to take
+  their repo's name." forest-rs has kept a `portolan` repository since
+  2026-04-07 that it never published; ours took the crates.io name on
+  2026-11-13. Rulings of the same day: "periplus" (a coasting log of ports and
+  landmarks compiled voyage by voyage); a fresh 0.1.0; no shim, every consumer
+  renamed in one sweep; "Rename, yank, ask crates.io", so portolan 0.1.0 and
+  0.2.0 and the eidetic versions that depend on them are yanked and crates.io
+  is asked to delete the name. The plan keeps its file name and `portolan D*`
+  keys as history.
+
+  Links: area The stack · plans portolan · summary The core crate is periplus from 0.1.0; portolan is yanked and its deletion requested so forest-rs can have the name.
 
 ## Findings (2026-11-12)
 
@@ -600,3 +615,5 @@ F12 D15.
   `woodshed/validation/relationship-recipe/Cargo.toml:41`, both kept for
   registry eidetic 0.0.3. Eidetic still carries the shim and its patch rows
   (`Cargo.toml:11,111,144`), as P4 expects.
+- 2026-12-08: D16. `crates/portolan` renamed `crates/periplus` (0.1.0) across
+  Eidetic and its consumers; portolan is to be yanked and its deletion requested.

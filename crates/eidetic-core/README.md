@@ -79,7 +79,7 @@ URL caches, public export, hosting, expiry and permission to erase.
 
 ## Dependencies
 
-`muniment` (path), `portolan`, `hodograph`, `async-trait`, `blake3`, `serde`, `serde_json`,
+`muniment` (path), `periplus`, `hodograph`, `async-trait`, `blake3`, `serde`, `serde_json`,
 `url`. Optional: `personae` (as `identity`), `jsonschema`.
 
 ## Companions

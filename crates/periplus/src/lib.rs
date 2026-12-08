@@ -4,7 +4,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // SPDX-License-Identifier: MPL-2.0
 
-//! portolan — the generic content-addressed container graph.
+//! periplus: the generic content-addressed container graph. Published as
+//! `portolan` until 2026-12-08, when the name was released to the forest-rs
+//! project that held it first.
 //!
 //! Until 2026-11-12 this was the core of the `chartulary` crate (aka **chart**),
 //! the register a house kept its charters and muniments in. This crate is that
@@ -42,7 +44,7 @@
 //! ([`content_class`]) type a node by the facets it carries — the node-side
 //! analog of the edge [`taxonomy`] — defined as data so a class ships like any
 //! other content. Validation is injected through the
-//! [`FacetValidator`](facet::FacetValidator) seam; portolan stays
+//! [`FacetValidator`](facet::FacetValidator) seam; periplus stays
 //! schema-agnostic. This realizes the one-node ruling (mere design_docs
 //! `2026-07-18_one_node_facets_layer_map.md`): `Container` is the node, and
 //! everything else is a facet.
