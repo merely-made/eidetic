@@ -5,7 +5,7 @@
 **Status, 2026-11-02:** landed. E1 and E2 (Windows) landed 2026-10-30; E3
 landed 2026-11-01; E4 (eidetic adopts its own tools, D8) and E2's Linux
 install run landed 2026-11-02. Opened by mere's house-style plan
-(`mere/design_docs/mere_docs/implementation_strategy/2026-10-30_house_style_plan.md`),
+(`mere/design_docs/archive_docs/2026-12-08/2026-10-30_house_style_plan.md`),
 whose phase H1 this carries for its first repository.
 
 **Scope:** a line-ceiling binary in eidetic, tagged releases of it and of
