@@ -568,4 +568,7 @@ each repository skipped as dirty and each device that did not answer.
   and the hook reported its `uuid` 0.8.2 grant as letting nothing through.
   The grant is removed (Mark, on the trailer and the blocked items:
   "proceed"). No `uuid` grant remains.
-
+- 2026-12-07, Isocosm's `winit` grant retired: `eponym` and `mesocosm` each
+  resolve one `winit` (0.30.13), and the hook reported the D18 grant as
+  letting nothing through in both. The grant is removed; no `winit` grant
+  remains.
