@@ -1,5 +1,7 @@
 # codicil Founding Proposal
 
+**Archived 2026-12-08:** landed or overtaken with no open items; kept as history (Mark, D2 audit rulings of 2026-12-08).
+
 **Date:** 2026-07-08
 **Status:** founding proposal. This repo's first doc. codicil is a **fresh build**,
 founded alongside muniment from the same four-consumer survey. The append-only

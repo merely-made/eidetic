@@ -1,5 +1,7 @@
 # line-ceiling: the shared source-size check and eidetic's hooks
 
+**Archived 2026-12-08:** landed or overtaken with no open items; kept as history (Mark, D2 audit rulings of 2026-12-08).
+
 **Date:** 2026-10-30
 
 **Status, 2026-11-02:** landed. E1 and E2 (Windows) landed 2026-10-30; E3

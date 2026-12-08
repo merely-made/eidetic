@@ -1,5 +1,7 @@
 # Source splits: Eidetic H6 and H8
 
+**Archived 2026-12-08:** landed or overtaken with no open items; kept as history (Mark, D2 audit rulings of 2026-12-08).
+
 **Status (2026-12-08):** landed 2026-11-04; H6 fifteen and H8 five additional originals qualified, leaving zero owned exceptions that day. Four owned exceptions for `crates/muniment-opfs-probe` were added later by `0227a74` (2026-11-12), when that crate arrived from Mere.
 
 This is the second fifty-file pass under Mere's house-style plan, H6.

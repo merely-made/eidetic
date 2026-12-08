@@ -1,8 +1,8 @@
 # Fleet facts plan: host records, signed fact reports, a cohort file and projections for outside tools
 
-**Status (2026-12-04):** a draft, nothing built, and cut back by `fleet-facts D7`: Luggage is deleted, P5 is withdrawn, and no account is made for reports or updates. Whether the rest is built is Mark's to say; it is not scheduled. Seven decisions (`fleet-facts D1` to `D7`).
+**Status (2026-12-08):** a draft, nothing built, and cut back by `fleet-facts D7`: Luggage is deleted, P5 is withdrawn, and no account is made for reports or updates. `fleet-facts D8` (2026-12-08) makes the carriage an SSH pull over the owner's login plus a Murm holder on T-PC. Whether the rest is built is Mark's to say; it is not scheduled. Eight decisions (`fleet-facts D1` to `D8`).
 
-Follows [2026-12-02_house_fleet_and_resolved_plan.md](2026-12-02_house_fleet_and_resolved_plan.md), which gave `house` a fleet updater for itself. This plan covers what that updater leaves out: what each machine is running, whether its OS is patched, what the fleet is supposed to be running, and how existing tools (Ansible, Prometheus, OpenSSH, osquery) read that without the mesh becoming a configuration manager.
+Follows [2026-12-02_house_fleet_and_resolved_plan.md](../../archive_docs/2026-12-08/2026-12-02_house_fleet_and_resolved_plan.md), which gave `house` a fleet updater for itself. This plan covers what that updater leaves out: what each machine is running, whether its OS is patched, what the fleet is supposed to be running, and how existing tools (Ansible, Prometheus, OpenSSH, osquery) read that without the mesh becoming a configuration manager.
 
 Code samples here are illustrative, not compile-ready.
 
@@ -37,6 +37,10 @@ Code samples here are illustrative, not compile-ready.
 - **fleet-facts D7, no update system and no accounts of our own (Mark, 2026-12-04):** "we are not doing this weird bespoke approach. We are going to rely upon established standards as intended for these simple tasks, not overengineer replacement implementations." The same day: "I don't think anybody should be making hidden accounts" and "I am one guy. I don't need to make a fucking fleet enterprise management layer". `crates/luggage` is deleted from this workspace (about 3,700 lines: the cargo-packager-updater fork, the SSH publish and receive binaries and the product dispatcher); the tag `save-2026-12-04` holds it. P5 is withdrawn: it has no actuator, and none of ours replaces it. The restricted report account and its forced command in D4's SSH carriage, and the invariant that actuation goes through fixed-verb restricted accounts, are withdrawn with it. A report a controller reads over the owner's ordinary SSH login needs no account and is untouched. The Findings that describe Luggage are history. Not ruled: whether the rest of this plan (host records, signed reports, the cohort file, the projections for Ansible, Prometheus and OpenSSH) is built at all; nothing is built until Mark says. Outcome: contradicts D4 in part.
 
   Links: contradicts fleet-facts D4 · plans fleet-facts P5 · summary Luggage is deleted and P5 withdrawn; no account is made for reports or updates; established tools used as intended.
+
+- **fleet-facts D8, SSH pull plus a Murm holder; no SSH push (Mark, 2026-12-08):** "SSH pull + Murm holder (Recommended)", after a review of Murm-only delivery. D7 withdrew the report account that D4's SSH push needed. Now the controller pulls over the owner's ordinary SSH login whenever it can dial a host. When it cannot, the host's report waits in its own Murm log, and T-PC, which is always on, runs a holder that has agreed to that device's key (`HolderNode::agree`). The controller later pulls the held editions from T-PC and signs a custody ack. No account is made anywhere. The device key that signs the report is the only identity. Costs accepted: every reporting host runs a Murm publisher (a listening service; the loaned M4 stays exempt under D6), and this is murm-holder's first consumer. D5's receivers list becomes the list of holders.
+
+  Links: amends fleet-facts D4 · amends fleet-facts D5 · plans fleet-facts P6 · summary The controller pulls reports over the owner's SSH login, and a Murm holder on T-PC keeps reports from hosts it cannot reach; no SSH push and no report account.
 
 ## Open items
 
@@ -150,7 +154,7 @@ The collector is Rust on the host and prints the report on stdout, which replace
 
 ### Cohort
 
-TOML, since a person authors it. It names what the fleet should run; drift is `FactReport.components` compared against it, and Luggage is the actuator already installed.
+TOML, since a person authors it. It names what the fleet should run; drift is `FactReport.components` compared against it. Nothing actuates it (D7).
 
 ```toml
 [components.custodian]
@@ -161,10 +165,10 @@ release = "<manifest blake3>:<publisher key id>"   # ReleaseRefV1
 auto_updates = true      # an expectation; a host reporting otherwise is drift (D2)
 
 [report]
-receivers = ["t-pc"]     # tried in order by a pushing host; the controller reads all (D5)
+holders = ["t-pc"]       # Murm holders that agree to every reporting device's log (D5, D8)
 ```
 
-Receivers are named by roster label and resolved through the host records, never by address.
+Holders are named by roster label and resolved through the host records, never by address.
 
 ### Carriage
 
@@ -178,8 +182,8 @@ trait Carriage {
 struct SignedReport { cbor: Vec<u8>, signature: [u8; 64] }
 ```
 
-- **SSH.** When the controller can dial a host, it runs the collector there and reads the report from stdout. Otherwise the host pushes on its own timer to the cohort's receivers in order (D5): it sends one report to a restricted account whose forced command accepts exactly one size-capped frame, checks the signature against the roster, and files it by `device_id` and `seq`. That is Luggage's publish in reverse, with the device key in place of the publisher key. The controller's adapter reads the filed reports from every receiver. The loaned M4 never pushes and has no timer; it is read only by a controller pull (D6).
-- **Murm.** Each device appends its reports to a log keyed by its device key. The controller is a holder that has agreed to that key (`HolderNode::agree`), pulls editions over whatever carrier `murm-resolve` can dial, and signs a custody ack the device can check. The adapter lives in Murm.
+- **SSH.** When the controller can dial a host, it runs the collector there over the owner's ordinary SSH login and reads the report from stdout. There is no push and no report account (D7, D8). The loaned M4 is read only this way and has no timer (D6).
+- **Murm.** Each device except the M4 appends its reports to a log keyed by its device key and serves it to holders. The cohort's holders, T-PC first, have agreed to that key (`HolderNode::agree`) and pull editions over whatever carrier `murm-resolve` can dial. The controller pulls the held editions from a holder and signs a custody ack the device can check. This is the path for a host the controller cannot reach at report time (D8). The adapter lives in Murm.
 
 Both feed the same acceptance check (see Invariants), so the same report arriving twice is one stored report.
 
@@ -198,20 +202,20 @@ Pure functions of (hosts, last report per host). Outside tools read them and nev
 - A report is accepted only from a non-revoked roster key, with a valid signature and `seq` above the last seen for that device.
 - Every projection carries report age. A missing report reads as unknown, never as current.
 - Projections are read-only and rebuildable from the roster and stored reports.
-- Actuation goes through fixed-verb restricted accounts, as Luggage does today, and covers family components only.
+- No account is made for reports or updates. The controller reads over the owner's ordinary SSH login, and a Murm holder agrees to a device key (D7, D8).
 - The tooling never runs an OS updater and never reboots a host (D2).
 - Acceptance is the same over every carriage. A carriage delivers bytes and decides nothing.
 
 ## Edge cases
 
 - **Ansible controller.** It does not run natively on Windows and O-PC is the controller, so using it means WSL or a Linux controller.
-- **Ansible authority.** It needs a general shell on each target, which Luggage's restricted account refuses on purpose. Adopting it adds a second, wider actuator outside the custody model.
+- **Ansible authority.** It needs a general shell on each target. With no actuator of our own (D7), adopting it would make it the fleet's only actuator, with shell authority outside the custody model.
 - **Reboots.** A restart leaves the vault locked until an attended native unlock (fleet custody rollout Progress), so a reboot costs that host its SSH agent until a person is present. Under D2 a needed reboot is only reported; an OS auto-updater that restarts on its own still has this cost.
 - **Auto-updates off.** The report shows it and drift names it. Turning it on is a manual step on that host (D2).
 - **MDM.** Windows 11 Home cannot enroll, and enrolling the loaned M4 would breach `dramatis:fleet_custody_rollout D9`. MDM is out of this plan.
 - **SELinux.** A new binary under `/usr/local/libexec` on an SELinux host needs the `bin_t` rule of `dramatis:fleet_custody_rollout D2`.
 - **The loaned M4.** It carries the collector binary and nothing else new (D6). Off the mesh Wi-Fi it is unreachable by any carriage here and shows its last report with its age.
-- **A receiver that is off.** A pushing host tries the next receiver; with none answering it keeps the report and sends it at its next check-in. T-PC is a laptop, so the list is the remedy when it travels.
+- **A holder that is off.** The device keeps the report in its own log and serves it when a holder next pulls. T-PC is a laptop, so adding a second holder to the list is the remedy when it travels.
 - **Privacy.** Package and service lists are sensitive. Reports carried beyond SSH are sealed to roster devices.
 - **Clock skew.** `observed_unix` is the host's claim; age is computed from the receiver's stamp.
 - **Stale reference.** The SSH CA projection plan cites a device pairing plan that now sits at `mere/design_docs/archive_docs/2026-10-28/2026-10-02_device_pairing_by_key_plan.md`.
@@ -238,8 +242,8 @@ Done when: golden tests fix each output; `ansible-inventory --list` accepts the 
 **P5. Fleet bump through Luggage (withdrawn, D7).** Needed P3. Bring a drifting host to the cohort by publishing and installing the named release through its existing protected feed. Discharges `dramatis:fleet_custody_rollout D10`.
 Done when: one command moves every reachable host to the cohort's releases, an unreachable host is reported and left alone, a product a host does not list is reported for that host and left alone, and a follow-up drift run reads clean for the hosts that updated.
 
-**P6. Check-in carriage.** Needs P2 (D4). The carriage trait, the SSH adapter with its report account, and the Murm adapter in Murm. Receivers come from the cohort file, T-PC first (D5); the M4 takes the collector binary only (D6).
-Done when: with the controller offline at report time, a mesh host delivers a report the controller later accepts over SSH push to T-PC, and again over the Murm adapter; a pushing host whose first receiver is off delivers to the second; the M4 reports on a controller pull and has no timer, account or service added; the report account refuses the ordinary SSH key, a frame over its size cap, a revoked device and a replayed `seq`; the same report arriving over both carriages is stored once; and the device checks the controller's custody ack.
+**P6. Check-in carriage.** Needs P2 (D4, D8). The carriage trait, the SSH pull adapter over the owner's login, and the Murm holder adapter in Murm. Holders come from the cohort file, T-PC first (D5); the M4 takes the collector binary only (D6).
+Done when: with the controller offline at report time, a mesh host's report is held by T-PC's Murm holder and later accepted by the controller from T-PC; with T-PC off, a second listed holder holds it; the controller's SSH pull reads a reachable host's report with no account added on it; the M4 reports on a controller pull and has no timer, account or service added; acceptance refuses a revoked device, a bad signature and a replayed `seq` over either carriage; the same report arriving over both carriages is stored once; and the device checks the controller's custody ack.
 
 P7 (an OS update verb) was dropped by D2. The number is not reused.
 

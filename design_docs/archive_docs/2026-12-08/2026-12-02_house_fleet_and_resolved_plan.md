@@ -1,8 +1,10 @@
 # House fleet and resolved plan: fleet installs, safe note merges, and fast doc commits
 
+**Archived 2026-12-08:** landed or overtaken with no open items; kept as history (Mark, D2 audit rulings of 2026-12-08).
+
 **Status (2026-12-02):** landed (`76194c5`). Four decisions answered (`house-fleet-and-resolved D1` to `D4`).
 
-Follows [2026-11-30_convergence_plan.md](2026-11-30_convergence_plan.md) (`convergence D2`, `D5`, `D7`), which compiled `convergence.toml` into `house` and adopted `house` hooks across all 25 family repositories. That design surfaced three operational sharp edges:
+Follows [2026-11-30_convergence_plan.md](../../eidetic_docs/implementation_strategy/2026-11-30_convergence_plan.md) (`convergence D2`, `D5`, `D7`), which compiled `convergence.toml` into `house` and adopted `house` hooks across all 25 family repositories. That design surfaced three operational sharp edges:
 
 1. Updating `house` across the SSH fleet after a policy or tool change required manual host-by-host work, and `house` carried neither `--version` nor a fleet updater.
 2. `house resolved` merged remote notes with `git notes merge -s cat_sort_uniq` (corrupting multi-file TOML lock notes on conflict), passively read whatever `Cargo.lock` files sat on disk, and failed `house resolved show` on clones that had not fetched `refs/notes/resolved`.

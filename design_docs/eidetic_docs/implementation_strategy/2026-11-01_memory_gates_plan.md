@@ -1,7 +1,7 @@
 # Memory gates plan: Eidetic's open phases after P4a
 
-**Status (2026-12-08):** in progress. D1 to D24 are answered, the last (D24)
-on 2026-11-15. Landed in Eidetic: P4 S1 (`496ad9d`, stop-word polish
+**Status (2026-12-08):** in progress. D1 to D25 are answered (D25 on 2026-12-08,
+recording the redb 4 ruling of 2026-11-13). Landed in Eidetic: P4 S1 (`496ad9d`, stop-word polish
 `8960601`), S4's records (`c96092d`), S3's model assessor (`365f569`, first
 real-model run `067e295`), S6a's promoted capture core (`9dcb2c8`, `a799cdd`,
 `ec516fc`, `0b615d4`), D8 phase 1 (`26c5efa`, `0cd9047`) and the IndexedDB
@@ -10,8 +10,8 @@ Landed in Mere: S2 and S4's Mere half (from branch `agent/p4-s2`), D6's
 follower queue, S5's lexical goal surface (merge `f23ddcc0e`) and its model
 path (merge `b82e62ed4`). Turnstone runs on the promoted capture core
 (`9f01378a`). Since then `b793dd1` (2026-11-13) moved muniment to redb 4,
-removed upgrade-on-open and refuses redb 2 files; this overtakes D8, and the
-ruling is pending with Mark. Open: the capability ledger (P0), the encounter,
+removed upgrade-on-open and refuses redb 2 files; D25 records that ruling
+and replaces D8. Open: the capability ledger (P0), the encounter,
 admission and capture gates (P1, P2, P3), the rest of P4 (proposals through
 Alembic's workshop wait on D11; S6 past S6a), headed browser qualification
 (P5) and storage, custody, retention and exchange (P6).
@@ -55,7 +55,7 @@ Not here:
   tokenizers; it starts no competing migration.
 - Community collection publication and subscriptions:
   `gemot/design_docs/moothold_docs/implementation_strategy/2026-11-01_moot_publication_plan.md`.
-- The source-size check and prek hooks: `2026-10-30_line_ceiling_plan.md`.
+- The source-size check and prek hooks: `../../archive_docs/2026-12-08/2026-10-30_line_ceiling_plan.md`.
 
 Receipts from this plan's runs belong in
 `archive_docs/receipts/2026-11-01_memory_gates_plan_receipts.md`, never in this
@@ -543,9 +543,8 @@ decided here.
 
   Links: area storage · plans P6 · summary Native redb databases migrate to file format v3 via upgrade-on-open before the crate moves past 2.x.
 
-  *Overtaken (2026-12-08): `b793dd1` (2026-11-13) moved muniment to redb 4,
-  removed the upgrade-on-open path and refuses a redb 2 file; the ruling that
-  replaces this decision is pending with Mark.*
+  *Replaced by D25 (2026-12-08): `b793dd1` (2026-11-13) moved muniment to
+  redb 4, removed the upgrade-on-open path and refuses a redb 2 file.*
 
 - **D9, the Mere half rides the p2mere 0.9 repin (2026-11-05):** Mark: "Ride
   the 0.9 repin". Eidetic main reached p2mere 0.9 (`4aaa64d`) while the family
@@ -683,6 +682,17 @@ decided here.
   part of the ruling.
 
   Links: area recall · draws on memory_gates D17 · plans S6 · summary The tooling stamp on schema seeds and browsing segments is frozen at the 0.0.3 strings so version bumps leave stored manifest bytes unchanged.
+
+- **D25, redb 4 with no migration; a redb 2 file is refused (2026-11-13,
+  recorded 2026-12-08):** Mark: "No migration, new format only". Muniment's
+  redb backend moved from redb 2 to 4 in `b793dd1`. `RedbBackend::open`
+  creates and reads file format v3, which muniment has written since D8's
+  phase 1, so existing stores open unchanged; a file in redb 2's format is
+  refused with `StoreError::Unsupported` (`crates/muniment/src/redb_backend.rs`).
+  The upgrade module, `RedbOpenOutcome`, `open_reporting` and `open_outcome`
+  were removed; no consumer used them. Replaces D8.
+
+  Links: area storage · replaces memory_gates D8 · plans P6 · summary Muniment is on redb 4 and refuses a redb 2 file instead of migrating it.
 
 ## Findings
 

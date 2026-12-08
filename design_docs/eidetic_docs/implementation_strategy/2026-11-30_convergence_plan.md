@@ -425,7 +425,7 @@ each repository skipped as dirty and each device that did not answer.
 
 ## Open questions
 
-- Y-PC now has `gcc` installed (confirmed 2026-12-02), so all six active machines build `house` natively; `prek` 0.5.12 is on all six and `prek install` ran in every clone with a hook file. Fleet `house` updates are tracked in [2026-12-02_house_fleet_and_resolved_plan.md](2026-12-02_house_fleet_and_resolved_plan.md).
+- Y-PC now has `gcc` installed (confirmed 2026-12-02), so all six active machines build `house` natively; `prek` 0.5.12 is on all six and `prek install` ran in every clone with a hook file. Fleet `house` updates are tracked in [2026-12-02_house_fleet_and_resolved_plan.md](../../archive_docs/2026-12-08/2026-12-02_house_fleet_and_resolved_plan.md).
 
 
 ## What could invalidate this plan

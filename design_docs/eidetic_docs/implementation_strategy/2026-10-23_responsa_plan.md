@@ -45,7 +45,7 @@ Decisions ("Fading", "Anchors") and Findings.
 
 ## Phases and done-conditions
 
-### A1. The answer key reruns on each toolchain bump
+### A1. The answer key reruns on each stable release
 
 The test already exists: `crates/responsa/examples/answer_key.rs`, run as
 `cargo run --release --example answer_key -- <index.scip> <truth.json>`. It
@@ -54,7 +54,7 @@ moved or removed) through the resolver against a SCIP index of isocosm at
 `afbce8a0`. The key and the probe's report are in
 `Code/testing/isocosm/anchor-probe-2026-10-20/`.
 
-Done when, for a toolchain a consumer has just moved to:
+Done when, for each stable Rust release (`responsa D2`):
 
 - the index is rebuilt with that toolchain's `rust-analyzer scip`;
 - the example judges 2,479 of 2,480 right, as on 2026-10-21 (the one miss is a
@@ -65,8 +65,9 @@ Done when, for a toolchain a consumer has just moved to:
 
 Isocosm's pin was `1.99.1` (`rust-toolchain.toml`), the toolchain
 rust-analyzer was installed for on 2026-10-20; since isocosm `ea43506f`
-(2026-11-12) it is `channel = "stable"`. The first rerun is the next
-bump of any consumer's pin.
+(2026-11-12) it is `channel = "stable"`, so every six-weekly stable release
+is a bump. Under `responsa D2` the key reruns once per stable release, and
+once for the stable isocosm moved to.
 
 ### F1. Fading marks candidates
 
@@ -85,6 +86,17 @@ Done when:
 
 F1 waits on question 1 only for the numbers. The mechanism can be built with
 them read from configuration.
+
+## Decisions
+
+- **responsa D2, the answer key reruns on each stable release (Mark,
+  2026-12-08):** "Each stable release (Recommended)", whose text was: "A1
+  reruns once per stable Rust release (every six weeks), and once now for
+  the stable isocosm moved to." Isocosm left its `1.99.1` pin for
+  `channel = "stable"` on 2026-11-12 (`ea43506f`), which made A1's trigger,
+  a consumer's toolchain bump, recur every six weeks.
+
+  Links: plans A1 · summary The SCIP answer key reruns once per stable Rust release.
 
 ## Decisions still to make
 
@@ -118,3 +130,4 @@ them read from configuration.
 
 - **2026-10-23:** opened from the decision-links plan's archive. Nothing built;
   question 1 is with the maintainer.
+- **2026-12-08:** `responsa D2`: A1 reruns once per stable release.
