@@ -5,6 +5,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Stable Personae writer binding shared by replicated domains.
+//!
+//! Two bindings stand side by side. An operation that carries a
+//! [`DerivedKeyAttestation`] binds through [`stable_writer_subject`]. An
+//! operation whose header names its persona's master key
+//! ([`NamesPersona`]) binds through that persona's signed documents, held in
+//! a directory (`dramatis/design_docs/2026-12-04_persona_document_plan.md`,
+//! D53, D55).
 
 use identity::AttestationKeys;
 use insigne::CheckFault;
@@ -61,6 +68,17 @@ pub fn stable_writer_subject(
     // The check decoded the master key, so the root is well formed.
     Ok(*checked.master())
 }
+
+/// Header extensions that say whose operation this is.
+pub trait NamesPersona {
+    /// The persona's master key, when the header names one.
+    fn persona_key(&self) -> Option<[u8; 32]>;
+}
+
+#[cfg(feature = "directory")]
+mod listed;
+#[cfg(feature = "directory")]
+pub use listed::{ListedWriter, WriterUnlisted, listed_writer, operation_writer};
 
 #[cfg(test)]
 mod tests {

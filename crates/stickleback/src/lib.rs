@@ -35,6 +35,7 @@ mod processor;
 #[cfg(test)]
 mod prune_proof;
 mod receipt;
+mod signer;
 mod store;
 mod writer;
 
@@ -94,7 +95,10 @@ pub use receipt::{
     write_drop_receipt,
 };
 pub use store::{BlobGcReport, MunimentStore};
-pub use writer::{WriterBindingError, stable_writer_subject};
+pub use signer::{SigningRefusal, sign_elsewhere};
+#[cfg(feature = "directory")]
+pub use writer::{ListedWriter, WriterUnlisted, listed_writer, operation_writer};
+pub use writer::{NamesPersona, WriterBindingError, stable_writer_subject};
 
 /// Crate version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

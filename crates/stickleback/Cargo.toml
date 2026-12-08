@@ -25,6 +25,12 @@ workspace = true
 [lib]
 path = "src/lib.rs"
 
+[features]
+# Resolving an operation's writer through a directory of verified persona
+# and device documents (`writer::listed_writer`). Off by default: it brings
+# insigne's document tree.
+directory = ["insigne/document"]
+
 [dependencies]
 p2panda-core = { package = "p2mere-core", version = ">=0.13.0" }
 futures-util = "0.3"
