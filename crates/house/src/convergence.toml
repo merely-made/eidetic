@@ -52,6 +52,14 @@ by = "Mark, 2026-11-30 (convergence D12): \"Grant until upstream moves\""
 until = "servo and its crates (0.8.0, their latest) move to accesskit 0.25"
 
 [[grant]]
+repo = "isocosm"
+crate = "winit"
+version = "0.30.13"
+workspaces = ["eponym", "mesocosm"]
+by = "Mark, 2026-11-30 (convergence D18): \"Grant until the fold\""
+until = "eponym and mesocosm fold into Isocosm and move to Cambium's winit with eponym-client, mesocosm-genet and the kiss3d fork"
+
+[[grant]]
 repo = "wgpu-graft"
 crate = "taffy"
 version = "0.13.0"
