@@ -245,6 +245,12 @@ set", "Family crates, one source" (Mere's one-version plan D10, D13, D14,
   runs after the check: duplicates are this check's, so cargo-deny allows
   them, and a stale skip row there only warns. A workspace with no
   `deny.toml` runs no cargo-deny.
+- **Split locks** (D25). A `Cargo.lock` that holds one git source at two
+  revisions fails the run with one line per source: the revisions and the
+  packages at each. A fresh resolve never writes such a lock; a scoped
+  `cargo update -p` does, cargo still builds from it, and cargo-deny
+  panics reading it, so no cargo-deny runs for that workspace. `cargo
+  update -p` on the packages left behind puts the source at one revision.
 - **Targets** (D23). Each pass runs once per target, so a split only one
   build could link fails and one spread across platforms does not: x86_64
   Windows, aarch64 and x86_64 macOS, x86_64 Linux, and wasm32 when a

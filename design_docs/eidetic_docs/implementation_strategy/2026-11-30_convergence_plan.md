@@ -1,7 +1,7 @@
 # Convergence plan: house checks the convergence set and writes the watch list
 
 **Status (2026-12-08):** in progress (Mark: "We can do the plan"). The
-forks are answered (D1 to D24). P0 to P3 are done: every family repository runs the convergence hook and carries its watch list (see Progress). P4's weekly session has run: the inaugural run on 2026-11-30 and the first Sunday run on 2026-12-06 pushed their watch lists. Whether the device-version part of P4's done-condition was met is not recorded. Ahead of P4, the fleet was
+forks are answered (D1 to D25). P0 to P3 are done: every family repository runs the convergence hook and carries its watch list (see Progress). P4's weekly session has run: the inaugural run on 2026-11-30 and the first Sunday run on 2026-12-06 pushed their watch lists. Whether the device-version part of P4's done-condition was met is not recorded. Ahead of P4, the fleet was
 brought level by hand that day: `house` on T-PC, S-PC, Q-PC, the M4 and Y-PC,
 clean checkouts fast-forwarded, and 19 clean merged worktrees and 28 merged
 branches removed on T-PC and Q-PC.
@@ -285,6 +285,28 @@ All measurements are at each repository's `origin/main` on 2026-11-30
   28, and replacing 30.
 
   Links: refines convergence D19, convergence D21 · summary wgpu-cue is capped at 30; the family moves to 31 after vello and cubecl, adding a wgpu-31 row.
+
+- **convergence D25, a split lock fails the check (Mark, 2026-12-08):**
+  Turnstone's lock at `91b2df63` held wgpu-graft's `grafting` at `0937f16c`
+  and `grafting-servo`, which depends on it, at `9863cace`. Cargo built from
+  it; cargo-deny panicked ("unable to locate" a feature), which failed the
+  hook without naming the cause, and `house resolved record` had carried the
+  lock to other checkouts in that commit's note. Whether cargo-deny panics on
+  every such lock was not measured when the question was put. "Fail, skip
+  cargo-deny (Recommended)": when the lock beside a
+  manifest holds one git source at two revisions, `house convergence` prints
+  one line per source (the revisions and the packages at each), fails, and
+  runs no cargo-deny for that workspace. A `branch` and a `rev` of one
+  repository are two sources to cargo and are not compared. Against printing
+  the line as a note and running cargo-deny as before, and against also
+  refusing to record such a lock in `house resolved record`. Measured
+  afterwards on a local two-crate repository locked at two commits:
+  cargo-deny alone printed "bans ok", so the panic is not universal and
+  this check fails locks cargo-deny lets through, as the option said; and
+  `cargo tree` labelled both packages with one revision while the lock
+  named two, so what cargo reports building is not what the lock records.
+
+  Links: refines convergence D1 · summary A lock holding one git source at two revisions fails house convergence with one line, in place of cargo-deny's panic.
 
 ## Findings (2026-11-30)
 
@@ -579,3 +601,8 @@ each repository skipped as dirty and each device that did not answer.
   Eastern (Eidetic `b3476fc`, Genet `244a7bc27f7`). The run reports and
   each device's `house` version were not read for this entry, so the rest
   of P4's done-condition is unconfirmed.
+- 2026-12-08, D25: `house convergence` reads the lock beside each manifest
+  and fails on one git source at two revisions, in place of cargo-deny
+  (`crates/house/src/convergence/split.rs`). Run against Turnstone's lock
+  recorded at `91b2df63`, it names wgpu-graft, both revisions and their
+  packages.

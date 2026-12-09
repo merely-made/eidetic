@@ -7,7 +7,8 @@
 //! `convergence.toml`, compiled in. Any other duplicate passes; `--all`
 //! prints every duplicated crate and its versions, one per line. Where a
 //! workspace keeps a `deny.toml`, cargo-deny's other bans (wrappers, denied
-//! crates) run against it too, with duplicates allowed.
+//! crates) run against it too, with duplicates allowed. A lock holding one
+//! git source at two revisions fails in their place (`split`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -508,7 +509,15 @@ pub fn run(args: &[String]) -> ExitCode {
         for note in notes(dir) {
             eprintln!("house convergence: {note}");
         }
-        if let Err(e) = other_bans(Path::new(manifest)) {
+        // cargo-deny panics on a split lock, so the split is the finding.
+        let splits = split::lines(Path::new(manifest));
+        for line in &splits {
+            eprintln!("house convergence: {line}");
+            failed = true;
+        }
+        if splits.is_empty()
+            && let Err(e) = other_bans(Path::new(manifest))
+        {
             eprintln!("house convergence: {e}");
             failed = true;
         }
@@ -526,6 +535,7 @@ pub fn run(args: &[String]) -> ExitCode {
 }
 
 pub mod rows;
+pub mod split;
 
 #[cfg(test)]
 mod tests;
