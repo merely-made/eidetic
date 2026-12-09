@@ -22,8 +22,9 @@ use p2panda_core::traits::Extensions;
 use super::Writer;
 use crate::signer::{SigningRefusal, sign_elsewhere};
 
-/// A writer key: its public half, and a signer for it.
-pub trait WriterKey {
+/// A writer key: its public half, and a signer for it. Shared across
+/// threads, so a future holding one stays `Send`.
+pub trait WriterKey: Send + Sync {
     /// The writer key: the operation's signer.
     fn public_key(&self) -> [u8; 32];
 
