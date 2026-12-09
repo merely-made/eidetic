@@ -80,4 +80,7 @@ pub enum EditionError {
     /// The log's sequence space is exhausted.
     #[error("edition sequence is exhausted")]
     SequenceExhausted,
+    /// The log key, held elsewhere, made no signature.
+    #[error("the edition signer refused: {0}")]
+    Refused(String),
 }

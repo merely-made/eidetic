@@ -15,6 +15,7 @@ use super::{
     check_edition_operation,
 };
 use crate::causal::{CausalEntry, CausalError, author_head, causal_projection};
+use crate::writer::{WriterKey, header_by};
 
 /// One verified edition.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,15 +134,40 @@ pub fn verify_edition_chain(
 
 /// Signs the next edition of one log.
 pub struct EditionWriter {
-    key: SigningKey,
+    key: LogKey,
     next: u32,
     backlink: Option<Hash>,
     limits: EditionLimits,
 }
 
+/// The log key, in this process or held where it signs (dramatis persona
+/// document D92).
+enum LogKey {
+    InProcess(SigningKey),
+    Elsewhere(Box<dyn WriterKey>),
+}
+
+impl LogKey {
+    fn public(&self) -> [u8; 32] {
+        match self {
+            Self::InProcess(key) => *key.verifying_key().as_bytes(),
+            Self::Elsewhere(key) => key.public_key(),
+        }
+    }
+}
+
 impl EditionWriter {
     /// Start a new log. Its first edition may name a fork source.
     pub fn new(key: SigningKey) -> Self {
+        Self::starting(LogKey::InProcess(key))
+    }
+
+    /// Start a new log whose key signs where it is kept.
+    pub fn elsewhere(key: Box<dyn WriterKey>) -> Self {
+        Self::starting(LogKey::Elsewhere(key))
+    }
+
+    fn starting(key: LogKey) -> Self {
         Self {
             key,
             next: 0,
@@ -155,7 +181,22 @@ impl EditionWriter {
     /// # Errors
     /// Fails if the chain belongs to another key or its sequence is exhausted.
     pub fn resume(key: SigningKey, chain: &EditionChain) -> Result<Self, EditionError> {
-        let public = *key.verifying_key().as_bytes();
+        Self::resuming(LogKey::InProcess(key), chain)
+    }
+
+    /// Continue a verified log whose key signs where it is kept.
+    ///
+    /// # Errors
+    /// As [`EditionWriter::resume`].
+    pub fn resume_elsewhere(
+        key: Box<dyn WriterKey>,
+        chain: &EditionChain,
+    ) -> Result<Self, EditionError> {
+        Self::resuming(LogKey::Elsewhere(key), chain)
+    }
+
+    fn resuming(key: LogKey, chain: &EditionChain) -> Result<Self, EditionError> {
+        let public = key.public();
         if public != chain.key {
             return Err(EditionError::WrongAuthor);
         }
@@ -174,18 +215,28 @@ impl EditionWriter {
         })
     }
 
+    /// The log key.
+    pub fn public_key(&self) -> [u8; 32] {
+        self.key.public()
+    }
+
     /// Sign and return the next edition.
     ///
     /// # Errors
-    /// Refuses a body that breaks the record rules for its position.
+    /// Refuses a body that breaks the record rules for its position, or
+    /// a key held elsewhere that made no signature.
     pub fn append(&mut self, body: &EditionBody) -> Result<EditionOperation, EditionError> {
         let bytes = body.encode(self.limits)?;
         let payload = Body::from_bytes(&bytes);
-        let header = Header::builder()
+        let builder = Header::builder()
             .body(payload.as_bytes())
             .seq_num(self.next)
-            .backlink(self.backlink)
-            .build(&self.key, EditionExt::default());
+            .backlink(self.backlink);
+        let header = match &self.key {
+            LogKey::InProcess(key) => builder.build(key, EditionExt::default()),
+            LogKey::Elsewhere(key) => header_by(key.as_ref(), builder, EditionExt::default())
+                .map_err(|refusal| EditionError::Refused(refusal.to_string()))?,
+        };
         let operation = EditionOperation {
             hash: header.hash(),
             header,

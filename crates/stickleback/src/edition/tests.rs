@@ -215,3 +215,45 @@ fn writer_resumes_a_verified_chain() {
         Some(EditionError::WrongAuthor)
     );
 }
+
+struct Refusing([u8; 32]);
+
+impl crate::writer::WriterKey for Refusing {
+    fn public_key(&self) -> [u8; 32] {
+        self.0
+    }
+
+    fn sign(&self, _: &[u8]) -> Result<[u8; 64], crate::SigningRefusal> {
+        Err(crate::SigningRefusal::Refused("locked".into()))
+    }
+}
+
+#[test]
+fn a_key_held_elsewhere_writes_the_same_log_and_its_refusal_stops_it() {
+    let seed = [0x5e; 32];
+    let in_process = log(&SigningKey::from_bytes(&seed), 3);
+    let held = identity::Ed25519Keypair::from_seed(seed);
+    let public = held.public_key().to_bytes();
+    let mut writer = EditionWriter::elsewhere(Box::new(held));
+    assert_eq!(writer.public_key(), public);
+    let elsewhere: Vec<_> = (1..=3)
+        .map(|seed| writer.append(&snapshot_body(seed)).unwrap())
+        .collect();
+    // Ed25519 is deterministic: the same key signs the same log.
+    assert_eq!(elsewhere, in_process);
+    let chain = verify_edition_chain(&public, &elsewhere, EditionLimits::default()).unwrap();
+
+    let mut resumed =
+        EditionWriter::resume_elsewhere(Box::new(identity::Ed25519Keypair::from_seed(seed)), &chain)
+            .unwrap();
+    assert!(resumed.append(&snapshot_body(4)).is_ok());
+    assert_eq!(
+        EditionWriter::resume_elsewhere(Box::new(Refusing([1; 32])), &chain).err(),
+        Some(EditionError::WrongAuthor)
+    );
+    let mut locked = EditionWriter::resume_elsewhere(Box::new(Refusing(public)), &chain).unwrap();
+    assert!(matches!(
+        locked.append(&snapshot_body(4)),
+        Err(EditionError::Refused(reason)) if reason.contains("locked")
+    ));
+}
