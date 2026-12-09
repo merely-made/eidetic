@@ -21,14 +21,13 @@ impl GroupSession {
             let attestation = identity
                 .attest_derived_key(&salt)
                 .map_err(|error| GroupSessionError::Identity(error.to_string()))?;
-            let signer = identity
-                .derive_keypair(&salt)
+            // Signed where the provider keeps the key (dramatis persona
+            // document D92).
+            let (_, signature) = identity
+                .sign_derived(&salt, &bundle.identity_signing_bytes())
                 .map_err(|error| GroupSessionError::Identity(error.to_string()))?;
             bundle.attestation = Some(attestation);
-            bundle.identity_signature = signer
-                .sign(&bundle.identity_signing_bytes())
-                .to_bytes()
-                .to_vec();
+            bundle.identity_signature = signature.to_vec();
             bundle.personae_root()
         })
     }

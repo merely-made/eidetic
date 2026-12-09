@@ -14,7 +14,7 @@ use crate::{GroupCryptoError, GroupPrekeyBundle};
 const GROUP: GroupSessionId = GroupSessionId([0x4b; 32]);
 
 struct Member {
-    identity: InMemoryProvider,
+    identity: Arc<InMemoryProvider>,
     backend: MemoryBackend,
     lane: GroupKeyLane<MemoryBackend>,
     session: GroupSession,
@@ -24,10 +24,10 @@ struct Member {
 
 impl Member {
     fn new(seed: u8) -> (Self, GroupPrekeyBundle) {
-        let identity = InMemoryProvider::from_seed([seed; 32]);
+        let identity = Arc::new(InMemoryProvider::from_seed([seed; 32]));
         let backend = MemoryBackend::new();
-        let lane = GroupKeyLane::for_identity(backend.clone(), GROUP, &identity).unwrap();
-        let (session, prekey) = GroupSession::new(GROUP, &identity).unwrap();
+        let lane = GroupKeyLane::for_identity(backend.clone(), GROUP, identity.clone()).unwrap();
+        let (session, prekey) = GroupSession::new(GROUP, identity.as_ref()).unwrap();
         let persisted = session.to_bytes().unwrap();
         let member = Self {
             identity,
@@ -285,7 +285,7 @@ fn a_reopened_store_does_not_reprocess_frames() {
         persisted,
         ..
     } = f.b;
-    let lane = GroupKeyLane::for_identity(backend, GROUP, &identity).unwrap();
+    let lane = GroupKeyLane::for_identity(backend, GROUP, identity.clone()).unwrap();
     let mut session = GroupSession::from_bytes(&persisted).unwrap();
     let reopened =
         block_on(lane.drain_ready(&mut session, |_| Ok::<_, GroupSessionError>(()))).unwrap();
@@ -293,7 +293,7 @@ fn a_reopened_store_does_not_reprocess_frames() {
     assert_eq!(session.open(&after).unwrap(), b"after reopen");
 
     // Positive control: without settled marks the same records are judged.
-    let unmarked = GroupKeyLane::for_identity(MemoryBackend::new(), GROUP, &identity).unwrap();
+    let unmarked = GroupKeyLane::for_identity(MemoryBackend::new(), GROUP, identity.clone()).unwrap();
     for operation in f.adds.iter().chain([&removal, &rotation]) {
         block_on(unmarked.accept(operation)).unwrap();
     }
@@ -333,7 +333,7 @@ fn failed_persist_can_retry_same_live_session_before_settling() {
     let Member {
         identity, backend, ..
     } = f.b;
-    let lane = GroupKeyLane::for_identity(backend, GROUP, &identity).unwrap();
+    let lane = GroupKeyLane::for_identity(backend, GROUP, identity.clone()).unwrap();
     let mut reopened = GroupSession::from_bytes(&saved).unwrap();
     let drain =
         block_on(lane.drain_ready(&mut reopened, |_| Ok::<_, GroupSessionError>(()))).unwrap();

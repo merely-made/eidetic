@@ -16,7 +16,9 @@
 use std::fmt;
 use std::sync::Arc;
 
-use identity::{Ed25519Keypair, Ed25519PublicKey, Ed25519Signature};
+use identity::{
+    Ed25519Keypair, Ed25519PublicKey, Ed25519Signature, IdentityError, IdentityProvider,
+};
 use p2panda_core::Header;
 use p2panda_core::operation::Builder;
 use p2panda_core::traits::Extensions;
@@ -43,6 +45,32 @@ impl Writer {
             persona: None,
             sign: Arc::new(move |bytes| Ok(held.sign(bytes).to_bytes())),
         }
+    }
+
+    /// A writer whose key `provider` derives under `salt` and signs with
+    /// wherever it holds it: in custody the key never leaves (dramatis
+    /// persona document D92). Like [`Writer::in_process`], it names no
+    /// persona: a derived key is attested, not listed.
+    ///
+    /// # Errors
+    ///
+    /// The provider's, reading the public half.
+    pub fn derived(
+        provider: Arc<dyn IdentityProvider>,
+        salt: &[u8],
+    ) -> Result<Self, IdentityError> {
+        let public = provider.derived_public_key(salt)?.to_bytes();
+        let salt = salt.to_vec();
+        Ok(Self {
+            public,
+            persona: None,
+            sign: Arc::new(move |bytes| {
+                provider
+                    .sign_derived(&salt, bytes)
+                    .map(|(_, signature)| signature)
+                    .map_err(|error| error.to_string())
+            }),
+        })
     }
 
     /// A writer whose key is held elsewhere, acting for the persona with
@@ -172,5 +200,55 @@ mod tests {
             .build(&SigningKey::from_bytes(&seed), Ext { topic: 2 });
         assert_eq!(made.hash(), direct.hash());
         assert_eq!(made.verifying_key.as_bytes(), &writer.public_key());
+    }
+
+    /// A provider that signs and never releases, as custody (D92).
+    struct Keeps(identity::InMemoryProvider);
+
+    impl IdentityProvider for Keeps {
+        fn master_public_key(&self) -> Ed25519PublicKey {
+            self.0.master_public_key()
+        }
+
+        fn derive_keypair(&self, _: &[u8]) -> Result<Ed25519Keypair, IdentityError> {
+            Err(IdentityError::DerivationFailed("never released".into()))
+        }
+
+        fn attest_derived_key(
+            &self,
+            salt: &[u8],
+        ) -> Result<insigne::DerivedKeyAttestation, IdentityError> {
+            self.0.attest_derived_key(salt)
+        }
+
+        fn derived_public_key(&self, salt: &[u8]) -> Result<Ed25519PublicKey, IdentityError> {
+            self.0.derived_public_key(salt)
+        }
+
+        fn sign_derived(
+            &self,
+            salt: &[u8],
+            message: &[u8],
+        ) -> Result<([u8; 32], [u8; 64]), IdentityError> {
+            self.0.sign_derived(salt, message)
+        }
+    }
+
+    /// A derived writer signs where its provider keeps the key, names no
+    /// persona, and builds the header its key would.
+    #[test]
+    fn a_derived_writer_signs_without_a_release() {
+        let inner = identity::InMemoryProvider::from_seed([7; 32]);
+        let key = inner.derive_keypair(b"lane").unwrap();
+        let writer = Writer::derived(Arc::new(Keeps(inner)), b"lane").unwrap();
+        assert_eq!(writer.public_key(), key.public_key().to_bytes());
+        assert_eq!(writer.persona(), None);
+        let made = writer
+            .header(Header::builder().body(b"body"), Ext { topic: 3 })
+            .unwrap();
+        let direct = Writer::in_process(&key)
+            .header(Header::builder().body(b"body"), Ext { topic: 3 })
+            .unwrap();
+        assert_eq!(made.hash(), direct.hash());
     }
 }

@@ -33,12 +33,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
 
 use identity::{IdentityError, IdentityProvider};
 use insigne::DerivedKeyAttestation;
 use muniment::{Backend, StoreError, WriteOp};
 use p2panda_core::cbor::{decode_cbor, decode_cbor_strict, encode_cbor};
-use p2panda_core::{Body, Hash, Header, Operation, SigningKey, Topic, VerifyingKey};
+use p2panda_core::{Body, Hash, Header, Operation, Topic, VerifyingKey};
 use p2panda_store::topics::TopicStore;
 use serde::{Deserialize, Serialize};
 use serde_bytes::ByteBuf;
@@ -50,7 +51,7 @@ use crate::{
     GroupSessionId, GroupSessionProcess, JoinError, MunimentStore, OperationPolicy,
     OperationProcessor, ProcessError, Reject, StoreTarget, WriterBindingError, author_head,
     causal_projection, decode_operation_record, observed_frontier, operation_record,
-    stable_writer_subject, validate_causal_metadata,
+    SigningRefusal, Writer, stable_writer_subject, validate_causal_metadata,
 };
 
 /// A session the lane can drain frames into. [`GroupSession`] (the durable
@@ -185,6 +186,8 @@ pub enum GroupKeyLaneError {
     WriterBinding(#[from] WriterBindingError),
     #[error("identity provider attested a different stable Personae root")]
     RootMismatch,
+    #[error(transparent)]
+    Signing(#[from] SigningRefusal),
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error(transparent)]
@@ -452,7 +455,7 @@ async fn release_parked<B: Backend>(
 pub struct GroupKeyLane<B: Backend + Clone> {
     store: MunimentStore<B, GroupKeyExt>,
     group: GroupSessionId,
-    signing_seed: [u8; 32],
+    writer: Writer,
     stable_author: [u8; 32],
     attestation: DerivedKeyAttestation,
     limits: GroupKeyLimits,

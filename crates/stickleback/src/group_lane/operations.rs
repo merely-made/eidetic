@@ -7,24 +7,26 @@
 use super::*;
 
 impl<B: Backend + Clone> GroupKeyLane<B> {
-    /// Replica writing under this group's Personae-derived key.
-    pub fn for_identity<P: IdentityProvider + ?Sized>(
+    /// Replica writing under this group's Personae-derived key, signed
+    /// where `identity` keeps it (dramatis persona document D92).
+    pub fn for_identity(
         backend: B,
         group: GroupSessionId,
-        identity: &P,
+        identity: Arc<dyn IdentityProvider>,
     ) -> Result<Self, GroupKeyLaneError> {
         let salt = group_key_writer_salt(group);
-        let keypair = identity.derive_keypair(&salt)?;
         let attestation = identity.attest_derived_key(&salt)?;
+        let master = identity.master_public_key().to_bytes();
+        let writer = Writer::derived(identity, &salt)?;
         let stable_author =
-            stable_writer_subject(keypair.public_key().to_bytes(), Some(&attestation), &salt)?;
-        if stable_author != identity.master_public_key().to_bytes() {
+            stable_writer_subject(writer.public_key(), Some(&attestation), &salt)?;
+        if stable_author != master {
             return Err(GroupKeyLaneError::RootMismatch);
         }
         Ok(Self {
             store: MunimentStore::new(backend),
             group,
-            signing_seed: keypair.to_seed(),
+            writer,
             stable_author,
             attestation,
             limits: GroupKeyLimits::default(),
@@ -77,8 +79,8 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
     ) -> Result<Operation<GroupKeyExt>, GroupKeyLaneError> {
         let entries = causal_entries(&load_operations(&self.store, self.group).await?);
         let parents = observed_frontier(&entries)?;
-        let author = SigningKey::from_bytes(&self.signing_seed).verifying_key();
-        let (seq_num, backlink) = author_head(&entries, *author.as_bytes(), &GROUP_KEY_LOG)?;
+        let author = self.writer.public_key();
+        let (seq_num, backlink) = author_head(&entries, author, &GROUP_KEY_LOG)?;
         let operation = self.build_operation(
             dispatch,
             self.attestation.clone(),
@@ -111,17 +113,16 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
             author_attestation,
         };
         let body_bytes = encode_cbor(&record).map_err(wire)?;
-        let header = Header::builder()
-            .body(&body_bytes)
-            .seq_num(seq_num)
-            .backlink(backlink.map(Hash::from))
-            .build(
-                &SigningKey::from_bytes(&self.signing_seed),
-                GroupKeyExt {
-                    group: self.group.0,
-                    parents,
-                },
-            );
+        let header = self.writer.header(
+            Header::builder()
+                .body(&body_bytes)
+                .seq_num(seq_num)
+                .backlink(backlink.map(Hash::from)),
+            GroupKeyExt {
+                group: self.group.0,
+                parents,
+            },
+        )?;
         Ok(Operation {
             hash: header.hash(),
             header,
