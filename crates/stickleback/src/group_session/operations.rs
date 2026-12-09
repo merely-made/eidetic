@@ -16,51 +16,21 @@ impl GroupSession {
         let rng = Rng::default();
         let identity_secret = SecretKey::from_rng(&rng)
             .map_err(|error| GroupSessionError::Engine(error.to_string()))?;
-        let keys = KeyManager::init(&identity_secret)
-            .map_err(|error| GroupSessionError::Engine(error.to_string()))?;
-        let keys = KeyManager::rotate_prekey(keys, Lifetime::default(), &rng)
-            .map_err(|error| GroupSessionError::Engine(error.to_string()))?;
-        let prekey = KeyManager::prekey_bundle(&keys)
-            .map_err(|error| GroupSessionError::Engine(error.to_string()))?;
-        let member = GroupRecipientId(prekey.identity_key().to_bytes());
-        let payload =
-            encode_cbor(&prekey).map_err(|error| GroupSessionError::Encode(error.to_string()))?;
-        let salt = group_prekey_identity_salt(group);
-        let attestation = identity
-            .attest_derived_key(&salt)
-            .map_err(|error| GroupSessionError::Identity(error.to_string()))?;
-        let signer = identity
-            .derive_keypair(&salt)
-            .map_err(|error| GroupSessionError::Identity(error.to_string()))?;
-        let mut public_bundle = GroupPrekeyBundle {
-            version: GROUP_PREKEY_VERSION,
-            group,
-            recipient: member,
-            payload,
-            attestation,
-            identity_signature: Vec::new(),
-        };
-        public_bundle.identity_signature = signer
-            .sign(&public_bundle.identity_signing_bytes())
-            .to_bytes()
-            .to_vec();
-        let personae_root = public_bundle.personae_root()?;
-        let pki = KeyRegistry::add_longterm_bundle(KeyRegistry::init(), member, prekey)
-            .map_err(|error| GroupSessionError::Engine(error.to_string()))?;
-        let dcgka = Dcgka::init(member, keys, pki, OrderedMembership::init(member));
-        let session = Self {
-            version: GROUP_SESSION_VERSION,
-            group,
-            member,
-            personae_root,
-            dcgka: Some(dcgka),
-            keyring: DataKeyring::new(),
-            next_local_sequence: 0,
-            next_remote_sequence: BTreeMap::new(),
-            prekey_digests: BTreeMap::from([(member, public_bundle.digest()?)]),
-            prekey_roots: BTreeMap::from([(member, personae_root)]),
-        };
-        Ok((session, public_bundle))
+        Self::seated(group, &identity_secret, &rng, |bundle| {
+            let salt = group_prekey_identity_salt(group);
+            let attestation = identity
+                .attest_derived_key(&salt)
+                .map_err(|error| GroupSessionError::Identity(error.to_string()))?;
+            let signer = identity
+                .derive_keypair(&salt)
+                .map_err(|error| GroupSessionError::Identity(error.to_string()))?;
+            bundle.attestation = Some(attestation);
+            bundle.identity_signature = signer
+                .sign(&bundle.identity_signing_bytes())
+                .to_bytes()
+                .to_vec();
+            bundle.personae_root()
+        })
     }
 
     pub fn group(&self) -> GroupSessionId {
@@ -128,13 +98,31 @@ impl GroupSession {
     /// Register a cryptographically bound pre-key only after the containing
     /// domain has established that its Personae root is eligible to join.
     pub fn register_prekey(&mut self, bundle: &GroupPrekeyBundle) -> Result<(), GroupSessionError> {
-        if bundle.group != self.group {
-            return Err(GroupSessionError::WrongGroup {
-                expected: self.group,
-                actual: bundle.group,
-            });
+        self.same_group(bundle)?;
+        if bundle.version == GROUP_PREKEY_LISTED_VERSION {
+            return Err(GroupSessionError::ListedPrekey);
         }
         let (decoded, personae_root) = bundle.decode_bundle()?;
+        self.register(bundle, decoded, personae_root)
+    }
+
+    pub(super) fn same_group(&self, bundle: &GroupPrekeyBundle) -> Result<(), GroupSessionError> {
+        if bundle.group == self.group {
+            return Ok(());
+        }
+        Err(GroupSessionError::WrongGroup {
+            expected: self.group,
+            actual: bundle.group,
+        })
+    }
+
+    /// Bind a verified pre-key to the root it stands under.
+    pub(super) fn register(
+        &mut self,
+        bundle: &GroupPrekeyBundle,
+        decoded: LongTermKeyBundle,
+        personae_root: [u8; 32],
+    ) -> Result<(), GroupSessionError> {
         let digest = bundle.digest()?;
         if let Some(existing) = self.prekey_digests.get(&bundle.recipient) {
             return if existing == &digest {

@@ -11,6 +11,8 @@
 //! passing it here. Recipient ids are derived from the DCGKA identity key,
 //! while a group-scoped Personae-derived key signs that recipient and its
 //! pre-key bundle. A host therefore cannot relabel either half of the binding.
+//! A listed device's writer signs its recipient and the persona it names in
+//! place of an attestation; its device document does the rest (`listed`).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::convert::Infallible;
@@ -39,6 +41,8 @@ use crate::{DataKeyring, GroupCiphertext, GroupCryptoError};
 
 const GROUP_SESSION_VERSION: u16 = 1;
 const GROUP_PREKEY_VERSION: u16 = 1;
+/// A listed device's pre-key: no attestation, a persona and its writer.
+const GROUP_PREKEY_LISTED_VERSION: u16 = 2;
 pub(crate) const GROUP_CONTROL_VERSION: u16 = 1;
 pub(crate) const GROUP_DIRECT_VERSION: u16 = 1;
 const GROUP_PREKEY_IDENTITY_DOMAIN: &[u8] = b"stickleback/group-prekey-identity/v1";
@@ -242,12 +246,22 @@ pub struct GroupPrekeyBundle {
     pub group: GroupSessionId,
     pub recipient: GroupRecipientId,
     payload: Vec<u8>,
-    attestation: DerivedKeyAttestation,
+    /// An attested pre-key's proof; absent from a listed one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    attestation: Option<DerivedKeyAttestation>,
+    /// The persona master key a listed pre-key names; absent, an attested
+    /// pre-key keeps its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    persona: Option<[u8; 32]>,
+    /// The writer key that signed a listed pre-key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    author: Option<[u8; 32]>,
     identity_signature: Vec<u8>,
 }
 
 impl GroupPrekeyBundle {
     /// Personae root that authenticated this group recipient and pre-key.
+    /// A listed pre-key proves none: [`Self::listed_seat`] and a directory do.
     pub fn personae_root(&self) -> Result<[u8; 32], GroupSessionError> {
         self.verify_identity()
     }
@@ -264,9 +278,11 @@ impl GroupPrekeyBundle {
     }
 
     fn decode_bundle(&self) -> Result<(LongTermKeyBundle, [u8; 32]), GroupSessionError> {
-        if self.version != GROUP_PREKEY_VERSION {
-            return Err(GroupSessionError::UnsupportedPrekeyVersion(self.version));
-        }
+        let listed = match self.version {
+            GROUP_PREKEY_VERSION => false,
+            GROUP_PREKEY_LISTED_VERSION => true,
+            other => return Err(GroupSessionError::UnsupportedPrekeyVersion(other)),
+        };
         let bundle: LongTermKeyBundle = decode_cbor_strict(self.payload.as_slice())
             .map_err(|error| GroupSessionError::Decode(error.to_string()))?;
         let derived = GroupRecipientId(bundle.identity_key().to_bytes());
@@ -276,14 +292,23 @@ impl GroupPrekeyBundle {
                 derived,
             });
         }
-        let root = self.verify_identity()?;
+        // A listed pre-key's root is the persona its writer signed for.
+        let root = if listed {
+            self.verify_seat()?
+        } else {
+            self.verify_identity()?
+        };
         Ok((bundle, root))
     }
 
     fn verify_identity(&self) -> Result<[u8; 32], GroupSessionError> {
+        let attestation = match (self.version, &self.attestation, self.persona, self.author) {
+            (GROUP_PREKEY_VERSION, Some(attestation), None, None) => attestation,
+            (GROUP_PREKEY_LISTED_VERSION, ..) => return Err(GroupSessionError::ListedPrekey),
+            _ => return Err(GroupSessionError::InvalidPrekeyBindings),
+        };
         let salt = group_prekey_identity_salt(self.group);
-        let attestation = self
-            .attestation
+        let attestation = attestation
             .check(&salt)
             .map_err(GroupSessionError::InvalidPersonaeAttestation)?;
         let root = *attestation.master();
@@ -488,6 +513,17 @@ pub enum GroupSessionError {
     InvalidPersonaeSignature,
     #[error("group session has inconsistent pre-key identity bindings")]
     InvalidPrekeyBindings,
+    /// A listed pre-key proves no root; its persona comes from a directory.
+    #[error("a listed pre-key names its persona through a directory, not an attestation")]
+    ListedPrekey,
+    #[error("listed pre-key is not signed by the writer it names")]
+    InvalidSeatSignature,
+    #[error("a listed seat needs a writer that names its persona")]
+    WriterNamesNoPersona,
+    #[error("the writer made no signature for its seat: {0}")]
+    Signing(String),
+    #[error("listed pre-key for {seat} names another persona than the directory gave")]
+    SeatPersonaMismatch { seat: GroupRecipientId },
     #[error("authenticated Personae root does not own control author {author}")]
     ControlAuthorRootMismatch { author: GroupRecipientId },
     #[error("Personae identity boundary: {0}")]
@@ -541,6 +577,14 @@ pub enum GroupSessionError {
 #[cfg(test)]
 #[path = "group_session/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "group_session/listed_tests.rs"]
+mod listed_tests;
+
+#[path = "group_session/listed.rs"]
+mod listed;
+pub use listed::ListedSeat;
 
 #[path = "group_session/operations.rs"]
 mod operations;

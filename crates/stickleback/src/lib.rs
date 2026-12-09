@@ -76,7 +76,7 @@ pub use group_lane::{
 pub use group_session::{
     GroupControlAction, GroupControlFrame, GroupControlId, GroupDirectFrame, GroupPrekeyBundle,
     GroupRecipientId, GroupSession, GroupSessionDispatch, GroupSessionError, GroupSessionId,
-    GroupSessionProcess,
+    GroupSessionProcess, ListedSeat,
 };
 pub use lane::{JoinError, lane_id};
 pub use object_stream::{
