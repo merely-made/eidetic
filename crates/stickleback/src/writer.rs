@@ -75,10 +75,15 @@ pub trait NamesPersona {
     fn persona_key(&self) -> Option<[u8; 32]>;
 }
 
+mod handle;
+pub use handle::Writer;
+
 #[cfg(feature = "directory")]
 mod listed;
 #[cfg(feature = "directory")]
-pub use listed::{ListedWriter, WriterUnlisted, listed_writer, operation_writer};
+pub use listed::{
+    ListedWriter, PresentationFault, WriterUnlisted, listed_writer, operation_writer, presents,
+};
 
 #[cfg(test)]
 mod tests {

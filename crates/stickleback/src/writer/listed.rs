@@ -98,5 +98,64 @@ pub fn operation_writer<E: NamesPersona>(
     listed_writer(directory, &master, operation.header.verifying_key.as_bytes())
 }
 
+/// Why presented documents were refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PresentationFault {
+    /// The operation's header names no persona.
+    #[error("the presenting operation names no persona")]
+    Unnamed,
+    /// A document does not verify, or the device document does not stand
+    /// under the persona document.
+    #[error("the presented documents do not verify")]
+    Unverified,
+    /// The persona document is not the one the header names.
+    #[error("the presented persona is not the one the operation names")]
+    OtherPersona,
+    /// The device document does not list the operation's author as an
+    /// author key, or lists it more than once.
+    #[error("the presented device document does not list the author")]
+    AuthorUnlisted,
+}
+
+impl PresentationFault {
+    /// Stable refusal code for domain admission receipts.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Unnamed => "device-documents-unnamed",
+            Self::Unverified => "invalid-device-documents",
+            Self::OtherPersona => "device-documents-other-persona",
+            Self::AuthorUnlisted => "device-documents-unlisted-author",
+        }
+    }
+}
+
+/// Whether `author`'s operation, whose header names `named`, presents a
+/// persona document and a device document that verify, are that persona's,
+/// and list `author` as an author key (D53, D75). The two documents are
+/// judged alone: nothing held elsewhere makes a presentation stand.
+///
+/// # Errors
+///
+/// [`PresentationFault`].
+pub fn presents(
+    author: [u8; 32],
+    named: Option<[u8; 32]>,
+    persona_document: &str,
+    device_document: &str,
+) -> Result<ListedWriter, PresentationFault> {
+    let named = named.ok_or(PresentationFault::Unnamed)?;
+    let mut directory = Directory::new();
+    directory
+        .take_persona(persona_document)
+        .map_err(|_| PresentationFault::Unverified)?;
+    if directory.persona(&insigne::persona_uuid(&named)).is_none() {
+        return Err(PresentationFault::OtherPersona);
+    }
+    directory
+        .take_device(device_document)
+        .map_err(|_| PresentationFault::Unverified)?;
+    listed_writer(&directory, &named, &author).map_err(|_| PresentationFault::AuthorUnlisted)
+}
+
 #[cfg(test)]
 mod tests;

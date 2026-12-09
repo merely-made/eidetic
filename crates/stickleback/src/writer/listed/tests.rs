@@ -160,3 +160,51 @@ fn a_writer_one_persona_lists_twice_binds_to_neither_place() {
         Err(WriterUnlisted::Contested)
     );
 }
+
+/// The two signed texts of persona `master` with one device: `tag`, its
+/// document key, and one author key under `label`.
+fn presented(master: u8, tag: &str, document_key: u8, label: &str, author: u8) -> (String, String) {
+    let listing = listing(master, &[(tag, document_key)]);
+    let persona = listing.clone().sign(CREATED, signer(&key(master)));
+    let device = DeviceDocument::new(&listing, tag)
+        .unwrap()
+        .with_key(Role::Author, label, public(author))
+        .unwrap()
+        .sign(CREATED, signer(&key(document_key)));
+    (text(persona.unwrap()), text(device.unwrap()))
+}
+
+#[test]
+fn a_presentation_stands_only_for_its_own_author_and_persona() {
+    let (persona, device) = presented(1, TAG_A, 2, "mesh", 10);
+    let listed = presents(public(10), Some(public(1)), &persona, &device).unwrap();
+    assert_eq!(listed.master, public(1));
+    assert_eq!((listed.tag.as_str(), listed.label.as_str()), (TAG_A, "mesh"));
+
+    // No persona named, another persona named, another author's operation.
+    assert_eq!(
+        presents(public(10), None, &persona, &device),
+        Err(PresentationFault::Unnamed)
+    );
+    assert_eq!(
+        presents(public(10), Some(public(5)), &persona, &device),
+        Err(PresentationFault::OtherPersona)
+    );
+    assert_eq!(
+        presents(public(30), Some(public(1)), &persona, &device),
+        Err(PresentationFault::AuthorUnlisted)
+    );
+
+    // A device document of another persona does not stand under this one,
+    // and a document that is not one does not verify.
+    let (_, other_device) = presented(5, TAG_A, 6, "mesh", 10);
+    assert_eq!(
+        presents(public(10), Some(public(1)), &persona, &other_device),
+        Err(PresentationFault::Unverified)
+    );
+    assert_eq!(
+        presents(public(10), Some(public(1)), "{}", &device),
+        Err(PresentationFault::Unverified)
+    );
+    assert_eq!(PresentationFault::Unverified.code(), "invalid-device-documents");
+}
