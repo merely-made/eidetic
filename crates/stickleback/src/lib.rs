@@ -94,13 +94,16 @@ pub use receipt::{
     DropReceipt, DropReceiptError, DropReceiptLimits, ReceiptPeer, read_drop_receipt,
     write_drop_receipt,
 };
-pub use store::{BlobGcReport, MunimentStore};
 pub use signer::{SigningRefusal, sign_elsewhere};
+pub use store::{BlobGcReport, MunimentStore};
+pub use writer::{
+    DerivedKey, NamesPersona, Writer, WriterBindingError, WriterKey, header_by,
+    stable_writer_subject,
+};
 #[cfg(feature = "directory")]
 pub use writer::{
     ListedWriter, PresentationFault, WriterUnlisted, listed_writer, operation_writer, presents,
 };
-pub use writer::{NamesPersona, Writer, WriterBindingError, stable_writer_subject};
 
 /// Crate version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

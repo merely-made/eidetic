@@ -78,6 +78,9 @@ pub trait NamesPersona {
 mod handle;
 pub use handle::Writer;
 
+mod key;
+pub use key::{DerivedKey, WriterKey, header_by};
+
 #[cfg(feature = "directory")]
 mod listed;
 #[cfg(feature = "directory")]
