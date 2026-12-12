@@ -5,7 +5,8 @@
 //! ago are deleted, except the three newest of each repository (long-runs
 //! D19). With no locks every family commit a build resolves leaves a full
 //! copy, and cargo's own collection waits months. The post-commit
-//! `house resolved record` runs the same prune at most once a day (D23).
+//! `house resolved record` starts the same prune in the background at most
+//! once a day (D23).
 //!
 //! A copy is `<cargo home>/git/checkouts/<repo>-<hash>/<rev>`, dated by its
 //! directory's last write, which is cargo writing `.cargo-ok` when the
@@ -15,7 +16,7 @@
 use std::fs::OpenOptions;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 use std::time::{Duration, SystemTime};
 
 use crate::args::Options;
@@ -32,6 +33,8 @@ pub const DAILY: Duration = Duration::from_secs(24 * 3600);
 pub const STAMP: &str = ".house-checkouts-pruned";
 /// In the cargo home: held while a claim reads and writes the stamp.
 pub const LOCK: &str = ".house-checkouts-pruned.lock";
+/// In the cargo home: the last daily prune's report.
+pub const LOG: &str = ".house-checkouts-pruned.log";
 /// A claim holds the lock for microseconds; an older lock is a crash's.
 const STALE_LOCK: Duration = Duration::from_secs(600);
 /// Cargo's mark of a complete checkout.
@@ -232,15 +235,16 @@ fn fresh(path: &Path, now: SystemTime, age: Duration) -> bool {
     std::fs::metadata(path).and_then(|m| m.modified()).is_ok_and(|w| now.duration_since(w).map_or(true, |d| d < age))
 }
 
-/// The daily prune `house resolved record` runs. Never fails: every error
-/// is one line on stderr, and a commit's hook goes on.
+/// The daily prune `house resolved record` starts. The hook does not wait for
+/// it: deleting a day's copies can take minutes. It runs as `house checkouts
+/// prune` in the background, its report in `LOG`. Never fails: an error is
+/// one line on stderr, and a commit's hook goes on.
 pub fn daily() {
     let Some(home) = cargo_home() else { return };
     if !home.join("git").join("checkouts").is_dir() {
         return;
     }
-    let now = SystemTime::now();
-    match claim(&home, now) {
+    match claim(&home, SystemTime::now()) {
         Ok(true) => {}
         Ok(false) => return,
         Err(e) => {
@@ -248,15 +252,21 @@ pub fn daily() {
             return;
         }
     }
-    match prune(&home, now, false) {
-        Ok(report) => {
-            eprintln!("house resolved record: daily prune: {}", summary(&home, &report, false));
-            if let Some((path, why)) = report.failed.first() {
-                eprintln!("house resolved record: first failure: {}: {why}", path.display());
-            }
+    match start_prune(&home) {
+        Ok(()) => {
+            eprintln!("house resolved record: daily prune started, reporting to {}", home.join(LOG).display());
         }
-        Err(e) => eprintln!("house resolved record: checkout prune failed: {e}"),
+        Err(e) => eprintln!("house resolved record: checkout prune did not start: {e}"),
     }
+}
+
+fn start_prune(home: &Path) -> std::io::Result<()> {
+    let home = std::path::absolute(home)?;
+    let log = std::fs::File::create(home.join(LOG))?;
+    let mut cmd = Command::new(std::env::current_exe()?);
+    // Run from the cargo home, so the repository's directory stays free.
+    cmd.args(["checkouts", "prune", "--cargo-home"]).arg(&home).current_dir(&home);
+    crate::background::start(&mut cmd, log)
 }
 
 #[cfg(test)]

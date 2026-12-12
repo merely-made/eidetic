@@ -73,6 +73,18 @@ fn record(t: &Tree) -> Output {
         .unwrap()
 }
 
+/// The background prune's report, once it has written one.
+fn finished(t: &Tree) -> String {
+    for _ in 0..300 {
+        let report = std::fs::read_to_string(t.0.join(".house-checkouts-pruned.log")).unwrap_or_default();
+        if report.ends_with('\n') {
+            return report;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    panic!("the background prune wrote no report in 30 seconds");
+}
+
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
@@ -147,7 +159,9 @@ fn record_prunes_once_a_day_by_its_stamp() {
     written(&stamp, SystemTime::now() - 25 * HOUR);
     let pruned = record(&t);
     assert!(pruned.status.success(), "{}", text(&pruned.stderr));
-    assert!(text(&pruned.stderr).contains("daily prune: deleted 1 of 4"), "{}", text(&pruned.stderr));
+    assert!(text(&pruned.stderr).contains("daily prune started"), "{}", text(&pruned.stderr));
+    let report = finished(&t);
+    assert!(report.contains("deleted 1 of 4"), "{report}");
     assert!(!old.exists());
     let age = SystemTime::now().duration_since(std::fs::metadata(&stamp).unwrap().modified().unwrap()).unwrap();
     assert!(age < HOUR, "the stamp was rewritten");

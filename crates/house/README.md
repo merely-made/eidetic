@@ -39,7 +39,7 @@ carried.
   `Cargo.toml` with a `Cargo.lock` beside it on disk, in path order, appends
   `# ---- <path>` and the lock's bytes, then attaches the text to `HEAD`,
   replacing any note there. It always exits 0, printing one line to stderr
-  when the note could not be attached. It then runs the daily checkout prune
+  when the note could not be attached. It then starts the daily checkout prune
   (see `checkouts` below).
 - `push` (pre-push): nothing when `RESOLVED_NOTES_PUSH` is set. Records first
   when `HEAD` has no note (a rebase leaves notes behind), fetches the remote's
@@ -338,9 +338,11 @@ copy's `.cargo-ok` goes first, so one left half deleted reads to cargo as not
 checked out; the next build that names a deleted copy checks it out again from
 `git/db`.
 
-`house resolved record` runs the same prune at most once a day (D23): when
+`house resolved record` starts the same prune at most once a day (D23): when
 `<cargo home>/.house-checkouts-pruned` is over 24 hours old or absent, it
-rewrites the stamp and prunes. The stamp is read and written only under
+rewrites the stamp and starts `house checkouts prune` in the background. The
+hook does not wait, since deleting a day's copies can take minutes; the report
+goes to `<cargo home>/.house-checkouts-pruned.log`. The stamp is read and written only under
 `.house-checkouts-pruned.lock`, created exclusively, so of two commits at once
 one prunes and the other skips; a lock over ten minutes old is a crash's and
 is cleared. Nothing in the prune fails a commit: an error is one line on stderr.

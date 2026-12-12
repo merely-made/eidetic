@@ -9,6 +9,7 @@
 //! cargo's old git checkouts, the remote runner, and fleet-wide installs.
 
 pub mod args;
+pub mod background;
 pub mod checkouts;
 pub mod convergence;
 pub mod cycles;
