@@ -203,3 +203,25 @@ pub async fn verify_bundle_closure(
     }
     Ok(closure)
 }
+
+// A real back-edge would require a self-referential content hash. Enter at
+// the recursive boundary so this tests cycle rejection, not a bad digest.
+#[test]
+fn active_ancestor_is_a_cycle_even_before_fetch() {
+    let root = ManifestId::of_blob(b"active root");
+    let mut walk = Walk {
+        store: &mut crate::MemoryBackend::default(),
+        fetcher: &mut crate::NoFetcher,
+        sealer: None,
+        authorize: &|_| Ok(()),
+        limits: BundleLimits::default(),
+        seen: HashMap::new(),
+        active: HashSet::from([root]),
+        refs: 1,
+        bytes: 0,
+    };
+    match pollster::block_on(walk.visit(root, 1)) {
+        Err(WalkError::Invalid(error)) => assert!(error.to_string().contains("Bundle cycle")),
+        _ => panic!("required ancestor edge did not fail as a cycle"),
+    }
+}

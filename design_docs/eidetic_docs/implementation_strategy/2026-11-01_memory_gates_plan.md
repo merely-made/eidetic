@@ -383,8 +383,8 @@ a retry and local derivative keep their declared identities. Required bytes must
 actually be present at the receiver before it reports a complete offline copy.
 Assembly uses bounded, cycle-aware traversal and existing bundle resolution and
 hash verification; `verify_required_members` checks direct members only
-(`crates/eidetic-core/src/bundle.rs:144-174`), so the recursive dependency walk
-is new work. A two-device receipt qualifies peer delivery separately; source
+(`crates/eidetic-core/src/bundle.rs:144-174`), so qualification uses
+`verify_bundle_closure` for the recursive dependency walk. A two-device receipt qualifies peer delivery separately; source
 review, generic cards or blob transfer alone do not pass.
 
 **Manifest v2 (2026-12-13, implementation in progress).** Mere's
@@ -1040,12 +1040,30 @@ Verified 2026-11-01 against the current tree unless marked otherwise.
 
 ## Progress
 
+- 2026-12-13, P6: Mere's Pandect disclosure tests and
+  `examples/checkpoint_browser.py` moved a selected public note, nested
+  document clip, required SVG, passage selector and named-graph N-Quads
+  from native storage to a new Chrome profile. With the outgoing route
+  disabled, a second process reopened the collection from IndexedDB,
+  rendered the note and image, targeted the passage and checked attribution
+  and the external link. Its re-export matched the original rows and reopened
+  in a new native directory. Native controls include schema and grant refusal,
+  missing and damaged assets, traversal budgets, unselected data, a new
+  derivative identity, unchanged private seals and replay. Six bundle tests
+  passed here, including recursive re-entry at an active ancestor. That
+  control enters the walk directly: a valid self-referencing content address
+  cannot simply be authored as a fixture. See Mere's document-checkpoints
+  plan, P4 and Progress, for the commands. Pandect also passed 32 cuts
+  around public replica writes and 28 around private replica resealing and
+  retirement. Every visible public root verified; at least one full epoch
+  remained readable after every private cut. Peer delivery is a separate gate.
+
 - 2026-12-13: P6's scoped manifest, recursive closure and local hold
   ledger implemented and exercised natively, including the persisted v1
   capture fixtures. A restarted Directory recipient opens the specifically
   granted old root with a new seal epoch while its sibling stays absent.
-  The full native/browser collection and two-device delivery gates remain
-  open, as do host adoption and historical key retirement qualification.
+  This earlier storage check alone did not qualify collection transfer,
+  host adoption or historical key retirement.
 
 - 2026-11-01: cut from the Eidetic development plan (D1). The archived copy
   carries a Superseded header, marks the embedding envelope, the P4 first
