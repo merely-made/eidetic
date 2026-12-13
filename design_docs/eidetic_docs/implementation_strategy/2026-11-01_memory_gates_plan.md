@@ -1056,7 +1056,14 @@ Verified 2026-11-01 against the current tree unless marked otherwise.
   plan, P4 and Progress, for the commands. Pandect also passed 32 cuts
   around public replica writes and 28 around private replica resealing and
   retirement. Every visible public root verified; at least one full epoch
-  remained readable after every private cut. Peer delivery is a separate gate.
+  remained readable after every private cut.
+- 2026-12-13, P6 peer delivery passed separately. A Windows sender sent
+  the browser-returned selection directly over LAN-only Murm. A Fedora
+  receiver verified the nested collection and acknowledged it. With both
+  participants stopped, a new process on Fedora reopened the retained root
+  offline. See Graphshell's engine binding plan E6 for the controller,
+  the acknowledgement timeout on the first attempt and its correction.
+  This uses a test protocol for public disclosure, not the private sync log.
 
 - 2026-12-13: P6's scoped manifest, recursive closure and local hold
   ledger implemented and exercised natively, including the persisted v1
