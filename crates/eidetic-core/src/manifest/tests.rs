@@ -328,3 +328,42 @@ fn manifest_loads_with_default_version_when_field_missing() {
     let manifest: BlobManifest = serde_json::from_str(json).unwrap();
     assert_eq!(manifest.manifest_version, BlobManifest::CURRENT_VERSION);
 }
+
+#[test]
+fn version_dispatch_checks_legacy_address_and_refuses_unknown_versions() {
+    pollster::block_on(async {
+        let mut store = InMemoryStore::default();
+        let bytes = b"legacy source";
+        let source = BlobSource::Embedded {
+            bytes: bytes.to_vec(),
+            media_type: "text/plain".to_string(),
+        };
+        let manifest = manifest_for(bytes, vec![source]);
+        let mut encoded = serde_json::to_value(&manifest).unwrap();
+        for version in [None, Some(1), Some(3)] {
+            if let Some(version) = version {
+                encoded["manifest_version"] = serde_json::json!(version);
+            } else {
+                encoded.as_object_mut().unwrap().remove("manifest_version");
+            }
+            store
+                .put(
+                    &manifest.id.store_key(),
+                    &serde_json::to_vec(&encoded).unwrap(),
+                )
+                .await
+                .unwrap();
+            let loaded = load_manifest(&mut store, manifest.id).await;
+            if version == Some(3) {
+                assert!(
+                    loaded
+                        .unwrap_err()
+                        .message
+                        .contains("Unsupported manifest version")
+                );
+            } else {
+                assert_eq!(loaded.unwrap(), Some(manifest.clone()));
+            }
+        }
+    });
+}

@@ -60,7 +60,45 @@ stores return ready futures.
 | `memory` | via `product` | The `memory` module (`levels`, `forgetting`, `retirement`); enables `content_store` and `deleted` |
 | `lineage` | no | `browsing::lineage`, which projects a `hodograph::Stemma` into `BrowsingTrace` codicils; enables `browsing` |
 
-Ungated substrate: `schema`, `manifest`, `typed`, `schema_def`, `schema_facets`, `codicil`, `bundle`, `pack`, `seal`, `retention`.
+Ungated substrate: `schema`, `manifest`, `typed`, `schema_def`, `schema_facets`, `codicil`, `bundle`, `pack`, `seal`, `custody`, `retention`.
+
+## Keeping a scoped bundle
+
+Use `custody::save_scoped_payload` or `custody::save_scoped_typed` to write
+new manifests with a persona, Moot or public scope. Supply the owning
+scope's current `PayloadSealer` for persona and Moot writes. Manifest IDs
+bind content, schema, privacy and custody; old manifests and schema references
+still read without migration. Inspect copy epochs with `physical_copies`,
+not with the v1 manifest seal marker. A subsequent write under a new epoch
+keeps the logical address and adds a verified physical copy.
+
+Use the following owner flow for durable retention:
+
+1. Make the selected dependencies explicit `Bundle` members. Write all the
+   parts and the root into the same scoped custody store.
+2. Under the current grant, call `custody::holds::stage_bundle` with the
+   request ID and the owner's byte budget. A pending stage is recoverable by
+   request ID and protects the verified offline closure.
+3. Commit the owning operation that names the root, then call
+   `acknowledge_stage` with its precise event and claimant. Retry that
+   acknowledgement after a crash. A quota refusal is detectable via
+   `is_quota_exhausted`; it is not a completed version.
+4. To open, call `bundle::verify_bundle_closure` with current authorization
+   for the root and each member; use `NoFetcher` to check offline availability.
+   For a transfer, `replicate_scoped_bundle` writes only the authorized
+   closure to another store under its current key. An explicitly disclosed
+   derivative in a different scope must rebuild its references separately.
+5. Fold a specific, authorized release with `release_claim`. Collection
+   requires a single-owner backend plus all external holds from the owner,
+   including working bases and transfer leases. Release is not eviction and
+   does not authorize reading or publishing a version. Reconcile crashed
+   requests before collecting unclaimed copies left by an interrupted or
+   quota-refused deposit.
+
+The scoped byte writer supports a backend without a multi-key transaction:
+it deposits immutable copies before manifests. The hold ledger and collection
+require `Backend::transact`; a nontransactional store refuses the operation
+rather than claiming it protected durable history.
 
 ## Explicit retained copies
 

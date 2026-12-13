@@ -16,7 +16,7 @@ impl<B: Store + Sync + ?Sized> CustodyStore for B {}
 pub trait CustodyStore: Store {}
 #[cfg(target_arch = "wasm32")]
 impl<B: Store + ?Sized> CustodyStore for B {}
-use crate::{BlobManifest, BlobSource, Error, Hash, ManifestId, NoFetcher, Result, Store};
+use crate::{BlobManifest, BlobSource, Error, Hash, ManifestId, Result, Store};
 use muniment::WriteOp;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -49,14 +49,14 @@ fn slot(owner: [u8; 32], id: ManifestId, part: &str) -> String {
     format!("{}{part}/{}", prefix(owner), hex(*id.0.as_bytes()))
 }
 fn verify(manifest: &BlobManifest, bytes: &[u8]) -> Result<()> {
-    if manifest.manifest_version != BlobManifest::CURRENT_VERSION
-        || manifest.id.0 != manifest.content_hash
-        || Hash::of(bytes) != manifest.id.0
-        || bytes.len() as u64 != manifest.byte_size
-    {
-        return Err(Error::new("Exact retained manifest, hash or size mismatch"));
-    }
-    Ok(())
+    manifest.verify_identity()?;
+    manifest.verify_content(bytes)
+}
+
+fn needs_seal(manifest: &BlobManifest) -> bool {
+    is_private_lane(manifest.privacy)
+        || (manifest.manifest_version == BlobManifest::SCOPED_VERSION
+            && manifest.privacy == crate::PrivacyClass::MootScoped)
 }
 /// Copy verified cleartext into one owner's namespace. Private payloads require
 /// a wallet sealer, including when the input came from an unsealed encounter.
@@ -76,7 +76,7 @@ pub async fn retain(
     if manifest.byte_size > limits.max_payload_bytes {
         return Err(Error::new("Retention payload quota exceeded"));
     }
-    if is_private_lane(manifest.privacy) && sealer.is_none() {
+    if needs_seal(manifest) && sealer.is_none() {
         return Err(Error::new("Private retention requires a wallet sealer"));
     }
     // Inputs describe cleartext. An existing seal marker cannot be carried over
@@ -230,10 +230,11 @@ pub async fn read(
     {
         return Err(Error::new("Retained source identity mismatch"));
     }
-    if is_private_lane(manifest.privacy) && seal_marker(&manifest)?.is_none() {
+    let marker = seal_marker(&manifest)?;
+    if needs_seal(&manifest) && marker.is_none() {
         return Err(Error::new("Private retained payload is not sealed"));
     }
-    if !is_private_lane(manifest.privacy) && seal_marker(&manifest)?.is_some() {
+    if !needs_seal(&manifest) && marker.is_some() {
         return Err(Error::new("Retained privacy/seal metadata mismatch"));
     }
     let stored = store
@@ -243,7 +244,13 @@ pub async fn read(
     if stored.len() as u64 != held.stored_bytes || Hash::of(&stored) != held.stored_hash {
         return Err(Error::new("Retained stored integrity mismatch"));
     }
-    let bytes = crate::seal::resolve_sealed_blob(store, &mut NoFetcher, sealer, &manifest).await?;
+    let bytes = if let Some(marker) = marker {
+        sealer
+            .ok_or_else(|| Error::new("Private retained payload key is unavailable"))?
+            .unseal(&manifest.content_hash, &marker, &stored)?
+    } else {
+        stored
+    };
     verify(&manifest, &bytes)?;
     if held.payload_bytes != bytes.len() as u64 {
         return Err(Error::new("Retained receipt size mismatch"));

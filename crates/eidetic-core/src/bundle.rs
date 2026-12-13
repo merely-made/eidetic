@@ -42,6 +42,9 @@ use crate::schema::{
 use crate::typed::{TypedPayload, load_typed, save_typed};
 use crate::{Error, Result, Store};
 
+mod closure;
+pub use closure::{BundleClosure, BundleLimits, VerifiedMember, verify_bundle_closure};
+
 /// Canonical bytes of the `Bundle` schema codicil payload.
 ///
 /// Mere-native schema. Stable; its BLAKE3 hash is [`BUNDLE_SCHEMA_REF`]. The

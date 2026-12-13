@@ -36,6 +36,19 @@ use crate::schema::{
 };
 use crate::{Error, Result, Store};
 
+const SCOPED_MANIFEST_PREFIX: &str = "manifest/v2/";
+
+pub(crate) fn scoped_store_key(id: ManifestId) -> String {
+    format!("{SCOPED_MANIFEST_PREFIX}{}", id.0.to_hex())
+}
+
+fn manifest_store_key(manifest: &BlobManifest) -> String {
+    match manifest.manifest_version {
+        BlobManifest::SCOPED_VERSION => scoped_store_key(manifest.id),
+        _ => manifest.id.store_key(),
+    }
+}
+
 /// Where a blob can be obtained. The variant carries semantic meaning beyond
 /// routing: [`BlobSource::LocalOnlyRef`] literally cannot leave the host
 /// (safety rail for slicing — see `to_transferable`).
@@ -73,7 +86,8 @@ impl BlobSource {
 /// [`manifest_version`]: BlobManifest::manifest_version
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlobManifest {
-    /// Stable identifier — equals the blob's BLAKE3 content hash.
+    /// Stable identifier. V1 uses the content digest; v2 binds the content,
+    /// schema and custody policy.
     pub id: ManifestId,
     /// Schema reference — content-addressed pointer to a schema codicil.
     pub schema: SchemaRef,
@@ -103,23 +117,77 @@ pub struct BlobManifest {
 }
 
 impl BlobManifest {
-    /// Current manifest schema version. New manifests are stamped with this.
-    pub const CURRENT_VERSION: u32 = 1;
+    pub const LEGACY_VERSION: u32 = 1;
+    pub const SCOPED_VERSION: u32 = 2;
+    /// Version used by the legacy unscoped constructor. Use `SCOPED_VERSION`
+    /// for explicit custody manifests.
+    pub const CURRENT_VERSION: u32 = Self::LEGACY_VERSION;
 
     fn default_version() -> u32 {
-        Self::CURRENT_VERSION
+        Self::LEGACY_VERSION
+    }
+
+    /// Check the logical address before trusting metadata or locating bytes.
+    pub fn verify_identity(&self) -> Result<()> {
+        let expected = match self.manifest_version {
+            Self::LEGACY_VERSION => ManifestId::from_hash(self.content_hash),
+            Self::SCOPED_VERSION => crate::custody::scoped_manifest_id(
+                self.custody_scope()?
+                    .ok_or_else(|| Error::new("Manifest custody scope missing"))?,
+                self.schema,
+                self.privacy,
+                self.content_hash,
+            )?,
+            version => {
+                return Err(Error::new(format!(
+                    "Unsupported manifest version {version}"
+                )));
+            },
+        };
+        if expected != self.id {
+            return Err(Error::new(format!(
+                "manifest identity mismatch at {}",
+                self.id
+            )));
+        }
+        Ok(())
+    }
+
+    /// Verify exact plaintext independently of the manifest's identity.
+    pub fn verify_content(&self, bytes: &[u8]) -> Result<()> {
+        if Hash::digest(self.content_hash.func(), bytes) != self.content_hash
+            || bytes.len() as u64 != self.byte_size
+        {
+            return Err(Error::new(format!(
+                "content hash mismatch or size mismatch for {}",
+                self.id
+            )));
+        }
+        Ok(())
     }
 
     /// True if every source in this manifest is safe to transfer (no
     /// `LocalOnlyRef`).
     pub fn is_transferable(&self) -> bool {
-        self.sources.iter().all(BlobSource::is_transferable)
+        (self.manifest_version == Self::LEGACY_VERSION
+            || (self.manifest_version == Self::SCOPED_VERSION
+                && self.custody_scope().ok().flatten()
+                    == Some(crate::custody::CustodyScope::Public)))
+            && self.sources.iter().all(BlobSource::is_transferable)
     }
 
     /// Return a clone of the manifest with all `LocalOnlyRef` sources
     /// stripped. Errors if no transferable sources remain (you'd be
     /// shipping a manifest no recipient could resolve).
     pub fn to_transferable(&self) -> Result<Self> {
+        self.verify_identity()?;
+        if self.manifest_version == Self::SCOPED_VERSION
+            && self.custody_scope()? != Some(crate::custody::CustodyScope::Public)
+        {
+            return Err(Error::new(
+                "Scoped private or group manifests need authorized replication",
+            ));
+        }
         let sources: Vec<_> = self
             .sources
             .iter()
@@ -169,7 +237,7 @@ impl BlobFetcher for NoFetcher {
 /// Enumerate every manifest in the Store, optionally filtering by
 /// schema reference.
 ///
-/// Walks the `"manifest:"` key prefix via [`Store::iter_keys`], loads
+/// Walks the legacy and scoped key prefixes, loads
 /// each manifest, and (if `schema_filter` is `Some`) keeps only those
 /// whose `schema` matches. Errors if the backing Store doesn't support
 /// enumeration.
@@ -177,7 +245,8 @@ pub async fn list_manifests(
     store: &mut dyn Store,
     schema_filter: Option<SchemaRef>,
 ) -> Result<Vec<BlobManifest>> {
-    let keys = store.list("manifest:").await?;
+    let mut keys = store.list("manifest:").await?;
+    keys.extend(store.list(SCOPED_MANIFEST_PREFIX).await?);
     let mut out = Vec::with_capacity(keys.len());
     for key in keys {
         let bytes = match store.get(&key).await? {
@@ -191,6 +260,12 @@ pub async fn list_manifests(
             // key, not as a list-wide error.
             Err(_) => continue,
         };
+        if manifest_store_key(&manifest) != key {
+            return Err(Error::new(format!(
+                "Manifest stored under the wrong key: {key}"
+            )));
+        }
+        manifest.verify_identity()?;
         if let Some(filter) = schema_filter {
             if manifest.schema != filter {
                 continue;
@@ -201,48 +276,77 @@ pub async fn list_manifests(
     Ok(out)
 }
 
-/// Save a manifest to the Layer 1 [`Store`] under the well-known
-/// `"manifest:<id>"` key.
+/// Save a manifest under the version-appropriate address. V1 uses the
+/// historical `manifest:<id>` slot; v2 uses a portable slash namespace.
 pub async fn save_manifest(store: &mut dyn Store, manifest: &BlobManifest) -> Result<()> {
+    manifest.verify_identity()?;
+    let logical;
+    let record = if manifest.manifest_version == BlobManifest::SCOPED_VERSION {
+        if crate::seal::seal_marker(manifest)?.is_some() {
+            return Err(Error::new(
+                "Scoped seal metadata belongs to a physical copy",
+            ));
+        }
+        logical = BlobManifest {
+            sources: Vec::new(),
+            ..manifest.clone()
+        };
+        let prior = load_manifest(store, manifest.id).await?;
+        if prior.as_ref().is_some_and(|record| record != &logical) {
+            return Err(Error::new(
+                "Scoped manifest is immutable; write a separate act or copy",
+            ));
+        }
+        crate::custody::store_scoped_locators(store, manifest).await?;
+        if prior.is_some() {
+            return Ok(());
+        }
+        &logical
+    } else {
+        manifest
+    };
     let bytes =
-        serde_json::to_vec(manifest).map_err(|e| Error::new(format!("manifest serialize: {e}")))?;
-    store.put(&manifest.id.store_key(), &bytes).await?;
+        serde_json::to_vec(record).map_err(|e| Error::new(format!("manifest serialize: {e}")))?;
+    store.put(&manifest_store_key(manifest), &bytes).await?;
     Ok(())
 }
 
 /// Delete a manifest by id, returning whether one was present.
 ///
-/// Deletes only the `"manifest:<id>"` record. The blob bytes deliberately
+/// Deletes only the manifest record. The blob bytes deliberately
 /// stay: a blob may be referenced by multiple manifests, so blob reclamation
 /// is an explicit GC pass over manifest reachability (design pass §8), never
 /// a side effect of dropping one manifest.
 pub async fn delete_manifest(store: &mut dyn Store, id: ManifestId) -> Result<bool> {
-    // muniment's `delete` is idempotent and returns `()` ("absent keys are not
-    // an error"), but this function's contract — and the age-out policy that
-    // counts evictions — needs "was one present?", so probe first.
-    let key = id.store_key();
-    let existed = store.get(&key).await?.is_some();
-    store.delete(&key).await?;
-    Ok(existed)
+    for key in [scoped_store_key(id), id.store_key()] {
+        if store.accepts_key(&key) && store.get(&key).await?.is_some() {
+            store.delete(&key).await?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Load a manifest by id. Returns `Ok(None)` if no manifest is stored under
 /// that id.
 ///
-/// Forward-compatibility: if `manifest_version` exceeds `CURRENT_VERSION`,
-/// load still proceeds (best-effort) but the manifest is treated as a future
-/// shape. Future migrations will dispatch on the version field; for v1 this
-/// is a stub that just records the observed version.
+/// A version the reader cannot verify is not usable, even if the record
+/// happens to deserialize.
 pub async fn load_manifest(store: &mut dyn Store, id: ManifestId) -> Result<Option<BlobManifest>> {
-    let key = id.store_key();
-    match store.get(&key).await? {
-        None => Ok(None),
-        Some(bytes) => {
+    for key in [scoped_store_key(id), id.store_key()] {
+        if store.accepts_key(&key)
+            && let Some(bytes) = store.get(&key).await?
+        {
             let manifest: BlobManifest = serde_json::from_slice(&bytes)
                 .map_err(|e| Error::new(format!("manifest deserialize: {e}")))?;
-            Ok(Some(manifest))
-        },
+            manifest.verify_identity()?;
+            if manifest.id != id || manifest_store_key(&manifest) != key {
+                return Err(Error::new(format!("manifest identity mismatch at {id}")));
+            }
+            return Ok(Some(manifest));
+        }
     }
+    Ok(None)
 }
 
 /// Resolve a manifest into the actual blob bytes, trying sources in order.
@@ -261,6 +365,10 @@ pub async fn resolve_blob(
     fetcher: &mut dyn BlobFetcher,
     manifest: &BlobManifest,
 ) -> Result<Vec<u8>> {
+    manifest.verify_identity()?;
+    if manifest.manifest_version == BlobManifest::SCOPED_VERSION {
+        return crate::custody::resolve_scoped(store, fetcher, None, manifest).await;
+    }
     // A sealed-at-rest blob cannot be resolved through the cleartext path: its
     // stored bytes are ciphertext and would fail the content-hash check with a
     // confusing mismatch. Fail loudly and point at the sealer-aware resolver.
@@ -287,13 +395,10 @@ pub async fn resolve_blob(
             continue;
         };
 
-        let actual = Hash::of(&bytes);
-        if actual != manifest.content_hash {
+        if let Err(error) = manifest.verify_content(&bytes) {
             last_error = Some(Error::new(format!(
-                "content hash mismatch from source ({:?}): manifest declared {}, blob has {}",
+                "source {}: {error}",
                 source_kind(source),
-                manifest.content_hash,
-                actual
             )));
             continue;
         }
@@ -303,8 +408,12 @@ pub async fn resolve_blob(
             source,
             BlobSource::Local { .. } | BlobSource::Embedded { .. }
         ) {
-            let cache_key = blob_cache_key(&actual);
-            store.put(&cache_key, &bytes).await?;
+            let cache_key = blob_cache_key(&manifest.content_hash);
+            // V1 has only one slot per content digest. Never replace an
+            // existing slot, which could be a protected physical copy.
+            if store.get(&cache_key).await?.is_none() {
+                store.put(&cache_key, &bytes).await?;
+            }
         }
 
         return Ok(bytes);

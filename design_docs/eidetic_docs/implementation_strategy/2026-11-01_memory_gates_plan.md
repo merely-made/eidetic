@@ -1,7 +1,8 @@
 # Memory gates plan: Eidetic's open phases after P4a
 
-**Status (2026-12-08):** in progress. D1 to D25 are answered (D25 on 2026-12-08,
-recording the redb 4 ruling of 2026-11-13). Landed in Eidetic: P4 S1 (`496ad9d`, stop-word polish
+**Status (2026-12-13):** in progress. D1 to D26 are answered. D25 records
+the redb 4 ruling of 2026-11-13; D26 specifies the scoped manifest API.
+Landed in Eidetic: P4 S1 (`496ad9d`, stop-word polish
 `8960601`), S4's records (`c96092d`), S3's model assessor (`365f569`, first
 real-model run `067e295`), S6a's promoted capture core (`9dcb2c8`, `a799cdd`,
 `ec516fc`, `0b615d4`), D8 phase 1 (`26c5efa`, `0cd9047`) and the IndexedDB
@@ -386,11 +387,9 @@ hash verification; `verify_required_members` checks direct members only
 is new work. A two-device receipt qualifies peer delivery separately; source
 review, generic cards or blob transfer alone do not pass.
 
-**Manifest v2 (2026-12-13, ruled, implementation open).** Mere's
+**Manifest v2 (2026-12-13, implementation in progress).** Mere's
 document-checkpoints D5 below applies to all Eidetic manifest users. The
 checkpoint is a consumer, not a private storage fork. Keep v1 IDs readable.
-The logical fields are settled; the exact canonical framing, reference
-encoding and copy lookup are still design work.
 
 | Record | Invariant |
 | --- | --- |
@@ -409,11 +408,12 @@ typed reads, schema discovery, bundles, retained copies, capture preflight,
 indexes, export and reclamation. Preserve per-acquisition evidence for equal
 content. A storage receipt does not replace the causal retention operation.
 
-Compatibility: [the v1 reader](../../../crates/eidetic-core/src/manifest.rs)
-currently defaults a missing version to `CURRENT_VERSION`. Decouple this
-from the writer before switching to v2. Absence always selects v1. Test the
-same legacy bytes with and without an explicit 1, alongside v2 and an
-unsupported explicit version. Dispatch before validating the ID.
+Compatibility: [the manifest reader](../../../crates/eidetic-core/src/manifest.rs)
+dispatches before checking the ID. Absence always selects v1. The legacy
+unscoped writer still emits v1: it does not know a stable persona or Moot ID.
+Existing v1 schema references keep their content addresses. Migrate writers
+through explicit custody rather than inferring a scope from an epoch or the
+privacy class alone.
 
 **Done when:** open v1 records (including absent version fields), old schema
 references and nested bundles unchanged beside v2; preserve D24 fixtures.
@@ -433,9 +433,10 @@ in Mere. Share one bounded traversal for dependency checks, retention and
 offline transfer. Distinguish optional omissions from inaccessible required
 members. Repeated references to one asset are not a cycle.
 
-Exercise sealed roots and descendants. Today's `save_bundle` uses the plain
-typed path and `verify_required_members` calls `resolve_blob`, which refuses
-sealed data. Use the sealed typed path and an authorized resolver throughout.
+Use the [scoped writer](../../../crates/eidetic-core/src/custody.rs) with
+`Bundle` and the [authorized closure walk](../../../crates/eidetic-core/src/bundle/closure.rs)
+for sealed roots and descendants. The older `save_bundle` and direct
+`verify_required_members` remain available for legacy consumers.
 Flush and protect all required bodies and manifests before the originating
 operation names the root. Hold staging leases across stores through admission;
 test crash, retry, collection, delayed fetch and restart on transactional and
@@ -829,7 +830,36 @@ decided here.
 
   Links: area storage · replaces memory_gates D8 · plans P6 · summary Muniment is on redb 4 and refuses a redb 2 file instead of migrating it.
 
+- **D26, explicit scoped manifest v2 and v1 compatibility (2026-12-13):**
+  Mark: “Keep the old API readable, use an explicit versioned custody record
+  and canonical CBOR identity for scoped writes (Recommended). Reject
+  mismatched identity and scope.” Applies Mere document-checkpoints D5 and
+  records its D25 transition ruling here.
+  V1 schema references stay readable; an unscoped call does not imply a
+  stable custodian. The v2 JSON manifest uses the reserved
+  `_eidetic_custody` record to preserve the existing `BlobManifest` API shape.
+  Its identity is BLAKE3 over the canonical CBOR array
+  `["eidetic.manifest", 2, content digest, schema reference, privacy, scope]`.
+  Digests use the family tagged text hash form, privacy names are kebab-case,
+  and scopes use `persona/<hex>`, `moot/<hex>` or `public`. A physical
+  copy binds the scope again when sealing and may change without a new root.
+
+  Links: area storage · plans P6 · summary Explicit scoped v2 writes bind canonical identity and reject custody mismatches without breaking v1 reads.
+
 ## Findings
+
+- 2026-12-13, P6: A scoped v2 save separates the logical JSON record from
+  `PhysicalCopy` bindings keyed by scope, privacy, content digest, seal
+  epoch/format and stored hash. The body seals a scope-bound frame; the reader
+  verifies the body and its independent plaintext identity. Advisory public
+  fetch locators are separate from immutable manifests. V2 slots use slash
+  paths and filesystem-safe digest segments: Directory rejects the colon in
+  the v1 key, which remains readable on stores that can address it. Required bundle
+  traversal checks grants before opening bodies, deduplicates repeated
+  references and rejects excessive depth, references or logical bytes.
+  The local transactional hold ledger separates stages, causal claims and
+  releases, and checks real per-scope stored bytes. Authoritative release,
+  historical grant policy and disclosure selection remain with the owner.
 
 Verified 2026-11-01 against the current tree unless marked otherwise.
 
@@ -1000,6 +1030,13 @@ Verified 2026-11-01 against the current tree unless marked otherwise.
     call; this entry changed none.
 
 ## Progress
+
+- 2026-12-13: P6's scoped manifest, recursive closure and local hold
+  ledger implemented and exercised natively, including the persisted v1
+  capture fixtures. A restarted Directory recipient opens the specifically
+  granted old root with a new seal epoch while its sibling stays absent.
+  The full native/browser collection and two-device delivery gates remain
+  open, as do host adoption and historical key retirement qualification.
 
 - 2026-11-01: cut from the Eidetic development plan (D1). The archived copy
   carries a Superseded header, marks the embedding envelope, the P4 first

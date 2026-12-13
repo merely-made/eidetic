@@ -506,6 +506,10 @@ impl Backend for DirectoryBackend {
     fn single_owner(&self) -> bool {
         true
     }
+
+    fn accepts_key(&self, key: &str) -> bool {
+        self.inner.target(key).is_ok()
+    }
 }
 
 #[cfg(test)]

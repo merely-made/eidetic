@@ -54,8 +54,8 @@ pub use records::{
 pub use seams::SystemClock;
 pub use seams::{BoundedRead, CaptureClock, FixedClock};
 pub use source_document::{
-    capture_source_document_in, preflight_source_artifact, verify_source_document,
-    verify_source_document_typed,
+    capture_source_document_in, preflight_source_artifact, verify_scoped_source_document,
+    verify_source_document, verify_source_document_typed,
 };
 pub use types::{
     CaptureRequest, DepositReceipt, FetchedDocument, SourceIdentity, StoredSourceDocument,

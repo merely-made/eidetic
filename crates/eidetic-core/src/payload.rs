@@ -14,12 +14,14 @@
 //! store exactly the same manifests and blobs.
 
 use crate::manifest::{
-    BlobFetcher, BlobManifest, BlobSource, list_manifests, load_manifest, save_manifest,
+    BlobFetcher, BlobManifest, BlobSource, NoFetcher, list_manifests, load_manifest, save_manifest,
 };
 use crate::schema::{
     Hash, ManifestId, PrivacyClass, ProvenanceRecord, SchemaRef, Timestamp, TrustEnvelope,
 };
-use crate::seal::{PayloadSealer, resolve_sealed_blob, seal_payload_for_store};
+use crate::seal::{
+    PayloadSealer, is_private_lane, resolve_sealed_blob, seal_marker, seal_payload_for_store,
+};
 use crate::{Error, Result, Store};
 
 /// Save `bytes` tagged with `schema`, sealing the private lane at rest as
@@ -40,6 +42,28 @@ pub async fn save_payload_sealed(
     let hash = Hash::of(bytes);
     let id = ManifestId::from_hash(hash);
     let local_key = format!("blob:{}", hash.to_hex());
+
+    // A legacy address cannot distinguish schemas, custodians, or seal modes.
+    // Do not overwrite an incompatible artifact at a previously issued ID.
+    if let Some(existing) = load_manifest(store, id).await? {
+        if existing.schema != schema
+            || existing.privacy != privacy
+            || seal_marker(&existing)?.is_some() != (sealer.is_some() && is_private_lane(privacy))
+        {
+            return Err(Error::new(
+                "Legacy manifest role or seal conflicts; use explicit scoped custody",
+            ));
+        }
+        if resolve_sealed_blob(store, &mut NoFetcher, sealer, &existing).await? != bytes {
+            return Err(Error::new("Legacy manifest payload conflicts"));
+        }
+        return Ok(id);
+    }
+    if let Some(existing) = store.get(&local_key).await?
+        && (sealer.is_some() && is_private_lane(privacy) || existing != bytes)
+    {
+        return Err(Error::new("Legacy body exists without compatible manifest"));
+    }
 
     let mut sources = Vec::with_capacity(1 + additional_sources.len());
     sources.push(BlobSource::Local {

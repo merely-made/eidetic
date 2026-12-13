@@ -295,8 +295,8 @@ fn read_uvarint(bytes: &[u8]) -> Option<(u64, usize)> {
     None
 }
 
-/// Stable identifier for a manifest. Equals the BLAKE3 hash of the blob the
-/// manifest describes — two blobs with identical bytes share a manifest id.
+/// Stable identifier for a manifest. V1 addresses the content directly; v2
+/// binds the same content to its schema, privacy class and custody scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ManifestId(pub Hash);
@@ -312,7 +312,8 @@ impl ManifestId {
         Self(Hash::of(bytes))
     }
 
-    /// The Store key under which the manifest itself is persisted.
+    /// Historical v1 manifest key. Use `manifest::load_manifest` and
+    /// `manifest::save_manifest` rather than constructing scoped store keys.
     pub fn store_key(&self) -> String {
         format!("manifest:{}", self.0.to_hex())
     }

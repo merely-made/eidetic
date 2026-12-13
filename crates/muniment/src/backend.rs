@@ -159,6 +159,12 @@ pub trait Backend {
     fn single_owner(&self) -> bool {
         false
     }
+
+    /// Whether this backend can address a key of this form. Portable readers
+    /// may skip a legacy namespace another backend could never have written.
+    fn accepts_key(&self, _key: &str) -> bool {
+        true
+    }
 }
 
 /// A boxed backend is a backend, so a host can **choose** one at runtime.
@@ -205,6 +211,10 @@ impl<B: Backend + Sync + ?Sized> Backend for Box<B> {
     fn single_owner(&self) -> bool {
         (**self).single_owner()
     }
+
+    fn accepts_key(&self, key: &str) -> bool {
+        (**self).accepts_key(key)
+    }
 }
 
 /// A **borrowed** backend is a backend, so a consumer that owns one store
@@ -247,6 +257,10 @@ impl<B: Backend + Sync + ?Sized> Backend for &B {
 
     fn single_owner(&self) -> bool {
         (**self).single_owner()
+    }
+
+    fn accepts_key(&self, key: &str) -> bool {
+        (**self).accepts_key(key)
     }
 }
 

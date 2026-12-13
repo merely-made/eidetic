@@ -7,7 +7,7 @@
 //! Admit only the exact locally addressed raw/annotation pair.
 
 use crate::capture::{CaptureError, SourceAnnotator, StoredSourceDocument};
-use crate::{ManifestId, PrivacyClass, ProvenanceOrigin};
+use crate::{ManifestId, PrivacyClass, ProvenanceOrigin, TypedPayload};
 
 fn manifest_id(value: &str) -> Result<ManifestId, String> {
     serde_json::from_value(serde_json::Value::String(value.to_owned()))
@@ -22,13 +22,13 @@ async fn checked_manifest(
         .await
         .map_err(|error| CaptureError::from(error).context("source manifest read"))?
         .ok_or_else(|| format!("source manifest {id} is missing"))?;
-    if manifest.id != id || manifest.content_hash != id.0 {
-        return Err(format!("source manifest identity mismatch at {id}").into());
-    }
     if manifest.privacy != PrivacyClass::LocalOnly {
         return Err(format!("source manifest {id} is not private local evidence").into());
     }
-    let key = format!("blob:{}", id.0.to_hex());
+    if manifest.manifest_version != crate::BlobManifest::LEGACY_VERSION {
+        return Err("Scoped source evidence needs a custody-aware reader".into());
+    }
+    let key = format!("blob:{}", manifest.content_hash.to_hex());
     if !manifest
         .sources
         .iter()
@@ -41,7 +41,7 @@ async fn checked_manifest(
         .await
         .map_err(|error| CaptureError::from(error).context("source payload read"))?
         .ok_or_else(|| format!("source payload {id} is missing"))?;
-    if crate::Hash::of(&bytes) != id.0 || bytes.len() as u64 != manifest.byte_size {
+    if manifest.verify_content(&bytes).is_err() {
         return Err(format!("source payload integrity mismatch at {id}").into());
     }
     Ok(manifest)
@@ -90,7 +90,7 @@ pub async fn verify_source_document_typed<A: SourceAnnotator>(
         || !evidence.source_dom
         || !evidence.is_html()
         || evidence.raw_manifest != Some(raw_id)
-        || evidence.capture_hash != raw_id.0
+        || evidence.capture_hash != raw_manifest.content_hash
         || evidence.has_replay_manifest
         // A raw blob is content addressed: identical bytes acquired from two
         // URLs/times share it. Acquisition identity belongs to the annotation,
@@ -106,5 +106,54 @@ pub async fn verify_source_document_typed<A: SourceAnnotator>(
         .await
         .map_err(|error| CaptureError::from(error).context("raw source validation"))?
         .ok_or_else(|| "raw source is missing".to_string())?;
+    Ok(())
+}
+
+/// Verify a scoped acquisition pair after the owner checks historical access.
+/// Origin URL and observation time are facts asserted by the annotation, not
+/// mutable fields of the deduplicated raw blob's v2 manifest.
+pub async fn verify_scoped_source_document<A: SourceAnnotator>(
+    store: &mut dyn crate::Store,
+    sealer: &dyn crate::PayloadSealer,
+    scope: crate::custody::CustodyScope,
+    annotator: &A,
+    stored: &StoredSourceDocument,
+) -> Result<(), CaptureError> {
+    let raw_id = manifest_id(&stored.raw_manifest)?;
+    let annotation_id = manifest_id(&stored.annotation_manifest)?;
+    let raw = crate::manifest::load_manifest(store, raw_id)
+        .await?
+        .ok_or("Scoped acquisition raw manifest is missing")?;
+    let annotation = crate::manifest::load_manifest(store, annotation_id)
+        .await?
+        .ok_or("Scoped acquisition annotation manifest is missing")?;
+    if raw.custody_scope()? != Some(scope)
+        || annotation.custody_scope()? != Some(scope)
+        || raw.privacy != annotation.privacy
+        || raw.privacy == PrivacyClass::PublicPortable
+        || raw.schema != crate::models::OpaqueBlob::schema_ref()
+        || annotation.schema != A::Record::schema_ref()
+    {
+        return Err("Scoped acquisition has conflicting roles or custody".into());
+    }
+    crate::resolve_sealed_blob(store, &mut crate::NoFetcher, Some(sealer), &raw).await?;
+    let annotation_bytes =
+        crate::resolve_sealed_blob(store, &mut crate::NoFetcher, Some(sealer), &annotation).await?;
+    let record = A::Record::deserialize_from_bytes(&annotation_bytes)?;
+    annotator.validate(&record)?;
+    let evidence = annotator
+        .evidence(&record)
+        .ok_or("Scoped acquisition annotation lacks evidence")?;
+    if !evidence.authoritative
+        || !evidence.source_dom
+        || !evidence.is_html()
+        || evidence.final_source.is_empty()
+        || evidence.captured_at == crate::Timestamp::ZERO
+        || evidence.raw_manifest != Some(raw_id)
+        || evidence.capture_hash != raw.content_hash
+        || evidence.has_replay_manifest
+    {
+        return Err("Scoped source annotation and raw acquisition disagree".into());
+    }
     Ok(())
 }

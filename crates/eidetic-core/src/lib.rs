@@ -70,6 +70,7 @@ pub mod clip_profile;
 pub mod codicil;
 #[cfg(feature = "content_store")]
 pub mod content_store;
+pub mod custody;
 #[cfg(feature = "deleted")]
 pub mod deleted;
 #[cfg(feature = "image_content")]

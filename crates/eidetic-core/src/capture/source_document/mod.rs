@@ -23,7 +23,9 @@ use crate::{
 };
 
 pub use preflight::preflight_source_artifact;
-pub use verify::{verify_source_document, verify_source_document_typed};
+pub use verify::{
+    verify_scoped_source_document, verify_source_document, verify_source_document_typed,
+};
 
 async fn require_acquisition_provenance(
     store: &mut dyn crate::Store,

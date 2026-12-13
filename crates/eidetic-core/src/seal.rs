@@ -158,8 +158,13 @@ pub fn seal_payload_for_store(
     manifest: &mut BlobManifest,
     cleartext: &[u8],
 ) -> Result<Vec<u8>> {
+    manifest.verify_identity()?;
     match sealer {
-        Some(sealer) if is_private_lane(manifest.privacy) => {
+        Some(sealer)
+            if is_private_lane(manifest.privacy)
+                || (manifest.manifest_version == BlobManifest::SCOPED_VERSION
+                    && manifest.privacy == PrivacyClass::MootScoped) =>
+        {
             let (sealed, marker) = sealer.seal(&manifest.content_hash, cleartext)?;
             set_seal_marker(manifest, &marker)?;
             Ok(sealed)
@@ -184,6 +189,10 @@ pub async fn resolve_sealed_blob(
     sealer: Option<&dyn PayloadSealer>,
     manifest: &BlobManifest,
 ) -> Result<Vec<u8>> {
+    manifest.verify_identity()?;
+    if manifest.manifest_version == BlobManifest::SCOPED_VERSION {
+        return crate::custody::resolve_scoped(store, fetcher, sealer, manifest).await;
+    }
     let Some(marker) = seal_marker(manifest)? else {
         return resolve_blob(store, fetcher, manifest).await;
     };
@@ -210,12 +219,8 @@ pub async fn resolve_sealed_blob(
                 continue;
             },
         };
-        let actual = Hash::of(&cleartext);
-        if actual != manifest.content_hash {
-            last_error = Some(Error::new(format!(
-                "sealed blob hash mismatch: manifest declared {}, unsealed blob has {}",
-                manifest.content_hash, actual
-            )));
+        if let Err(error) = manifest.verify_content(&cleartext) {
+            last_error = Some(Error::new(format!("sealed blob hash mismatch: {error}")));
             continue;
         }
         return Ok(cleartext);
