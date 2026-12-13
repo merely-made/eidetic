@@ -419,7 +419,7 @@ and survive release of one root. Check quota, restart, changed grants, lost
 keys and interrupted rotation without misreporting availability. Rotation
 policy and historical key retirement remain with the custody owner.
 
-**Document checkpoint gate (2026-12-13, open):** receive Mere's D1–D12
+**Document checkpoint gate (2026-12-13, open):** receive Mere's D1–D16
 (`mere/design_docs/mere_docs/implementation_strategy/2026-12-12_document_checkpoints_plan.md`, P3 and P4).
 The root is an `eidetic.Bundle/v1` profile, not an opaque payload whose
 references a generic walker cannot see. Keep the document-specific schema
@@ -466,6 +466,31 @@ twice, also while a peer is offline. Reopen the former on both devices.
 Exercise a Save As descendant sharing content, changed profile after capture,
 a crash before acknowledgement and after acknowledgement, and exhausted quota.
 No pending request becomes a false success or loses its still-required bytes.
+
+**Review, historical access and RDF (D13–D16, open).** Queue held proposals
+in the person's replicated domain before [gate submission](../../../crates/servitor/src/gate.rs).
+The gate returns commit or refusal. Do not count queueing as execution.
+Retest authority, scope and expected revision on acceptance. Preserve
+petitioner evidence separately from approving principal and signing key.
+Reconcile retries and simultaneous peer decisions by proposal identity.
+Pending review is excluded from checkpoint bundles and disclosure.
+
+Use current group keys for new material. Keep prior epochs needed for
+continuing authorized access unless all dependent copies have been resealed
+and verified. Apply [epoch hold reasons](../../../crates/stickleback/src/epoch_retention.rs)
+including offline obligations before retirement. The present
+[private-lane helper](../../../crates/eidetic-core/src/seal.rs) does not seal
+`MootScoped` by itself. Require the appropriate group protection and current
+authority for both content and revealing metadata. A new member needs an
+explicit history grant; never hand over an entire old epoch for one version.
+Prove selective historical access, denied siblings and crash-safe rotation
+without changing D5 identities.
+
+Store D16 context as a typed, versioned member. Mere owns RDF decoding,
+attribution and equivalence checks. Do not use dictionary slots as portable
+term IDs or confuse a storage hash with RDF canonicalization. Verify the
+authorized receiver can recover exact context bytes and pass D16 after
+transfer. Evidence never conveys permission to run a D15 directive.
 
 **Knot/Redshank host gate:** a real shared host receives a Knot selection and a
 Redshank text or voice note and reopens with both source apps stopped. Private
