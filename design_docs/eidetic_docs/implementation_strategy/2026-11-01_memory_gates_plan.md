@@ -513,6 +513,15 @@ explicit history grant; never hand over an entire old epoch for one version.
 Prove selective historical access, denied siblings and crash-safe rotation
 without changing D5 identities.
 
+`custody::holds::held_seals` supplies the physical part of that check. It
+reads pending stages, surviving independent claims and supplied external
+roots in one transaction. It retains each distinct seal of held content,
+even after a replacement is written, until the owner verifies and retires
+the old physical copy. The owner supplies every member of externally held
+closures, checks the other three obligations, and holds its writer guard
+through retirement. A store inventory neither opens the bytes nor grants
+access.
+
 Store D16 context as a typed, versioned member. Mere owns RDF decoding,
 attribution and equivalence checks. Do not use dictionary slots as portable
 term IDs or confuse a storage hash with RDF canonicalization. Verify the

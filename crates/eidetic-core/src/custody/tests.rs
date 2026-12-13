@@ -455,4 +455,119 @@ fn separate_claims_keep_shared_physical_bytes_until_last_authorized_release() {
     });
 }
 
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn epoch_inventory_counts_pending_and_independent_claims_across_rotation() {
+    pollster::block_on(async {
+        let path = tempfile::tempdir().unwrap();
+        let mut store = muniment::DirectoryBackend::open(path.path()).unwrap();
+        let group = CustodyScope::Moot([8; 32]);
+        let privacy = PrivacyClass::MootScoped;
+        let old = Epoch(1, false);
+        let current = Epoch(2, true);
+        let body = bundle(Vec::new());
+        let root = save_scoped_typed(&mut store, Some(&old), group, &body, privacy)
+            .await
+            .unwrap();
+        let external = save_scoped_payload(
+            &mut store,
+            Some(&old),
+            group,
+            schema("external"),
+            b"work in progress",
+            privacy,
+        )
+        .await
+        .unwrap();
+        let first = Hash::of(b"pending");
+        let second = Hash::of(b"manual");
+        for request in [first, second] {
+            stage_bundle(
+                &mut store,
+                Some(&old),
+                group,
+                request,
+                root,
+                BundleLimits::default(),
+                4096,
+                &permit,
+            )
+            .await
+            .unwrap();
+        }
+        let event = Hash::of(b"admitted second claim");
+        let claim = RetentionClaim {
+            event,
+            claimant: PERSON,
+            root,
+        };
+        acknowledge_stage(&store, group, second, claim)
+            .await
+            .unwrap();
+        assert_eq!(
+            save_scoped_typed(&mut store, Some(&current), group, &body, privacy)
+                .await
+                .unwrap(),
+            root
+        );
+        let epochs =
+            |seals: Vec<SealedBlobRef>| seals.into_iter().map(|s| s.epoch).collect::<Vec<_>>();
+        let old_epoch = SealEpochId([1; 16]);
+        let new_epoch = SealEpochId([2; 16]);
+        drop(store);
+        let mut store = muniment::DirectoryBackend::open(path.path()).unwrap();
+        assert_eq!(
+            epochs(held_seals(&store, group, &[]).await.unwrap()),
+            [old_epoch, new_epoch]
+        );
+        release_claim(
+            &store,
+            group,
+            PERSON,
+            event,
+            Hash::of(b"release only manual"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            epochs(held_seals(&store, group, &[]).await.unwrap()),
+            [old_epoch, new_epoch]
+        );
+
+        let manifest = load_manifest(&mut store, root).await.unwrap().unwrap();
+        let bound = physical_copies(&store, &manifest).await.unwrap();
+        let old_copy = bound
+            .iter()
+            .find(|p| p.seal.as_ref().unwrap().epoch == old_epoch)
+            .unwrap();
+        let new_copy = bound
+            .iter()
+            .find(|p| p.seal.as_ref().unwrap().epoch == new_epoch)
+            .unwrap();
+        retire_rotated_copy(&store, &manifest, &current, old_copy, new_copy, &|_, _| {
+            Ok(())
+        })
+        .await
+        .unwrap();
+        drop(store);
+        let store = muniment::DirectoryBackend::open(path.path()).unwrap();
+        assert_eq!(
+            epochs(held_seals(&store, group, &[]).await.unwrap()),
+            [new_epoch]
+        );
+        assert_eq!(
+            epochs(held_seals(&store, group, &[external]).await.unwrap()),
+            [old_epoch, new_epoch]
+        );
+        assert!(held_seals(&store, PERSON, &[external]).await.is_err());
+
+        abandon_stage(&store, group, first).await.unwrap();
+        assert!(held_seals(&store, group, &[]).await.unwrap().is_empty());
+        assert_eq!(
+            epochs(held_seals(&store, group, &[external]).await.unwrap()),
+            [old_epoch]
+        );
+    });
+}
+
 mod retained_access;

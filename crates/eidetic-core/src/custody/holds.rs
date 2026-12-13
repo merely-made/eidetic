@@ -10,7 +10,7 @@
 //! custody bytes; the owning causal log remains the authority over who may
 //! release a claim and should replay its accepted acts upon recovery.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc;
 
 use muniment::{TransactionReader, WriteOp};
@@ -20,7 +20,9 @@ use super::copies::{PhysicalCopy, content_prefix, read_local_copy, scope_copy_pr
 use super::{CustodyScope, hash_slot};
 use crate::bundle::{BundleLimits, verify_bundle_closure};
 use crate::retention::CustodyStore;
-use crate::{BlobManifest, Error, Hash, ManifestId, NoFetcher, PayloadSealer, Result};
+use crate::{
+    BlobManifest, Error, Hash, ManifestId, NoFetcher, PayloadSealer, Result, SealedBlobRef,
+};
 
 const QUOTA_ERROR: &str = "Retention stored quota exceeded";
 
@@ -353,8 +355,11 @@ fn references(
     Ok((active, released))
 }
 
-fn stored_bytes(reader: &dyn TransactionReader, prefixes: &BTreeSet<String>) -> Result<u64> {
-    let mut bytes = 0u64;
+fn inspect_held_copies(
+    reader: &dyn TransactionReader,
+    prefixes: &BTreeSet<String>,
+    mut inspect: impl FnMut(PhysicalCopy) -> Result<()>,
+) -> Result<()> {
     for prefix in prefixes {
         let copies = reader.list(prefix)?;
         if copies.is_empty() {
@@ -364,12 +369,41 @@ fn stored_bytes(reader: &dyn TransactionReader, prefixes: &BTreeSet<String>) -> 
             let raw = reader
                 .get(&key)?
                 .ok_or_else(|| Error::new("Held copy is missing"))?;
-            bytes = bytes
-                .checked_add(PhysicalCopy::decode(&key, &raw)?.0.stored_bytes)
-                .ok_or_else(|| Error::new("Retention accounting overflow"))?;
+            inspect(PhysicalCopy::decode(&key, &raw)?.0)?;
         }
     }
+    Ok(())
+}
+
+fn stored_bytes(reader: &dyn TransactionReader, prefixes: &BTreeSet<String>) -> Result<u64> {
+    let mut bytes = 0u64;
+    inspect_held_copies(reader, prefixes, |copy| {
+        bytes = bytes
+            .checked_add(copy.stored_bytes)
+            .ok_or_else(|| Error::new("Retention accounting overflow"))?;
+        Ok(())
+    })?;
     Ok(bytes)
+}
+
+fn protect(
+    reader: &dyn TransactionReader,
+    active: &mut BTreeSet<String>,
+    scope: CustodyScope,
+    protected: Vec<ManifestId>,
+) -> Result<()> {
+    for id in protected {
+        let manifest: BlobManifest = get(reader, &crate::manifest::scoped_store_key(id))?
+            .ok_or_else(|| Error::new("Externally protected manifest is missing"))?;
+        manifest.verify_identity()?;
+        if manifest.id != id || manifest.custody_scope()? != Some(scope) {
+            return Err(Error::new(
+                "Externally protected manifest has the wrong scope",
+            ));
+        }
+        active.insert(content_prefix(scope, &manifest));
+    }
+    Ok(())
 }
 
 /// Actual on-disk body bytes charged to live stages and claims, including
@@ -378,6 +412,38 @@ pub async fn charged_bytes(store: &dyn CustodyStore, scope: CustodyScope) -> Res
     transact(store, move |reader| {
         let (active, _) = references(reader, scope)?;
         Ok((stored_bytes(reader, &active)?, Vec::new()))
+    })
+    .await
+}
+
+/// Physical sealing bindings protected by a pending stage, an active claim,
+/// or an externally held manifest, in one consistent store snapshot. When
+/// several copies of held content exist, every seal counts, including the
+/// older one until the owner verifies and retires that physical copy.
+///
+/// The caller supplies every member of externally held closures and keeps
+/// its single-writer guard through any key retirement decision. This snapshot
+/// does not inspect application authority, causal or offline recovery holds,
+/// and does not establish that any epoch is decryptable or safe to forget.
+pub async fn held_seals(
+    store: &dyn CustodyStore,
+    scope: CustodyScope,
+    protected: &[ManifestId],
+) -> Result<Vec<SealedBlobRef>> {
+    let protected = protected.to_vec();
+    transact(store, move |reader| {
+        let (mut active, _) = references(reader, scope)?;
+        protect(reader, &mut active, scope, protected)?;
+        let mut seals = BTreeMap::new();
+        inspect_held_copies(reader, &active, |copy| {
+            if let Some(seal) = copy.seal {
+                seals
+                    .entry((seal.epoch.0, seal.format.clone()))
+                    .or_insert(seal);
+            }
+            Ok(())
+        })?;
+        Ok((seals.into_values().collect(), Vec::new()))
     })
     .await
 }
@@ -420,17 +486,7 @@ async fn collect(
     let protected = protected.to_vec();
     transact(store, move |reader| {
         let (mut active, released) = references(reader, scope)?;
-        for id in protected {
-            let manifest: BlobManifest = get(reader, &crate::manifest::scoped_store_key(id))?
-                .ok_or_else(|| Error::new("Externally protected manifest is missing"))?;
-            manifest.verify_identity()?;
-            if manifest.id != id || manifest.custody_scope()? != Some(scope) {
-                return Err(Error::new(
-                    "Externally protected manifest has the wrong scope",
-                ));
-            }
-            active.insert(content_prefix(scope, &manifest));
-        }
+        protect(reader, &mut active, scope, protected)?;
         let mut freed = 0u64;
         let mut writes = Vec::new();
         let candidates = if include_orphans {
