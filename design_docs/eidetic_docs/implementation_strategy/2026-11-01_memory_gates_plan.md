@@ -386,6 +386,31 @@ hash verification; `verify_required_members` checks direct members only
 is new work. A two-device receipt qualifies peer delivery separately; source
 review, generic cards or blob transfer alone do not pass.
 
+**Document checkpoint gate (2026-12-12, open):** receive Mere's D1–D4
+(`mere/design_docs/mere_docs/implementation_strategy/2026-12-12_document_checkpoints_plan.md`, P3 and P4).
+The root is an `eidetic.Bundle/v1` profile, not an opaque payload whose
+references a generic walker cannot see. Keep the document-specific schema
+in Mere. Share one bounded traversal for dependency checks, retention and
+offline transfer. Distinguish optional omissions from inaccessible required
+members. Repeated references to one asset are not a cycle.
+
+Exercise sealed roots and descendants. Today's `save_bundle` uses the plain
+typed path and `verify_required_members` calls `resolve_blob`, which refuses
+sealed data. Use the sealed typed path and an authorized resolver throughout.
+Flush and protect all required bodies and manifests before the originating
+operation names the root. Hold staging leases across stores through admission;
+test crash, retry, collection, delayed fetch and restart on transactional and
+non-transactional backends. A remote log entry alone proves only recording.
+
+Test identical cleartext with two private provenances, two sealing contexts
+and a disclosed copy. `payload.rs` derives identity from cleartext and
+`manifest.rs` stores one manifest per ID. Deduplicate only compatible records;
+isolate conflicting writes or refuse before mutation. Emit disclosure in a
+separate outgoing store, rebuild its references and inspect the delivered
+manifests as well as the bytes. Verify private metadata, ciphertext and
+authorized reopen remain unchanged. This gate does not settle a store-wide
+change of manifest identity.
+
 **Knot/Redshank host gate:** a real shared host receives a Knot selection and a
 Redshank text or voice note and reopens with both source apps stopped. Private
 backing is retained where available and absent from selection-only sharing.
