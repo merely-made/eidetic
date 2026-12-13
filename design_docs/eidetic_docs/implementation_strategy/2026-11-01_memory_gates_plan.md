@@ -386,7 +386,40 @@ hash verification; `verify_required_members` checks direct members only
 is new work. A two-device receipt qualifies peer delivery separately; source
 review, generic cards or blob transfer alone do not pass.
 
-**Document checkpoint gate (2026-12-12, open):** receive Mere's D1–D4
+**Manifest v2 (2026-12-13, ruled, implementation open).** Mere's
+document-checkpoints D5 below applies to all Eidetic manifest users. The
+checkpoint is a consumer, not a private storage fork. Keep v1 IDs readable.
+The logical fields are settled; the exact canonical framing, reference
+encoding and copy lookup are still design work.
+
+| Record | Invariant |
+| --- | --- |
+| Content | Verify cleartext digest and size independently of manifest identity. |
+| Manifest v2 | Bind the versioned hash to content digest, schema reference, privacy class and stable custody scope. Two Moots with the same class are distinct. Exclude access times, locators, act metadata, seal epochs and randomness. |
+| Physical copy | Resolve under the authorized scope and content digest. Distinguish clear from sealed, seal format, key epoch and concrete stored representation. Keep source locators, seal marker, stored hash and byte accounting with the copy. Replacing a seal must not rekey a historical root. |
+| Act or evidence | Attribute retention, acquisition, derivation, time, causal parents and trigger to the relevant operation or evidence. Bind signatures to what was attested. Later trust, moderation and revocation remain separately attributable. Do not overwrite a shared manifest to record them. |
+
+The existing [save path](../../../crates/eidetic-core/src/payload.rs)
+derives both keys from cleartext. [Retained copies](../../../crates/eidetic-core/src/retention.rs)
+already have owner-scoped slots and receipts, but their verifier requires
+manifest ID equality with the content digest. Update version dispatch in
+the generic store, sealed and remote resolution including fetch-cache writes,
+typed reads, schema discovery, bundles, retained copies, capture preflight,
+[acquisition checks](../../../crates/eidetic-core/src/capture/source_document/verify.rs),
+indexes, export and reclamation. Preserve per-acquisition evidence for equal
+content. A storage receipt does not replace the causal retention operation.
+
+**Done when:** open v1 records (including absent version fields), old schema
+references and nested bundles unchanged beside v2; preserve D24 fixtures.
+Verify the ID and bytes under their own version rules. Reject unknown or
+tampered identities rather than guessing by hash shape. Exercise equal bytes
+across schemas, custodians, public and private disclosure, multiple acts,
+and two key epochs. Verify one physical copy can serve compatible references
+and survive release of one root. Check quota, restart, changed grants, lost
+keys and interrupted rotation without misreporting availability. Rotation
+policy and historical key retirement remain with the custody owner.
+
+**Document checkpoint gate (2026-12-13, open):** receive Mere's D1–D8
 (`mere/design_docs/mere_docs/implementation_strategy/2026-12-12_document_checkpoints_plan.md`, P3 and P4).
 The root is an `eidetic.Bundle/v1` profile, not an opaque payload whose
 references a generic walker cannot see. Keep the document-specific schema
@@ -408,8 +441,11 @@ and a disclosed copy. `payload.rs` derives identity from cleartext and
 isolate conflicting writes or refuse before mutation. Emit disclosure in a
 separate outgoing store, rebuild its references and inspect the delivered
 manifests as well as the bytes. Verify private metadata, ciphertext and
-authorized reopen remain unchanged. This gate does not settle a store-wide
-change of manifest identity.
+authorized reopen remain unchanged. Distinguish an observation with only
+a digest from a retained root and from a replica awaiting a fetch. Include
+selected interpretation outputs and their declared input dependencies in
+offline verification and disclosure checks. A missing required input fails
+the completeness claim.
 
 **Knot/Redshank host gate:** a real shared host receives a Knot selection and a
 Redshank text or voice note and reopens with both source apps stopped. Private
@@ -492,7 +528,8 @@ decided here.
 4. **Deletion and reference semantics, any demonstrated backend gap,
    accepted-schema discovery and the first exchange consumer.** Named
    checkpoints (P6); the plan chooses no universal database or automatic
-   sharing policy.
+   sharing policy. Manifest v2 identity is settled by Mere D5 above;
+   release policy and storage reclamation still need their own checks.
 5. **The first portable-content profile**, supported receiver formats and
    operations, required dependency rules and preservation of collection
    relationships. A selected snapshot and an ongoing synchronized collection
