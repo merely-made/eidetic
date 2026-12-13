@@ -409,6 +409,12 @@ typed reads, schema discovery, bundles, retained copies, capture preflight,
 indexes, export and reclamation. Preserve per-acquisition evidence for equal
 content. A storage receipt does not replace the causal retention operation.
 
+Compatibility: [the v1 reader](../../../crates/eidetic-core/src/manifest.rs)
+currently defaults a missing version to `CURRENT_VERSION`. Decouple this
+from the writer before switching to v2. Absence always selects v1. Test the
+same legacy bytes with and without an explicit 1, alongside v2 and an
+unsupported explicit version. Dispatch before validating the ID.
+
 **Done when:** open v1 records (including absent version fields), old schema
 references and nested bundles unchanged beside v2; preserve D24 fixtures.
 Verify the ID and bytes under their own version rules. Reject unknown or
@@ -419,7 +425,7 @@ and survive release of one root. Check quota, restart, changed grants, lost
 keys and interrupted rotation without misreporting availability. Rotation
 policy and historical key retirement remain with the custody owner.
 
-**Document checkpoint gate (2026-12-13, open):** receive Mere's D1–D16
+**Document checkpoint gate (2026-12-13, open):** receive Mere's D1–D22
 (`mere/design_docs/mere_docs/implementation_strategy/2026-12-12_document_checkpoints_plan.md`, P3 and P4).
 The root is an `eidetic.Bundle/v1` profile, not an opaque payload whose
 references a generic walker cannot see. Keep the document-specific schema
@@ -467,18 +473,38 @@ Exercise a Save As descendant sharing content, changed profile after capture,
 a crash before acknowledgement and after acknowledgement, and exhausted quota.
 No pending request becomes a false success or loses its still-required bytes.
 
+**Independent claims and quota (D18–D19, D21).** A stored-copy receipt is
+not the roster of claims. Bind each claim to a person or authorized domain,
+event and root. Validate releases against that claimant. Keep all dependent
+parts and key holds reachable until every applicable claim and dependency
+clears. Apply D21's configurable bands only to eligible automatic claims.
+Protect the newest version and manual history. Test cross-owner refusal and
+a release freeing zero bytes because a citation or second claimant survives.
+
+Report actual post-thinning capacity, not an estimate from released roots.
+An exhausted retention budget is distinct from a failed source write. Let
+the owner report D18's partial outcome without announcing a kept version.
+An independent manual Keep fails visibly rather than saving the source.
+
 **Review, historical access and RDF (D13–D16, open).** Queue held proposals
 in the person's replicated domain before [gate submission](../../../crates/servitor/src/gate.rs).
 The gate returns commit or refusal. Do not count queueing as execution.
 Retest authority, scope and expected revision on acceptance. Preserve
 petitioner evidence separately from approving principal and signing key.
 Reconcile retries and simultaneous peer decisions by proposal identity.
-Pending review is excluded from checkpoint bundles and disclosure.
+Pending review is excluded from checkpoint bundles and disclosure. Under D20,
+use causal comparison rather than delivery order. Equal decisions converge;
+concurrent opposites remain conflicted with both records and any application
+receipt. Exercise interrupted acknowledgement, acceptance on two peers,
+concurrent refusal and an authorized compensating change. A peer must not
+reapply or erase a committed change during reconciliation.
 
 Use current group keys for new material. Keep prior epochs needed for
 continuing authorized access unless all dependent copies have been resealed
 and verified. Apply [epoch hold reasons](../../../crates/stickleback/src/epoch_retention.rs)
-including offline obligations before retirement. The present
+for decryption reachability, authority reevaluation, pending causality and
+offline recovery before retirement. Rotation alone does not require resealing
+the entire archive. The present
 [private-lane helper](../../../crates/eidetic-core/src/seal.rs) does not seal
 `MootScoped` by itself. Require the appropriate group protection and current
 authority for both content and revealing metadata. A new member needs an
@@ -574,8 +600,9 @@ decided here.
    accepted-schema discovery and the first exchange consumer.** Named
    checkpoints (P6); the plan chooses no universal database or automatic
    sharing policy. Manifest v2 identity is settled by Mere D5 above;
-   D11 fixes configurable thinning and replicated release. Release authority,
-   bands, quota behavior and physical reclamation still need their own checks.
+   D11 and D18–D21 settle thinning, independent claims and native-save quota
+   behavior for documents. Physical reclamation and quota accounting still
+   need qualification with competing claimants.
 5. **The first portable-content profile**, supported receiver formats and
    operations, required dependency rules and preservation of collection
    relationships. A selected snapshot and an ongoing synchronized collection
