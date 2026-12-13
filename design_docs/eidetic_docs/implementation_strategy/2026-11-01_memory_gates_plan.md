@@ -419,7 +419,7 @@ and survive release of one root. Check quota, restart, changed grants, lost
 keys and interrupted rotation without misreporting availability. Rotation
 policy and historical key retirement remain with the custody owner.
 
-**Document checkpoint gate (2026-12-13, open):** receive Mere's D1–D8
+**Document checkpoint gate (2026-12-13, open):** receive Mere's D1–D12
 (`mere/design_docs/mere_docs/implementation_strategy/2026-12-12_document_checkpoints_plan.md`, P3 and P4).
 The root is an `eidetic.Bundle/v1` profile, not an opaque payload whose
 references a generic walker cannot see. Keep the document-specific schema
@@ -446,6 +446,26 @@ a digest from a retained root and from a replica awaiting a fetch. Include
 selected interpretation outputs and their declared input dependencies in
 offline verification and disclosure checks. A missing required input fails
 the completeness claim.
+
+**Capture and release (D9–D12).** Separate owner-local recovery state from
+verified retention. Before normal on-save acknowledgement, the origin has
+secured exact inputs and durable holds under a request ID. Include any
+pinned replay dependencies and the effective evidence selection, not just
+a cursor and current profile name. Reopen after process death and finish
+without rereading mutable sources. Do not announce a root until verification
+and causal admission succeed. Replaying a request does not double-charge.
+
+Under configurable per-domain thinning, manual claims persist until explicit
+release. Fold replicated releases by retention event ID. A physical copy is
+reclaimable only when no protected dependency needs it. Account for working
+bases, pending jobs, recorded inputs, other versions and consumers, and
+historical key requirements. Cache eviction cannot discharge an origin hold.
+
+**Done when:** a manual and automatic claim share a root; release the latter
+twice, also while a peer is offline. Reopen the former on both devices.
+Exercise a Save As descendant sharing content, changed profile after capture,
+a crash before acknowledgement and after acknowledgement, and exhausted quota.
+No pending request becomes a false success or loses its still-required bytes.
 
 **Knot/Redshank host gate:** a real shared host receives a Knot selection and a
 Redshank text or voice note and reopens with both source apps stopped. Private
@@ -529,7 +549,8 @@ decided here.
    accepted-schema discovery and the first exchange consumer.** Named
    checkpoints (P6); the plan chooses no universal database or automatic
    sharing policy. Manifest v2 identity is settled by Mere D5 above;
-   release policy and storage reclamation still need their own checks.
+   D11 fixes configurable thinning and replicated release. Release authority,
+   bands, quota behavior and physical reclamation still need their own checks.
 5. **The first portable-content profile**, supported receiver formats and
    operations, required dependency rules and preservation of collection
    relationships. A selected snapshot and an ongoing synchronized collection
