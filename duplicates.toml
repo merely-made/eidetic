@@ -13,9 +13,9 @@ holders = [
 crate = "getrandom"
 copies = ["0.3.4 from crates.io", "0.4.4 from crates.io"]
 holders = [
-  { holds = "0.3.4", holder = "jsonschema 0.61.2", class = "drops it", newer = "0.66.0" },
-  { holds = "0.3.4", holder = "jsonschema-value 0.61.2", class = "drops it", newer = "0.66.0" },
-  { holds = "0.3.4", holder = "referencing 0.61.2", class = "drops it", newer = "0.66.0" },
+  { holds = "0.3.4", holder = "jsonschema 0.61.2", class = "drops it", newer = "0.66.1" },
+  { holds = "0.3.4", holder = "jsonschema-value 0.61.2", class = "drops it", newer = "0.66.1" },
+  { holds = "0.3.4", holder = "referencing 0.61.2", class = "drops it", newer = "0.66.1" },
 ]
 
 [[duplicate]]
@@ -61,7 +61,7 @@ holders = [
   { holds = "2.0.119", holder = "curve25519-dalek-derive 0.1.1", class = "latest" },
   { holds = "2.0.119", holder = "enum_dispatch 0.3.13", class = "latest" },
   { holds = "2.0.119", holder = "hax-lib-macros 0.3.7", class = "goes with it" },
-  { holds = "2.0.119", holder = "hax-lib-macros 0.4.2", class = "still needs it", newer = "0.5.0" },
+  { holds = "2.0.119", holder = "hax-lib-macros 0.4.2", class = "still needs it", newer = "0.5.1" },
   { holds = "2.0.119", holder = "munge_macro 0.4.7", class = "latest" },
   { holds = "2.0.119", holder = "proc-macro-error2 2.0.1", class = "latest" },
   { holds = "2.0.119", holder = "strum_macros 0.28.0", class = "latest" },
