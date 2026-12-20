@@ -1,52 +1,18 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! RDF projection over a chartulary graph's semantic ring.
-//!
-//! Scholia are the annotations written in a manuscript's margins: the commentary
-//! layer over the text. This module projects the shared semantic ring into RDF so
-//! it can be shared and queried as linked data. It was folded from the standalone
-//! `scholia` crate; consumers use `chartulary::rdf` directly.
-//!
-//! The projection is driven entirely by the graph's capability traits:
-//!
-//! - an [`Addressed`](crate::Addressed) node becomes an RDF subject (its primary
-//!   address is the `@id`; a node without one gets a `urn:chart:` skolem IRI),
-//! - a [`Labeled`](crate::Labeled) node contributes `schema:name` (title) and
-//!   `schema:keywords` (tags) literals,
-//! - a [`Predicated`](crate::Predicated) edge with a predicate IRI becomes a
-//!   triple; an app-private relation (no predicate) is not projected.
-//!
-//! Output is expanded [`to_jsonld`] and [`to_nquads`]. Compact JSON-LD with an
-//! `@context`, ingest and round-trip, named-graph scopes, RDF 1.2 reified
-//! statement metadata, vocabulary alignment, and SPARQL remain future work.
-
 use std::collections::BTreeMap;
 use std::fmt::Display;
 
 use crate::{Addressed, Graph, Identified, Labeled, NodeKey, Predicated};
 use serde_json::{Map, Value, json};
 
-/// `schema:name` — the curated mapping target for a node's title.
 pub const SCHEMA_NAME: &str = "https://schema.org/name";
-/// `schema:keywords` — the curated mapping target for a node's tags.
 pub const SCHEMA_KEYWORDS: &str = "https://schema.org/keywords";
 
-/// An RDF term: an IRI or a literal.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Term {
-    /// A named node (an IRI).
     Iri(String),
-    /// A literal value, optionally typed or language-tagged.
     Literal {
-        /// The lexical value.
         value: String,
-        /// An `xsd:`-style datatype IRI, if typed.
         datatype: Option<String>,
-        /// A BCP-47 language tag, if language-tagged.
         lang: Option<String>,
     },
 }
@@ -61,19 +27,13 @@ impl Term {
     }
 }
 
-/// An RDF triple in the default graph: subject IRI, predicate IRI, object term.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Quad {
-    /// The subject IRI.
     pub subject: String,
-    /// The predicate IRI.
     pub predicate: String,
-    /// The object term.
     pub object: Term,
 }
 
-/// The IRI a node projects to: its primary address, or a skolem `urn:chart:` IRI
-/// when it has none.
 fn subject_iri<N>(node: &N) -> String
 where
     N: Identified + Addressed,
@@ -85,10 +45,6 @@ where
     }
 }
 
-/// The `(predicate, object)` statements a single node contributes: its curated
-/// literals (name, keywords) and its semantic-ring edges. App-private edges (whose
-/// [`Predicated::predicate`] is `None`) contribute nothing, so only the shared
-/// semantic ring reaches RDF.
 fn statements<N, E>(graph: &Graph<N, E>, key: NodeKey) -> (String, Vec<(String, Term)>)
 where
     N: Identified + Addressed + Labeled,
@@ -115,8 +71,6 @@ where
     (subject, out)
 }
 
-/// Project the whole graph to RDF quads (default graph). Every node's curated
-/// literals and semantic-ring edges become triples; app-private relations do not.
 pub fn to_quads<N, E>(graph: &Graph<N, E>) -> Vec<Quad>
 where
     N: Identified + Addressed + Labeled,
@@ -138,9 +92,6 @@ where
     quads
 }
 
-/// Project the whole graph to **expanded JSON-LD**: an array of node objects, each
-/// with an `@id` and its predicates. Every node appears (with at least its `@id`),
-/// even one with no statements. Deterministic (predicates are key-sorted).
 pub fn to_jsonld<N, E>(graph: &Graph<N, E>) -> Value
 where
     N: Identified + Addressed + Labeled,
@@ -183,8 +134,6 @@ where
     Value::Array(array)
 }
 
-/// Project the whole graph to an **N-Quads** document (one triple per line, default
-/// graph).
 pub fn to_nquads<N, E>(graph: &Graph<N, E>) -> String
 where
     N: Identified + Addressed + Labeled,

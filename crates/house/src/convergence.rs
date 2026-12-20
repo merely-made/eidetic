@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house convergence [--manifest PATH]... [--repo NAME] [--all] | --list`: fails
-//! when a convergence-set crate resolves at two versions, or a family crate
-//! from two sources. The set, the family rule and the owner's grants are
-//! `convergence.toml`, compiled in. Any other duplicate passes; `--all`
-//! prints every duplicated crate and its versions, one per line. Where a
-//! workspace keeps a `deny.toml`, cargo-deny's other bans (wrappers, denied
-//! crates) run against it too, with duplicates allowed. A lock holding one
-//! git source at two revisions fails in their place (`split`).
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::{Command, ExitCode};
@@ -19,32 +7,24 @@ use crate::args::Options;
 const SHIPPED: &str = include_str!("convergence.toml");
 const USAGE: &str = "usage: house convergence [--manifest PATH]... [--repo NAME] [--rows FEATURE,...] [--targets TRIPLE,...] [--all] | house convergence --list";
 const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
-/// The group a family crate is reported under.
 pub const FAMILY: &str = "family";
 
-/// Crates that must agree, under one name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub name: String,
-    /// A crate name, or a prefix ending in `*`.
     pub crates: Vec<String>,
 }
 
-/// One version of a set crate the owner lets through in one repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grant {
     pub repo: String,
     pub krate: String,
     pub version: String,
-    /// The workspaces it applies in, as directories from the repository
-    /// root (`.` for the root): `workspaces` in the file, `["."]` if absent.
     pub workspaces: Vec<String>,
 }
 
-/// The convergence list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct List {
-    /// Git URL prefixes of family sources; a path is always family.
     pub family: Vec<String>,
     pub groups: Vec<Group>,
     pub grants: Vec<Grant>,
@@ -70,11 +50,6 @@ fn tables<'a>(table: &'a toml::Table, key: &str) -> Result<&'a [toml::Value], St
 }
 
 impl List {
-    /// Reads a list.
-    ///
-    /// # Errors
-    /// Text that is not TOML, a group with no name or crates, or a grant
-    /// missing its repository, crate, version, `by` or `until`.
     pub fn parse(text: &str) -> Result<List, String> {
         let table: toml::Table = text.parse().map_err(|e| format!("convergence list: {e}"))?;
         let family = strings(table.get("family"), "`family`")?;
@@ -102,16 +77,10 @@ impl List {
         Ok(List { family, groups, grants })
     }
 
-    /// The list this binary carries.
-    ///
-    /// # Panics
-    /// Never for the file the crate ships; a malformed one is a build bug
-    /// the tests catch.
     pub fn shipped() -> List {
         List::parse(SHIPPED).expect("convergence.toml")
     }
 
-    /// The group whose rows name `krate`.
     pub fn group_of(&self, krate: &str) -> Option<&str> {
         let hit = |row: &String| match row.strip_suffix('*') {
             Some(prefix) => krate.starts_with(prefix),
@@ -120,7 +89,6 @@ impl List {
         self.groups.iter().find(|g| g.crates.iter().any(hit)).map(|g| g.name.as_str())
     }
 
-    /// Whether a package source is family: a path, or a family git URL.
     pub fn family_source(&self, source: Option<&str>) -> bool {
         let Some(source) = source else { return true };
         let Some(git) = source.strip_prefix("git+") else { return false };
@@ -129,11 +97,6 @@ impl List {
     }
 }
 
-/// A git URL as `host/path/`, whatever its spelling: no scheme, user, query,
-/// fragment or `.git`, lowercase, and scp's `host:path` read as `host/path`.
-/// `https://github.com/Merely-Made/genet.git?branch=main`,
-/// `ssh://git@github.com/merely-made/genet` and `git@github.com:merely-made/genet`
-/// all give `github.com/merely-made/genet/`.
 pub fn url_key(url: &str) -> String {
     let url = url.to_ascii_lowercase();
     let url = url.split(['?', '#']).next().unwrap_or_default();
@@ -147,18 +110,14 @@ pub fn url_key(url: &str) -> String {
     format!("{}/", rest.strip_suffix(".git").unwrap_or(rest))
 }
 
-/// One resolved copy of a crate.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Copy {
     pub version: String,
-    /// Cargo's source without the commit; `None` for a path.
     pub source: Option<String>,
-    /// The packages that depend on this copy, as `name version`.
     pub holders: BTreeSet<String>,
 }
 
 impl Copy {
-    /// The source as a report line names it.
     pub fn place(&self) -> String {
         match self.source.as_deref() {
             None => "a path".into(),
@@ -168,8 +127,6 @@ impl Copy {
     }
 }
 
-/// The source of one `cargo tree --format {p}` line, as cargo metadata
-/// spells it without the commit: `None` for a path.
 fn tree_source(groups: &[&str]) -> Option<String> {
     for g in groups {
         if *g == "*" || *g == "proc-macro" {
@@ -189,14 +146,6 @@ fn tree_source(groups: &[&str]) -> Option<String> {
     Some(REGISTRY.to_string())
 }
 
-/// Every crate a workspace builds, with its resolved copies, from `cargo
-/// tree --prefix depth --format {p}` output: cargo's own resolver, per
-/// target, over normal and build edges, so an optional dependency counts
-/// only where its features are on (cargo metadata unifies features across
-/// targets and dev-dependencies and lists more).
-///
-/// # Errors
-/// A line that does not read as `<depth><name> v<version>`.
 pub fn graph(tree: &str) -> Result<BTreeMap<String, Vec<Copy>>, String> {
     let mut out: BTreeMap<String, Vec<Copy>> = BTreeMap::new();
     let mut path: Vec<String> = Vec::new();
@@ -224,14 +173,6 @@ pub fn graph(tree: &str) -> Result<BTreeMap<String, Vec<Copy>>, String> {
     Ok(out)
 }
 
-/// `cargo tree` for the workspace at `manifest` with `selection` (packages
-/// and features: `rows::all_features` for every member and feature) for one
-/// target triple (`all` for every target),
-/// normal and build edges, from the manifest's directory so its
-/// `.cargo/config.toml` holds.
-///
-/// # Errors
-/// Cargo failing, with its first error line.
 pub fn tree(manifest: &Path, selection: &[String], target: &str) -> Result<String, String> {
     let manifest = std::path::absolute(manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
     let dir = manifest.parent().unwrap_or(Path::new("."));
@@ -253,16 +194,12 @@ pub fn tree(manifest: &Path, selection: &[String], target: &str) -> Result<Strin
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Why a crate fails.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// More than one version.
     Versions,
-    /// A family crate at one version from more than one source.
     Sources,
 }
 
-/// A crate that fails the check, with the copies no grant covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
     pub name: String,
@@ -280,8 +217,6 @@ fn fails(copies: &[&Copy], family: bool) -> Option<Kind> {
     }
 }
 
-/// The crates of `graph` that fail in the workspace `workspace` of `repo`
-/// (`.` for its root), and the indexes of the grants that let a copy through.
 pub fn check(list: &List, repo: &str, workspace: &str, graph: &BTreeMap<String, Vec<Copy>>) -> (Vec<Finding>, BTreeSet<usize>) {
     let mut findings = Vec::new();
     let mut used = BTreeSet::new();
@@ -305,8 +240,6 @@ pub fn check(list: &List, repo: &str, workspace: &str, graph: &BTreeMap<String, 
     (findings, used)
 }
 
-/// Each grant for `repo` with a `checked` workspace it names where it let
-/// nothing through, given the (grant, workspace) pairs `used`.
 pub fn stale<'a>(
     list: &'a List,
     repo: &str,
@@ -322,10 +255,6 @@ pub fn stale<'a>(
     out
 }
 
-/// Notes on what the resolve in `workspace_dir` may not show: a local Cargo
-/// configuration that patches or overrides sources (it can merge two
-/// sources a fresh clone keeps apart), and a lock older than a day (it can
-/// hold an older graph than the manifests name). Each is one line.
 pub fn notes(workspace_dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let start = std::path::absolute(workspace_dir).unwrap_or_else(|_| workspace_dir.to_path_buf());
@@ -357,8 +286,6 @@ pub fn notes(workspace_dir: &Path) -> Vec<String> {
     out
 }
 
-/// The workspace a manifest path names: its directory with `/` separators,
-/// `.` for a manifest at the root.
 pub fn workspace_of(manifest: &str) -> String {
     let dir = manifest.replace('\\', "/");
     let dir = dir.strip_suffix("Cargo.toml").unwrap_or(&dir).trim_end_matches('/');
@@ -366,7 +293,6 @@ pub fn workspace_of(manifest: &str) -> String {
     if dir.is_empty() || dir == "." { ".".into() } else { dir.to_string() }
 }
 
-/// The report lines for one finding in the workspace at `manifest`.
 pub fn report(manifest: &str, f: &Finding) -> String {
     let what = match f.kind {
         Kind::Versions => format!("{} versions", f.copies.iter().map(|c| &c.version).collect::<BTreeSet<_>>().len()),
@@ -382,12 +308,6 @@ pub fn report(manifest: &str, f: &Finding) -> String {
     out
 }
 
-/// cargo-deny's bans for the workspace at `manifest`, against the
-/// `deny.toml` beside it, with duplicates allowed: they are this check's.
-/// `Ok(false)` when there is no `deny.toml`.
-///
-/// # Errors
-/// cargo-deny failing to start, or finding a ban (its report is on stderr).
 pub fn other_bans(manifest: &Path) -> Result<bool, String> {
     let dir = manifest.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let config = dir.join("deny.toml");
@@ -405,23 +325,16 @@ pub fn other_bans(manifest: &Path) -> Result<bool, String> {
     if status.success() { Ok(true) } else { Err(format!("cargo deny bans failed for {}", manifest.display())) }
 }
 
-/// The repository's name: the last segment of its origin URL.
 pub(crate) fn origin_repo() -> Option<String> {
     let out = Command::new("git").args(["config", "--get", "remote.origin.url"]).output().ok()?;
     let url = String::from_utf8_lossy(&out.stdout).trim().trim_end_matches('/').trim_end_matches(".git").to_string();
     url.rsplit(['/', ':']).next().filter(|n| !n.is_empty()).map(str::to_string)
 }
 
-/// `--rows a,b,c` as its features.
 fn split_rows(rows: &str) -> Vec<String> {
     rows.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
 }
 
-/// The passes for the workspace at `manifest` (every member and feature, or
-/// with `rows` each member's default build and one pass per row, D19) and
-/// the targets each runs on: `targets` when given, else the desktop triples,
-/// and wasm32 too when a member depends on wasm-bindgen, js-sys or web-sys
-/// (D23).
 fn passes_for(manifest: &Path, rows: &[String], targets: &[String]) -> Result<(Vec<rows::Pass>, Vec<String>), String> {
     let metadata = rows::metadata(manifest)?;
     let targets = if targets.is_empty() { rows::targets(&metadata)? } else { targets.to_vec() };
@@ -432,13 +345,11 @@ fn passes_for(manifest: &Path, rows: &[String], targets: &[String]) -> Result<(V
     Ok((rows::passes(&members, rows), targets))
 }
 
-/// A finding's place: the manifest, then the pass and targets in brackets.
 fn pass_label(manifest: &str, pass: &str, on: &[&str]) -> String {
     let on = on.join(", ");
     if pass.is_empty() { format!("{manifest} [{on}]") } else { format!("{manifest} [{pass}; {on}]") }
 }
 
-/// `--all`'s lines: every duplicated crate with its versions and sources.
 fn print_duplicates(label: &str, graph: &BTreeMap<String, Vec<Copy>>) {
     for (name, copies) in graph.iter().filter(|(_, c)| c.len() > 1) {
         let each: Vec<String> = copies.iter().map(|c| format!("{} from {}", c.version, c.place())).collect();
@@ -446,7 +357,6 @@ fn print_duplicates(label: &str, graph: &BTreeMap<String, Vec<Copy>>) {
     }
 }
 
-/// The `convergence` command line, without `convergence` itself.
 pub fn run(args: &[String]) -> ExitCode {
     let options = match Options::parse(args, &["list", "all"], &["manifest", "repo", "rows", "targets"]) {
         Ok(o) => o,
@@ -481,7 +391,6 @@ pub fn run(args: &[String]) -> ExitCode {
         checked.insert(workspace.clone());
         let (passes, targets) = plan;
         for pass in passes {
-            // One finding per crate, with every target it shows on.
             let mut found: BTreeMap<String, (Finding, Vec<&str>)> = BTreeMap::new();
             for target in &targets {
                 let graph = match tree(Path::new(manifest), &pass.args, target).and_then(|t| graph(&t)) {
@@ -509,7 +418,6 @@ pub fn run(args: &[String]) -> ExitCode {
         for note in notes(dir) {
             eprintln!("house convergence: {note}");
         }
-        // cargo-deny panics on a split lock, so the split is the finding.
         let splits = split::lines(Path::new(manifest));
         for line in &splits {
             eprintln!("house convergence: {line}");

@@ -1,28 +1,15 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The anchor check: does the code a decision governs still exist? Reads a
-//! rust-analyzer SCIP index (protobuf, decoded by hand: `Index.documents` 2,
-//! `Document.relative_path` 1 and `occurrences` 2, `Occurrence.range` 1,
-//! `symbol` 2, `symbol_roles` 3, Definition = 1) and resolves qualified
-//! anchors like `isocosm::stage::Simulation::stage`.
-
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-/// Definitions by crate-qualified path segments.
 #[derive(Default)]
 pub struct Index {
-    /// `isocosm::stage::Simulation::stage` -> [(file, line)]
     pub by_path: BTreeMap<String, Vec<(String, u32)>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Found {
-    /// At the anchor's own path.
     Present(Vec<(String, u32)>),
-    /// Not at its path; the same owner and name, or the same name, elsewhere.
     Moved(Vec<String>),
     Gone,
 }
@@ -95,9 +82,6 @@ impl Index {
     }
 }
 
-/// A SCIP symbol as `crate::seg::seg`, or None for symbols outside a crate.
-/// `rust-analyzer cargo isocosm 0.1.0 stage/impl#[Simulation]stage().`
-/// gives `isocosm::stage::Simulation::stage`.
 pub fn qualified(symbol: &str) -> Option<String> {
     let mut parts = symbol.splitn(5, ' ');
     let (_, _, krate, _, desc) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?, parts.next()?);
@@ -137,8 +121,6 @@ fn varint(b: &[u8], i: &mut usize) -> Option<u64> {
     }
 }
 
-/// The fields of one protobuf message: (number, wire type, payload). A varint
-/// payload is its own encoded bytes.
 fn fields(b: &[u8]) -> Result<Vec<(u64, Wire, &[u8])>, String> {
     let mut out = Vec::new();
     let mut i = 0;

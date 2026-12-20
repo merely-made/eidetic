@@ -1,28 +1,11 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! An in-memory postings map with weighted per-field BM25.
-//!
-//! Field-agnostic on purpose: fields are positions, the caller names them.
-//! A document's score is `Σ_f w_f · BM25_f(doc)` — per-field IDF and per-field
-//! length normalization, summed with the caller's weights, which is what a
-//! multi-field query does. Nothing here knows about URLs or traces, so it can
-//! be exercised alone.
-
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-/// Term-frequency saturation, the literature's default.
 pub const DEFAULT_K1: f32 = 1.2;
 
-/// Length-normalization strength, the literature's default.
 pub const DEFAULT_B: f32 = 0.75;
 
-/// BM25's two knobs. No literal reaches the scorer.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bm25Config {
     pub k1: f32,
@@ -38,9 +21,6 @@ impl Default for Bm25Config {
     }
 }
 
-/// Robertson/Sparck-Jones IDF, as tantivy computed it — kept public so a
-/// caller scoring outside the postings map (an exact-key lane, say) stays on
-/// the same scale.
 pub fn idf(total_docs: usize, doc_freq: usize) -> f32 {
     let total = total_docs as f32;
     let freq = doc_freq as f32;
@@ -54,21 +34,17 @@ struct Posting {
     term_freq: u32,
 }
 
-/// A postings map over `weights.len()` fields.
 #[derive(Debug)]
 pub struct Bm25Index {
     config: Bm25Config,
     weights: Vec<f32>,
     postings: HashMap<String, Vec<Posting>>,
-    /// Token count per document per field, flattened `doc * fields + field`.
     lengths: Vec<u32>,
-    /// Token total per field, for the average document length.
     field_totals: Vec<u64>,
     docs: usize,
 }
 
 impl Bm25Index {
-    /// An empty index scoring `weights.len()` fields.
     pub fn new(config: Bm25Config, weights: Vec<f32>) -> Self {
         let fields = weights.len();
         Self {
@@ -81,8 +57,6 @@ impl Bm25Index {
         }
     }
 
-    /// Add one document — `fields[i]` is field `i`'s token stream. Returns its
-    /// document id, which is its insertion order.
     pub fn add_document(&mut self, fields: &[Vec<String>]) -> u32 {
         let doc = self.docs as u32;
         let field_count = self.weights.len();
@@ -91,10 +65,6 @@ impl Bm25Index {
         for (field, tokens) in fields.iter().enumerate().take(field_count) {
             let field = field as u8;
             for token in tokens {
-                // Documents and fields arrive in order, so a repeat of a term
-                // within this field is always the tail of its postings list —
-                // one hash lookup per token, and a term is only allocated the
-                // first time the corpus sees it.
                 match self.postings.get_mut(token.as_str()) {
                     Some(list) => match list.last_mut() {
                         Some(last) if last.doc == doc && last.field == field => {
@@ -125,7 +95,6 @@ impl Bm25Index {
         doc
     }
 
-    /// How many documents the index holds.
     pub fn len(&self) -> usize {
         self.docs
     }
@@ -134,9 +103,6 @@ impl Bm25Index {
         self.docs == 0
     }
 
-    /// The best `limit` documents for a disjunction of `terms`, as
-    /// `(doc_id, score)` sorted by score descending then document id — a total
-    /// order, so equal scores never reorder between runs.
     pub fn search(&self, terms: &[String], limit: usize) -> Vec<(u32, f32)> {
         let total_docs = self.docs;
         let field_count = self.weights.len();
@@ -157,7 +123,6 @@ impl Bm25Index {
             let Some(postings) = self.postings.get(term.as_str()) else {
                 continue;
             };
-            // Document frequency is per field, as it is in a per-field BM25.
             let mut doc_freqs = vec![0_usize; self.weights.len()];
             for posting in postings {
                 doc_freqs[posting.field as usize] += 1;
@@ -184,8 +149,6 @@ impl Bm25Index {
             .map(|(doc, score)| (doc as u32, score))
             .collect();
         let order = |a: &(u32, f32), b: &(u32, f32)| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0));
-        // A wide disjunction touches most of the corpus; only the head is
-        // asked for, so partition first and sort the head alone.
         if hits.len() > limit {
             hits.select_nth_unstable_by(limit - 1, order);
             hits.truncate(limit);
@@ -204,7 +167,6 @@ mod tests {
     }
 
     fn index() -> Bm25Index {
-        // Two fields, the second weighted triple.
         let mut index = Bm25Index::new(Bm25Config::default(), vec![1.0, 3.0]);
         index.add_document(&[tokens("alpha beta"), tokens("gamma")]);
         index.add_document(&[tokens("gamma"), tokens("alpha")]);
@@ -217,7 +179,6 @@ mod tests {
         let index = index();
         assert_eq!(index.len(), 3);
         let hits = index.search(&tokens("alpha"), 10);
-        // Doc 1 carries `alpha` in the x3 field; doc 0 in the x1 field.
         assert_eq!(hits.iter().map(|(doc, _)| *doc).collect::<Vec<_>>(), [1, 0]);
         assert!(hits[0].1 > hits[1].1);
     }
@@ -238,8 +199,6 @@ mod tests {
         let mut index = Bm25Index::new(flat, vec![1.0]);
         index.add_document(&[tokens("a a a")]);
         index.add_document(&[tokens("a")]);
-        // k1 = 0 removes the frequency term entirely, so both docs tie and the
-        // tie-break is the document id.
         let hits = index.search(&tokens("a"), 10);
         assert_eq!(hits[0].1, hits[1].1);
         assert_eq!(hits[0].0, 0);

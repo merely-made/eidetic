@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The coverage judgement: every active document has a record, every
-//! supplemental record names an active (or recorded as moved) document, and
-//! the sealed legacy snapshot is unchanged.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::Paths;
@@ -13,7 +6,6 @@ use crate::json::{self, Json};
 
 const FIELDS: [&str; 4] = ["claims", "holds", "stale", "unverifiable"];
 
-/// What the audit found; the script's report dictionary.
 #[derive(Debug, Default)]
 pub struct Report {
     pub active_docs: usize,
@@ -51,11 +43,6 @@ fn field<'a>(record: &'a LegacyRecord, key: &str) -> Option<&'a Json> {
     record.iter().find(|(k, _)| k == key).map(|(_, v)| v)
 }
 
-/// Runs the audit. An absent snapshot, corrections file or moved-out list
-/// counts as empty, so the audit runs in a repository without them.
-///
-/// # Errors
-/// An unreadable input, or a correction naming no legacy record.
 pub fn audit(paths: &Paths) -> Result<Report, String> {
     let (legacy, snapshot_hash, corrections) = load_legacy(paths)?;
     let index: HashMap<&str, usize> = legacy.iter().enumerate().map(|(i, (p, _))| (p.as_str(), i)).collect();
@@ -75,8 +62,6 @@ pub fn audit(paths: &Paths) -> Result<Report, String> {
     for path in &active {
         basenames.entry(basename(path)).or_default().push(path);
     }
-    // Full paths disambiguate supplemental records; only a legacy
-    // basename-only record is ambiguous when active paths share it.
     for (name, paths) in &basenames {
         if paths.len() > 1 && in_legacy(name) {
             errors.push(format!("duplicate active basename {name}: {}", paths.join(", ")));
@@ -93,8 +78,6 @@ pub fn audit(paths: &Paths) -> Result<Report, String> {
         active.iter().map(String::as_str).filter(|p| supplements.contains_key(*p)).collect();
     let covered: BTreeSet<&str> = legacy_active.union(&supplemental_active).copied().collect();
     let missing: Vec<String> = active.iter().filter(|p| !covered.contains(p.as_str())).cloned().collect();
-    // A record whose document moved into archive_docs, left the repository
-    // with its subject, or is a relocated receipt remains as history.
     let archived: BTreeSet<String> =
         records::markdown_under(&paths.docs.join("archive_docs")).iter().map(|p| basename(p).to_string()).collect();
     let moved = match read_json(&paths.moved_out)? {
@@ -114,7 +97,6 @@ pub fn audit(paths: &Paths) -> Result<Report, String> {
     let (inactive, unknown): (Vec<&String>, Vec<&String>) = not_active
         .into_iter()
         .partition(|p| archived.contains(basename(p)) || moved_out(p) || relocated.contains(*p));
-    // A batch record for a path the snapshot covers supersedes it (S34).
     let superseded: Vec<&str> = legacy_active.intersection(&supplemental_active).copied().collect();
     let superseded_keys: BTreeSet<&str> =
         superseded.iter().map(|p| if in_legacy(p) { *p } else { basename(p) }).collect();
@@ -157,8 +139,6 @@ pub fn audit(paths: &Paths) -> Result<Report, String> {
 
 type Legacy = (Vec<(String, LegacyRecord)>, Option<String>, usize);
 
-/// The snapshot's records with the corrections applied, the snapshot's
-/// digest, and how many corrections there were.
 fn load_legacy(paths: &Paths) -> Result<Legacy, String> {
     let mut legacy: Vec<(String, LegacyRecord)> = Vec::new();
     let mut snapshot_hash = None;
@@ -191,7 +171,6 @@ fn load_legacy(paths: &Paths) -> Result<Legacy, String> {
     Ok((legacy, snapshot_hash, corrections.len()))
 }
 
-/// The combined records' dispositions and claim totals.
 fn tally(legacy: &[&LegacyRecord], supplements: &BTreeMap<String, Record>) -> (BTreeMap<String, usize>, [i64; 4]) {
     let mut dispositions: BTreeMap<String, usize> = BTreeMap::new();
     let mut totals = [0i64; 4];
@@ -211,7 +190,6 @@ fn tally(legacy: &[&LegacyRecord], supplements: &BTreeMap<String, Record>) -> (B
     (dispositions, totals)
 }
 
-/// Legacy records whose counts do not sum once corrected.
 fn unsummed(legacy: &[(String, LegacyRecord)]) -> Vec<String> {
     let mut errors = Vec::new();
     for (path, record) in legacy {

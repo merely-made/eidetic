@@ -1,11 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Long options for the ported scripts: `--flag`, `--opt VALUE`, `--opt=VALUE`.
-
 use std::collections::BTreeMap;
 
-/// Parsed options: flags seen, and every value given per option, in order.
 #[derive(Debug, Default)]
 pub struct Options {
     flags: Vec<String>,
@@ -13,11 +7,6 @@ pub struct Options {
 }
 
 impl Options {
-    /// Parses `args` against the known `flags` and value-taking `valued`
-    /// options (names without the leading `--`).
-    ///
-    /// # Errors
-    /// An unknown option, a positional argument, or a missing value.
     pub fn parse(args: &[String], flags: &[&str], valued: &[&str]) -> Result<Options, String> {
         let mut out = Options::default();
         let mut it = args.iter();
@@ -44,17 +33,14 @@ impl Options {
         Ok(out)
     }
 
-    /// Whether the flag was given.
     pub fn flag(&self, name: &str) -> bool {
         self.flags.iter().any(|f| f == name)
     }
 
-    /// The last value given for the option.
     pub fn value(&self, name: &str) -> Option<&str> {
         self.values.get(name).and_then(|v| v.last()).map(String::as_str)
     }
 
-    /// Every value given for a repeatable option.
     pub fn all(&self, name: &str) -> &[String] {
         self.values.get(name).map_or(&[], Vec::as_slice)
     }

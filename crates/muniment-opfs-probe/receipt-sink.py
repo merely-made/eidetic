@@ -1,19 +1,5 @@
 #!/usr/bin/env python3
 
-# Copyright 2026 Mark Alan Boykin
-# This Source Code Form is subject to the terms of the Mozilla Public
-# License, v. 2.0. If a copy of the MPL was not distributed with this
-# file, You can obtain one at https://mozilla.org/MPL/2.0/.
-# SPDX-License-Identifier: MPL-2.0
-
-"""Receives the page's receipt JSON and exported database bytes over POST.
-
-Runs beside the static server (which only serves): the page calls
-`window.munimentOpfsProbe.postReceipt(name)` and `postExport(name)`, which
-POST to `http://127.0.0.1:8734/receipt?name=…` (written under `receipts/`)
-and `/file?name=…` (written under `fixtures/`). CORS is open because the page
-is served from another port on the same loopback.
-"""
 
 import http.server
 import json

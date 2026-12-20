@@ -1,44 +1,16 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Scoped structural capabilities and the authority seam.
-//!
-//! A [`Grant`] is a structural capability: a [`Subject`] may act under a
-//! [`Cap`] with a [`Mode`]. This is the layer-1 structural cap of the designed
-//! three-layer stack (structural cap + policy facts + group-key). Coverage is
-//! the partial order the capability type owns (see [`crate::cap`]), never a
-//! string test here. The [`AuthorityProvider`] is the replaceable read
-//! boundary that answers coverage, so a meadowcap-shaped provider over
-//! graph-cluster-derived namespaces can replace [`GrantTable`] without the
-//! gate changing.
-
 use crate::Subject;
 use crate::cap::{Cap, Capability};
 pub use crate::cap::Mode;
 
-/// A structural capability: `subject` may act under `cap` with `mode`.
-/// Coverage delegates to the capability's own order, so what "covers" means
-/// is the capability type's business and cannot drift per call site.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grant {
-    /// The keyholder this capability is granted to.
     pub subject: Subject,
-    /// The capability granted.
     pub cap: Cap,
-    /// The access mode granted.
     pub mode: Mode,
-    /// When this grant stops covering anything, in unix milliseconds. `None`
-    /// is open-ended. Expiry is evaluated against the authority's host-set
-    /// clock (see [`GrantTable::set_now`]), never a clock this crate reads:
-    /// servitor stays portable, wasm-safe, and deterministic in tests.
     pub expires_at_ms: Option<u64>,
 }
 
 impl Grant {
-    /// An open-ended grant of `mode` to `subject` over `cap`.
     pub fn new(subject: Subject, cap: Cap, mode: Mode) -> Self {
         Self {
             subject,
@@ -48,92 +20,56 @@ impl Grant {
         }
     }
 
-    /// The same grant, bounded: it stops covering at `expires_at_ms`.
     pub fn expiring_at(mut self, expires_at_ms: u64) -> Self {
         self.expires_at_ms = Some(expires_at_ms);
         self
     }
 
-    /// Whether this grant has expired at `now_ms`. An open-ended grant never
-    /// has; a bounded one expires AT its bound (the instant named is the
-    /// first at which it no longer covers).
     pub fn expired_at(&self, now_ms: u64) -> bool {
         self.expires_at_ms.is_some_and(|at| now_ms >= at)
     }
 
-    /// Whether this grant covers `needed` at `mode` as of `now_ms`: same
-    /// subject, unexpired, the held capability covers the needed one, and the
-    /// mode is sufficient.
     pub fn covers_at(&self, now_ms: u64, subject: Subject, needed: &Cap, mode: Mode) -> bool {
         !self.expired_at(now_ms) && self.covers(subject, needed, mode)
     }
 
-    /// Whether this grant covers `needed` at `mode`, ignoring expiry. Callers
-    /// that have a clock want [`covers_at`](Self::covers_at).
     pub fn covers(&self, subject: Subject, needed: &Cap, mode: Mode) -> bool {
         self.subject == subject && self.mode.covers(mode) && self.cap.covers(needed)
     }
 }
 
-/// The replaceable authority read boundary: given a subject and the path a
-/// petition claims to act under, does the subject hold a covering capability?
-///
-/// Mirrors `gemot::MootAuthorizationProvider`. The gate depends on this trait,
-/// never on a concrete grant store, so authority can come from a local grant
-/// table now and a meadowcap-shaped structural-cap provider (over
-/// graph-cluster-derived namespaces, layered with Standing policy facts) later,
-/// with no gate change.
 pub trait AuthorityProvider {
-    /// Whether `subject` may act under `needed` at `mode`.
     fn covers(&self, subject: Subject, needed: &Cap, mode: Mode) -> bool;
 }
 
-/// The minimal provider: a flat table of grants, coverage answered by each
-/// grant's capability order. The stand-in until the structural-cap layer is
-/// built. (Was `PrefixAuthority` before capabilities became typed; the name
-/// described the matching rule, which is no longer this type's business.)
 #[derive(Clone, Debug, Default)]
 pub struct GrantTable {
     grants: Vec<Grant>,
-    /// The host-set clock expiry is judged against. Zero (the default) means
-    /// "the epoch", under which no bounded grant has expired yet; a host that
-    /// issues bounded grants must call [`set_now`](Self::set_now).
     now_ms: u64,
 }
 
 impl GrantTable {
-    /// An empty authority table.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Add a grant to the table, returning `self` for chaining.
     pub fn with_grant(mut self, grant: Grant) -> Self {
         self.grants.push(grant);
         self
     }
 
-    /// Add a grant to the table in place.
     pub fn grant(&mut self, grant: Grant) {
         self.grants.push(grant);
     }
 
-    /// The grants held (for projection into a participant's nested graph).
     pub fn grants(&self) -> &[Grant] {
         &self.grants
     }
 
-    /// Set the clock expiry is judged against, in unix milliseconds. The host
-    /// owns time; this crate never reads a clock of its own.
-    ///
-    /// Staleness window: a grant that expires between two calls keeps
-    /// answering until the next one, so a host must tick this at every moment
-    /// authority is consulted (turnstone does it per participant run).
     pub fn set_now(&mut self, now_ms: u64) {
         self.now_ms = now_ms;
     }
 
-    /// The clock currently in force.
     pub fn now(&self) -> u64 {
         self.now_ms
     }
@@ -209,8 +145,6 @@ mod tests {
 
         authority.set_now(999);
         assert!(authority.covers(subject(1), &scope("trail/step"), Mode::Write));
-        // Expiry bites AT the named instant, and needs no mutation of the
-        // store: the same table simply stops answering.
         authority.set_now(1_000);
         assert!(!authority.covers(subject(1), &scope("trail/step"), Mode::Write));
         authority.set_now(10_000);
@@ -227,9 +161,6 @@ mod tests {
 
     #[test]
     fn a_power_grant_never_widens_when_a_new_power_appears() {
-        // The hazard the typed capability exists to kill, at the authority
-        // level: a participant granted `navigate` gains nothing when a later build
-        // adds a power whose name extends it.
         let authority = GrantTable::new().with_grant(Grant::new(
             subject(1),
             Cap::power("navigate").unwrap(),

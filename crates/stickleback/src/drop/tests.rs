@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use std::io::Cursor;
 
@@ -209,12 +203,6 @@ fn protected_drop_requires_and_round_trips_through_its_suite() {
 }
 
 #[test]
-// Re-frozen for p2panda 0.7.1: `encode_cbor` moved from ciborium to
-// cbor-core, which emits canonical CBOR and therefore orders map keys
-// (shortest first, then bytewise) instead of writing struct fields in
-// declaration order. `ManifestEntry`'s bytes changed, so the manifest
-// digest — and with it the `DropId` — changed. The drop format itself is
-// unchanged; only its canonical byte encoding moved.
 fn golden_vector_freezes_manifest_identity_and_cover() {
     let (bytes, receipt) = encoded();
     assert_eq!(&bytes[0..8], b"MEREDRP\0");

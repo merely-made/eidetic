@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Carrier-neutral group encryption state for replicated domains.
-//!
-//! Gemot decides membership and orders control facts. This module quarantines
-//! the p2panda encryption engine, persists its data-scheme epochs, and seals
-//! application bytes before a domain signs the resulting operation.
-
 use p2panda_core::cbor::{decode_cbor, encode_cbor};
 use p2panda_encryption::Rng;
 use p2panda_encryption::crypto::xchacha20::XAeadNonce;
@@ -18,20 +6,12 @@ use p2panda_encryption::data_scheme::{
 };
 use serde::{Deserialize, Serialize};
 
-/// Encryption semantics chosen by a shared-space profile.
-///
-/// The mode `Message` left with the message scheme on 2026-11-14 and returns
-/// only with whatever forward-secure scheme is chosen later. Its name stays
-/// reserved: an encoded `Message` fails to decode as a retired mode, never as
-/// another one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "WireEncryptionMode")]
 pub enum GroupEncryptionMode {
-    /// Retained epochs support durable shared documents and historical reads.
     Data,
 }
 
-/// Decode-side modes: the live one plus the reserved, retired name.
 #[derive(Deserialize)]
 enum WireEncryptionMode {
     Data,
@@ -51,15 +31,11 @@ impl TryFrom<WireEncryptionMode> for GroupEncryptionMode {
     }
 }
 
-/// Epochs a bounded durable profile keeps readable by default.
 pub const DEFAULT_RETAINED_DATA_EPOCHS: usize = 8;
 
-/// Explicit product policy around the selected encryption engine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroupEncryptionProfile {
     pub mode: GroupEncryptionMode,
-    /// Minimum number of data epochs retained before a domain-authorized prune
-    /// may remove older secrets.
     pub retained_data_epochs: usize,
 }
 
@@ -71,15 +47,11 @@ impl GroupEncryptionProfile {
         }
     }
 
-    /// Durable data with the family's default bounded retention: the newest
-    /// [`DEFAULT_RETAINED_DATA_EPOCHS`] epochs stay readable, older ones are
-    /// forgotten by [`DataKeyring::forget_outside_window`].
     pub const fn bounded_durable() -> Self {
         Self::durable_data(DEFAULT_RETAINED_DATA_EPOCHS)
     }
 }
 
-/// Data-scheme ciphertext carried as a domain operation body.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroupCiphertext {
     pub epoch: GroupSecretId,
@@ -87,14 +59,10 @@ pub struct GroupCiphertext {
     pub ciphertext: Vec<u8>,
 }
 
-/// Durable p2panda data-encryption epochs.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DataKeyring {
     version: u16,
     secrets: SecretBundleState,
-    /// Rotation order is separate from the secret ids, whose lexical order has
-    /// no temporal meaning. Version zero denotes a legacy persisted keyring
-    /// whose chronology is unknown and therefore cannot drive pruning.
     #[serde(default)]
     epoch_order_version: u16,
     #[serde(default)]
@@ -119,8 +87,6 @@ impl DataKeyring {
         }
     }
 
-    /// Generate and install the next epoch. The returned secret is handed to
-    /// p2panda's DCGKA control-message engine for welcome/update distribution.
     pub fn rotate(&mut self, rng: &Rng) -> Result<GroupSecret, GroupCryptoError> {
         let secret = SecretBundle::generate(&self.secrets, rng)
             .map_err(|error| GroupCryptoError::Engine(error.to_string()))?;
@@ -128,13 +94,10 @@ impl DataKeyring {
         Ok(secret)
     }
 
-    /// Rotate with the engine's operating-system-backed randomness source.
     pub fn rotate_random(&mut self) -> Result<GroupSecret, GroupCryptoError> {
         self.rotate(&Rng::default())
     }
 
-    /// Install an epoch recovered from an authenticated welcome or control
-    /// message.
     pub fn install(&mut self, secret: GroupSecret) {
         let epoch = secret.id();
         let was_present = self.secrets.contains(&epoch);
@@ -177,14 +140,10 @@ impl DataKeyring {
         ids
     }
 
-    /// Current sealing epoch, if the keyring has been initialized.
     pub fn current_epoch(&self) -> Option<GroupSecretId> {
         self.secrets.latest().map(GroupSecret::id)
     }
 
-    /// Exact installation order, oldest first. A legacy keyring remains
-    /// decryptable but returns `None`, because lexical secret-id order is not a
-    /// safe substitute for chronology.
     pub fn epochs_oldest_first(&self) -> Option<&[GroupSecretId]> {
         if self.epoch_order_version != 1
             || self.installed_epochs.len() != self.secrets.len()
@@ -216,10 +175,6 @@ impl DataKeyring {
         })
     }
 
-    /// Seal with the engine's operating-system-backed randomness source.
-    ///
-    /// Domain crates use this convenience when they do not otherwise need to
-    /// depend on the quarantined p2panda encryption engine.
     pub fn seal_random(&self, plaintext: &[u8]) -> Result<GroupCiphertext, GroupCryptoError> {
         self.seal(plaintext, &Rng::default())
     }
@@ -233,8 +188,6 @@ impl DataKeyring {
             .map_err(|error| GroupCryptoError::Engine(error.to_string()))
     }
 
-    /// Remove an epoch only after the domain's checkpoint, authority, and
-    /// retention gates have approved the exact id.
     pub fn forget_authorized(&mut self, epoch: &GroupSecretId) -> bool {
         let current = std::mem::replace(&mut self.secrets, SecretBundle::init());
         let (next, removed) = SecretBundle::remove(current, epoch);
@@ -245,11 +198,6 @@ impl DataKeyring {
         removed.is_some()
     }
 
-    /// Forget every epoch outside the newest `retained` in installation
-    /// order, never the current one, and return what was forgotten. A keyring
-    /// of unknown chronology forgets nothing. Domains that gate pruning on
-    /// checkpoints use [`crate::propose_epoch_pruning`] instead; this is the
-    /// unconditional window.
     pub fn forget_outside_window(&mut self, retained: usize) -> Vec<GroupSecretId> {
         let Some(order) = self.epochs_oldest_first() else {
             return Vec::new();

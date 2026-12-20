@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Declared-lens §3.1 for the authored form: authored, canonical, decoded and
-//! re-encoded bytes are equal; CURIEs expand to what the typed body holds; a
-//! prefix rename or any row order gives the same bytes (a proptest); each
-//! authored-form rule refuses.
-
 use proptest::prelude::*;
 
 use super::v2_body_tests::{lens, vocabulary};
@@ -76,7 +65,6 @@ fn authored(order: &[usize]) -> String {
     format!("{HEAD}\n{terms}\n{LENS}")
 }
 
-/// The same pack written with the typed bodies (`v2_body_tests`).
 fn typed_bytes() -> Vec<u8> {
     let mut h = super::v2_codec_tests::fixture();
     h.kind = vec![PackKind::Vocabulary, PackKind::Lens];
@@ -178,7 +166,6 @@ licence = \"MIT\"
         }
     ));
     assert!(matches!(err("id = 3"), AuthoredError::Toml(_)));
-    // Plain IRIs pass through untouched.
     let plain = base.replace("\"rel:cites\"\nkind", "\"urn:x:cites\"\nkind");
     let (h, _) = compile_authored(&plain).unwrap();
     let rows = h.vocabulary().unwrap().unwrap().terms;
@@ -186,7 +173,6 @@ licence = \"MIT\"
 }
 
 proptest! {
-    /// Any order of the authored rows compiles to the same bytes.
     #[test]
     fn row_order_never_changes_the_bytes(order in Just(vec![0usize, 1, 2]).prop_shuffle()) {
         let (_, bytes) = compile_authored(&authored(&order)).unwrap();

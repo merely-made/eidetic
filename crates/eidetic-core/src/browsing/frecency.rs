@@ -1,57 +1,24 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Frecency — the behavioural ranking, folded straight from the trace corpus.
-//!
-//! A pure fold over [`BrowsingTrace`]s: every traversal contributes its
-//! transition's weight, decayed by an exponential half-life on `at_ms` and
-//! lifted when `dwell_ms` says the visit was an interesting one. No index, no
-//! state, no clock — the caller passes `now_ms`, so the same corpus and the
-//! same reference time always produce the same table.
-//!
-//! Everything the fold uses comes from [`FrecencyConfig`]. The defaults are
-//! Firefox's `places.frecency.*VisitBonus` percentages over 100 (typed 2000,
-//! link 100, bookmark 75, redirect and reload 0) under the 30-day half-life
-//! its ranking doc describes.
-//!
-//! The key is the destination URL today and a content fingerprint later
-//! (wiring plan W6d), so the fold is written over a key function
-//! ([`frecency_by`]) with [`frecency`] as the URL-keyed wrapper.
-
 use std::collections::BTreeMap;
 
 use super::{BrowsingTrace, TraceEvent, TraceTransition};
 
-/// Milliseconds in a day, the unit both defaults below are expressed in.
 const DAY_MS: u64 = 24 * 60 * 60 * 1_000;
 
-/// What one visit is worth before decay, per transition kind.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TransitionWeights {
     pub link_click: f64,
     pub url_typed: f64,
-    /// History moves: the page was already scored when it was first chosen.
     pub back: f64,
     pub forward: f64,
     pub reload: f64,
     pub redirect: f64,
     pub tab_spawn: f64,
-    /// Session restore — the browser's choice, not the user's.
     pub restore: f64,
     pub imported: f64,
-    /// A traversal whose cause the recorder could not name. Scored as a link
-    /// click rather than Firefox's zero default: turnstone's engine callback
-    /// cannot separate a link activation from a redirect, so zero here would
-    /// silence a live corpus.
     pub unknown: f64,
 }
 
 impl TransitionWeights {
-    /// The weight for one kind. Exhaustive by construction, so a new
-    /// [`TraceTransition`] cannot silently inherit someone else's weight.
     pub fn of(&self, transition: TraceTransition) -> f64 {
         match transition {
             TraceTransition::LinkClick => self.link_click,
@@ -85,14 +52,10 @@ impl Default for TransitionWeights {
     }
 }
 
-/// The whole fold's policy: weights, decay, and the interaction bonus.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FrecencyConfig {
     pub weights: TransitionWeights,
-    /// Age at which a visit is worth half. Zero disables decay entirely.
     pub half_life_ms: u64,
-    /// Added to a visit's multiplier once its dwell reaches the threshold
-    /// ("interesting interaction" in Mozilla's ranking doc).
     pub dwell_bonus: f64,
     pub dwell_threshold_ms: u64,
 }
@@ -109,8 +72,6 @@ impl Default for FrecencyConfig {
 }
 
 impl FrecencyConfig {
-    /// How much of a visit's weight survives to `now_ms`. Visits stamped in
-    /// the future decay by nothing rather than gaining.
     pub fn decay(&self, now_ms: u64, at_ms: u64) -> f64 {
         if self.half_life_ms == 0 {
             return 1.0;
@@ -119,7 +80,6 @@ impl FrecencyConfig {
         0.5f64.powf(age / self.half_life_ms as f64)
     }
 
-    /// The interaction multiplier for one visit's dwell.
     pub fn dwell_multiplier(&self, dwell_ms: Option<u64>) -> f64 {
         match dwell_ms {
             Some(dwell) if dwell >= self.dwell_threshold_ms => 1.0 + self.dwell_bonus,
@@ -127,7 +87,6 @@ impl FrecencyConfig {
         }
     }
 
-    /// One visit's contribution, before it is summed into its page's score.
     pub fn visit_score(&self, event: &TraceEvent, now_ms: u64) -> f64 {
         self.weights.of(event.transition)
             * self.decay(now_ms, event.at_ms)
@@ -135,7 +94,6 @@ impl FrecencyConfig {
     }
 }
 
-/// Frecency per destination URL over the corpus.
 pub fn frecency(
     traces: &[BrowsingTrace],
     now_ms: u64,
@@ -144,9 +102,6 @@ pub fn frecency(
     frecency_by(traces, now_ms, config, |event| event.to.url.clone())
 }
 
-/// Frecency per `key(event)` — the seam W6d's page fingerprint arrives
-/// through. Every visited key appears, including those scoring zero: absence
-/// from the table would say "never seen", which is a different fact.
 pub fn frecency_by<K, F>(
     traces: &[BrowsingTrace],
     now_ms: u64,
@@ -164,8 +119,6 @@ where
     scores
 }
 
-/// A score table as a ranking, best first. Ties break by key, so the order is
-/// stable across runs and safe to hand to rank-based fusion.
 pub fn ranked<K: Ord + Clone>(scores: &BTreeMap<K, f64>) -> Vec<K> {
     let mut by_score: Vec<(&K, f64)> = scores.iter().map(|(key, s)| (key, *s)).collect();
     by_score.sort_by(|left, right| right.1.total_cmp(&left.1).then_with(|| left.0.cmp(right.0)));
@@ -202,7 +155,6 @@ mod tests {
         vec![BrowsingTrace::from_events("p", events)]
     }
 
-    /// Same visit, older loses — and one half-life halves it exactly.
     #[test]
     fn recency_decays_on_the_half_life() {
         let config = FrecencyConfig::default();
@@ -237,9 +189,6 @@ mod tests {
         );
     }
 
-    /// Typed above link click above back/forward above redirect/reload — the
-    /// ordering the whole ranking rests on, at one instant so only the
-    /// transition varies.
     #[test]
     fn transition_weights_order_the_kinds() {
         let kinds = [
@@ -263,7 +212,6 @@ mod tests {
         assert_eq!(ranked(&scores), order);
     }
 
-    /// A redirect and a reload are near zero next to one link click.
     #[test]
     fn redirects_and_reloads_contribute_near_zero() {
         let config = FrecencyConfig::default();
@@ -291,7 +239,6 @@ mod tests {
         assert_eq!(ranked(&scores)[0], "https://real.example/");
     }
 
-    /// Dwell past the threshold promotes an otherwise identical visit.
     #[test]
     fn dwell_past_the_threshold_promotes() {
         let config = FrecencyConfig::default();
@@ -318,7 +265,6 @@ mod tests {
                 < 1e-9,
             "the bonus is exactly the configured one"
         );
-        // Turning the bonus off makes them tie again — nothing else moved.
         let flat = FrecencyConfig {
             dwell_bonus: 0.0,
             ..config

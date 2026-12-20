@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Answers from the committed manifest: a decision's neighbourhood, what cites
-//! a path, an area's decisions.
-
 use crate::model::Key;
 use std::fmt::Write;
 use toml::{Table, Value};
@@ -68,12 +62,10 @@ impl Lookup {
         c.chain(d).chain(st).filter_map(|(k, v)| v.as_table().map(|t| (k, t)))
     }
 
-    /// Whether the manifest declares `key` (a title, not only citations).
     pub fn declares(&self, key: &Key) -> bool {
         self.item(key).is_some_and(|t| t.contains_key("title"))
     }
 
-    /// One decision, its declared links and everything pointing back.
     pub fn decision(&self, key: &Key) -> Option<String> {
         let t = self.item(key)?;
         let mut s = String::new();
@@ -104,8 +96,6 @@ impl Lookup {
         Some(s)
     }
 
-    /// A plan's decisions by its keyword, `sim-execution`, in D-number order;
-    /// `None` when the keyword declares none.
     pub fn plan(&self, keyword: &str) -> Option<String> {
         let mut found: Vec<(u32, &str)> = self
             .decisions
@@ -123,7 +113,6 @@ impl Lookup {
         (!found.is_empty()).then_some(s)
     }
 
-    /// What cites, or is governed in, a file or directory.
     pub fn path(&self, path: &str) -> String {
         let p = path.replace('\\', "/");
         let mut s = String::new();
@@ -144,7 +133,6 @@ impl Lookup {
         if s.is_empty() { format!("nothing cites {p}\n") } else { s }
     }
 
-    /// The decisions declared in an area.
     pub fn area(&self, area: &str) -> String {
         let mut s = String::new();
         for (k, t) in self.all() {

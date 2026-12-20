@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use fjall::bounded_recovery::RecoveryLimits;
 use std::{collections::BTreeMap, io::Read, path::Path};
@@ -55,10 +52,8 @@ pub(super) fn two_journals_with_repairable_tail() -> TempDir {
         .map(|entry| entry.unwrap().path()).collect();
     journals.sort();
     assert_eq!(journals.len(), 2);
-    // Start marker 15 bytes; item 26 bytes; end marker 13 bytes.
     let mut sealed = std::fs::read(&journals[0]).unwrap();
     sealed.truncate(54);
-    // A real interrupted Start marker at physical EOF, after a complete batch.
     sealed.push(1);
     std::fs::write(&journals[0], sealed).unwrap();
     dir

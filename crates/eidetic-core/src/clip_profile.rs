@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The first consumer draft of a portable clip. Private source backing is a
-//! separate retained record, never part of the portable record by default.
-//! Storage/disclosure authority, graph admission and live operations belong to
-//! the caller. Unknown selector and evidence vocabulary is preserved as data.
-
 use crate::{Hash, ManifestId, SchemaRef, TypedPayload};
 use serde::{Deserialize, Serialize};
 
@@ -16,7 +5,6 @@ pub const CLIP_SCHEMA_ID: &str = "mere.clip-draft/v1";
 pub const CLIP_SCHEMA: &[u8] = br#"{"format":"mere-native","schema_id":"mere.clip-draft/v1","body":{"version":1,"required":["version","clip_id","capture_id","title","source","source_evidence","parts","anchors","tags"],"fields":{"version":{"type":"u64"},"clip_id":{"type":"string"},"capture_id":{"type":"string"},"title":{"type":"string"},"source":{"type":"object"},"parts":{"type":"array"},"anchors":{"type":"array"},"tags":{"type":"array"}}}}"#;
 pub const RETAINED_SCHEMA: &[u8] = br#"{"format":"mere-native","schema_id":"mere.retained-clip-draft/v1","body":{"version":1,"required":["clip","private_backing"],"fields":{"clip":{"type":"object"},"private_backing":{"type":"array"}}}}"#;
 
-/// Durable domain identity; no scene instance, playback token or grant.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClipSourceV1 {
@@ -25,8 +13,6 @@ pub struct ClipSourceV1 {
     pub revision: Option<String>,
 }
 
-/// One declared part. Dependencies name parts, rather than arbitrary graph
-/// neighbors. Role/media/schema vocabulary belongs to the producing domain.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClipPartV1 {
@@ -38,8 +24,6 @@ pub struct ClipPartV1 {
     pub dependencies: Vec<String>,
 }
 
-/// Selector basis and units are explicit. The original native anchor remains
-/// source evidence even when complete source bytes are not disclosed.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClipAnchorV1 {
@@ -50,8 +34,6 @@ pub struct ClipAnchorV1 {
     pub evidence: serde_json::Value,
 }
 
-/// A tag assertion is not a label alone. Unknown historical attribution remains
-/// unknown; importing a record never attributes it to the receiving user.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClipTagV1 {
@@ -73,7 +55,6 @@ pub struct PortableClipV1 {
     pub capture_id: String,
     pub title: String,
     pub source: ClipSourceV1,
-    /// Native source facts with unknown attribution remain evidence, not tags.
     pub source_evidence: serde_json::Value,
     pub parts: Vec<ClipPartV1>,
     pub anchors: Vec<ClipAnchorV1>,
@@ -86,8 +67,6 @@ impl TypedPayload for PortableClipV1 {
     }
 }
 
-/// Local custody of the selected content and optional source backing. Export
-/// takes the `clip` field; backing requires a distinct, explicit disclosure.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RetainedClipV1 {
@@ -101,8 +80,6 @@ impl TypedPayload for RetainedClipV1 {
     }
 }
 
-/// Seed the two built-in draft definitions without reserializing canonical
-/// bytes. This is not a registry or permission to interpret foreign formats.
 pub async fn bootstrap_clip_schemas(store: &mut dyn crate::Store) -> crate::Result<()> {
     crate::bootstrap_meta_schema(store).await?;
     for bytes in [CLIP_SCHEMA, RETAINED_SCHEMA] {

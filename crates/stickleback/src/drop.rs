@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Transport-independent native drop framing.
-//!
-//! A drop is a bounded carrier for the same operation and content bytes used by
-//! live replication. This module freezes the plaintext/test framing and keeps
-//! import policy elsewhere: callers must stage visited records, verify them
-//! through their domain processor, then commit accepted effects.
-
 use std::io::{Read, Write};
 
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
@@ -30,18 +17,11 @@ fn protection_aad(suite: u16) -> [u8; 12] {
     aad
 }
 
-/// Injected authenticated protection suite for private drops.
-///
-/// The group/key layer supplies the implementation and keys. The codec does
-/// not choose them and offers no implicit plaintext fallback.
 pub trait DropProtector {
-    /// Registered non-zero suite identifier written into the cover.
     fn suite_id(&self) -> u16;
 
     fn protect(&self, plaintext: &[u8], aad: &[u8]) -> Result<Vec<u8>, NativeDropError>;
 
-    /// Recover the semantic body. A suite that decompresses must enforce
-    /// `max_plaintext_bytes` before growing its output beyond that bound.
     fn unprotect(
         &self,
         protected: &[u8],
@@ -50,11 +30,9 @@ pub trait DropProtector {
     ) -> Result<Vec<u8>, NativeDropError>;
 }
 
-/// Semantic identity of a drop, independent of its carrier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DropId(pub [u8; 32]);
 
-/// Registered evidence type carried beside operations or content.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u16)]
 pub enum EvidenceKind {
@@ -62,11 +40,9 @@ pub enum EvidenceKind {
     CapabilityChain = 2,
     CheckpointAuthorization = 3,
     KeyEnvelope = 4,
-    /// Versioned auxiliary operation corpora carried by a domain aggregate.
     DomainOperations = 5,
 }
 
-/// One semantic record in a native drop.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DropRecord {
     Operation {
@@ -106,7 +82,6 @@ impl DropRecord {
     }
 }
 
-/// Canonical description of one framed record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ManifestEntry {
     pub kind: u16,
@@ -115,7 +90,6 @@ pub struct ManifestEntry {
     pub byte_len: u64,
 }
 
-/// Canonical semantic manifest. Its BLAKE3 digest is the [`DropId`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DropManifest {
     pub version: u16,
@@ -129,7 +103,6 @@ impl DropManifest {
     }
 }
 
-/// Resource limits enforced before record allocation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DropLimits {
     pub max_protected_bytes: u64,
@@ -149,7 +122,6 @@ impl Default for DropLimits {
     }
 }
 
-/// Metadata returned after writing a drop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DropWriteReceipt {
     pub id: DropId,
@@ -158,7 +130,6 @@ pub struct DropWriteReceipt {
     pub record_count: u64,
 }
 
-/// Integrity report returned after staged record visitation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DropReadReport {
     pub id: DropId,
@@ -167,7 +138,6 @@ pub struct DropReadReport {
     pub skipped_optional_records: u64,
 }
 
-/// A framing, integrity, or resource-limit failure.
 #[derive(Debug, thiserror::Error)]
 pub enum NativeDropError {
     #[error("native drop I/O: {0}")]
@@ -246,10 +216,6 @@ fn frame_header(entry: &ManifestEntry) -> [u8; FRAME_HEADER_LEN as usize] {
     out
 }
 
-/// Write a plaintext public/test drop without buffering the full body.
-///
-/// Each record is encoded once to establish its canonical manifest, then the
-/// manifest and record frames are written directly to `writer`.
 pub fn write_plain_drop<W: Write>(
     mut writer: W,
     records: &[DropRecord],
@@ -312,7 +278,6 @@ pub fn write_plain_drop<W: Write>(
     })
 }
 
-/// Write a private drop through an explicitly injected protection suite.
 pub fn write_protected_drop<W: Write, P: DropProtector>(
     mut writer: W,
     records: &[DropRecord],
@@ -377,11 +342,6 @@ fn u64_le(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes.try_into().expect("eight-byte field"))
 }
 
-/// Visit verified record frames one at a time.
-///
-/// The callback is a staging hook. It runs before the final body digest check,
-/// so it must not mutate a live domain store. Known records are delivered;
-/// unknown optional kinds are counted and skipped.
 pub fn visit_plain_drop<R: Read, F: FnMut(DropRecord) -> Result<(), NativeDropError>>(
     mut reader: R,
     limits: DropLimits,
@@ -500,8 +460,6 @@ pub fn visit_plain_drop<R: Read, F: FnMut(DropRecord) -> Result<(), NativeDropEr
     })
 }
 
-/// Decode a small drop into memory. Importers should prefer
-/// [`visit_plain_drop`] and a bounded staging store.
 pub fn read_plain_drop<R: Read>(
     reader: R,
     limits: DropLimits,
@@ -514,9 +472,6 @@ pub fn read_plain_drop<R: Read>(
     Ok((report, records))
 }
 
-/// Authenticate, recover, and visit a protected drop through its configured
-/// suite. The callback runs only after both protection and the outer digest
-/// verify.
 pub fn visit_protected_drop<
     R: Read,
     P: DropProtector,
@@ -574,7 +529,6 @@ pub fn visit_protected_drop<
     visit_plain_drop(std::io::Cursor::new(plain), limits, visit)
 }
 
-/// Decode a protected drop into memory after authenticated recovery.
 pub fn read_protected_drop<R: Read, P: DropProtector>(
     reader: R,
     limits: DropLimits,

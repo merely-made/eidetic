@@ -1,23 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Stable Personae writer binding shared by replicated domains.
-//!
-//! Two bindings stand side by side. An operation that carries a
-//! [`DerivedKeyAttestation`] binds through [`stable_writer_subject`]. An
-//! operation whose header names its persona's master key
-//! ([`NamesPersona`]) binds through that persona's signed documents, held in
-//! a directory (`dramatis/design_docs/2026-12-04_persona_document_plan.md`,
-//! D53, D55).
-
 use identity::AttestationKeys;
 use insigne::CheckFault;
 use insigne::DerivedKeyAttestation;
 
-/// A derived operation signer could not be bound to its stable Personae root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum WriterBindingError {
     #[error("derived writer attestation does not check for this domain: {0}")]
@@ -31,7 +15,6 @@ pub enum WriterBindingError {
 }
 
 impl WriterBindingError {
-    /// Stable refusal code for domain admission receipts.
     pub fn code(self) -> &'static str {
         match self {
             Self::InvalidAttestation(_) => "invalid-writer-attestation",
@@ -42,11 +25,6 @@ impl WriterBindingError {
     }
 }
 
-/// Resolve an operation signer to its stable Personae subject.
-///
-/// A direct root signer resolves to itself. A derived signer must carry an
-/// attestation valid under the caller's domain-separated salt, name that exact
-/// signer, and contain a valid root key.
 pub fn stable_writer_subject(
     signer: [u8; 32],
     attestation: Option<&DerivedKeyAttestation>,
@@ -65,13 +43,10 @@ pub fn stable_writer_subject(
     if derived != signer {
         return Err(WriterBindingError::SignerMismatch);
     }
-    // The check decoded the master key, so the root is well formed.
     Ok(*checked.master())
 }
 
-/// Header extensions that say whose operation this is.
 pub trait NamesPersona {
-    /// The persona's master key, when the header names one.
     fn persona_key(&self) -> Option<[u8; 32]>;
 }
 

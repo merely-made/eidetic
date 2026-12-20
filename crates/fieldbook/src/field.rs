@@ -1,39 +1,12 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The `Field` truth primitive — fields as a third graph element beside nodes
-//! and edges (the field-system extraction
-//! decision; this is its step-3 kernel slice).
-//!
-//! A [`Field`] is identity + a portable [`FieldDefinition`] (the scalar/vector
-//! AST as data) + a [`FieldExtent`] + a [`FieldLifecycle`]. The definition is
-//! truth the kernel owns and persists; numen evaluates it. Identity is a
-//! stable, federatable UUID ([`FieldId`]); the kernel id is canonical once
-//! fields are graph truth.
-//!
-//! Storage (plan Phase 1) is a parallel keyed store on `Graph`, **not** a
-//! petgraph node weight and **not** an `EdgePayload` sidecar: a coupling is
-//! field-to-selector, never node-to-node, so it cannot ride the node/edge graph.
-//!
-//! Derives are serde only for now; rkyv archiving lands at the `Persisted*` DTO
-//! layer (plan Phase 2). WASM-clean.
-
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::field_ast::{ScalarField, VectorField};
 
-/// Stable, federatable field identity. UUID-backed and canonical for graph truth.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct FieldId(pub Uuid);
 
 impl FieldId {
-    /// Fresh random identity. Non-WASM only (`Uuid::new_v4` needs an OS
-    /// randomness source absent on `wasm32-unknown-unknown`); WASM hosts
-    /// construct via [`FieldId::from_uuid`] with a host-supplied UUID.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn new() -> Self {
         Self(Uuid::new_v4())
@@ -48,7 +21,6 @@ impl FieldId {
     }
 }
 
-/// Stable identity for a coupling rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CouplingId(pub Uuid);
 
@@ -67,45 +39,26 @@ impl CouplingId {
     }
 }
 
-/// A field's portable definition: scalar- or vector-valued. The AST is data;
-/// numen evaluates it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum FieldDefinition {
     Scalar(ScalarField),
     Vector(VectorField),
 }
 
-/// Where a field applies. (`Region` is an axis-aligned world-space box, kept as
-/// four scalars to stay rkyv-friendly at the DTO layer without a `Box2D`
-/// archive helper.)
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum FieldExtent {
-    /// Applies everywhere.
     Global,
-    /// Applies within an axis-aligned world-space box.
     Region {
         min_x: f32,
         min_y: f32,
         max_x: f32,
         max_y: f32,
     },
-    /// Travels with a node (its `Node.id`).
     AttachedToNode(Uuid),
-    /// Applies within a closed world-space polygon.
-    ///
-    /// The hulls extent: a place-graph cell, a drawn hull, a map region. Kept
-    /// as bare point pairs for the same rkyv-friendliness reason `Region` is
-    /// four scalars. Fewer than three points is a degenerate extent that
-    /// contains nothing.
     Polygon { points: Vec<(f32, f32)> },
 }
 
 impl FieldExtent {
-    /// Whether a world-space point falls inside this extent.
-    ///
-    /// `None` for [`AttachedToNode`](FieldExtent::AttachedToNode), which only
-    /// a graph can answer: the extent travels with a node this type cannot
-    /// see. Callers with a graph resolve that arm themselves.
     pub fn contains(&self, x: f32, y: f32) -> Option<bool> {
         match self {
             FieldExtent::Global => Some(true),
@@ -120,10 +73,6 @@ impl FieldExtent {
         }
     }
 
-    /// Distance from a point to the extent's boundary, for falloff shaping.
-    ///
-    /// Positive inside, negative outside, `None` where boundaries make no
-    /// sense (`Global` has none; `AttachedToNode` needs a graph).
     pub fn boundary_distance(&self, x: f32, y: f32) -> Option<f32> {
         match self {
             FieldExtent::Global => None,
@@ -159,8 +108,6 @@ impl FieldExtent {
     }
 }
 
-/// Even-odd ray cast. Winding is not significant, matching the scene
-/// contract's polygon footprint.
 fn polygon_contains(points: &[(f32, f32)], x: f32, y: f32) -> bool {
     if points.len() < 3 {
         return false;
@@ -171,8 +118,6 @@ fn polygon_contains(points: &[(f32, f32)], x: f32, y: f32) -> bool {
     {
         return false;
     }
-    // Preserve empty/collinear polygon semantics; an inclusive edge must not
-    // turn a degenerate polygon into a path-shaped field.
     let a = points[0];
     let Some(b) = points.iter().find(|b| **b != a) else {
         return false;
@@ -194,7 +139,6 @@ fn polygon_contains(points: &[(f32, f32)], x: f32, y: f32) -> bool {
             f64::from(b.0),
             f64::from(b.1),
         );
-        // Inclusive boundary, without an unruled epsilon/hysteresis policy.
         let cross = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
         if cross == 0.0 && x >= ax.min(bx) && x <= ax.max(bx) && y >= ay.min(by) && y <= ay.max(by)
         {
@@ -220,21 +164,15 @@ fn segment_distance(a: (f32, f32), b: (f32, f32), p: (f32, f32)) -> f32 {
     (dx * dx + dy * dy).sqrt()
 }
 
-/// Field lifecycle state. Mirrors the spirit of `NodeLifecycle`: a field is
-/// authored (Active) and can be retired without losing its definition for
-/// history/federation. Richer states (Warm/Cold equivalents) are deferred.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum FieldLifecycle {
     Active,
     Retired,
 }
 
-/// A field as kernel truth: identity + portable definition + extent + lifecycle.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Field {
     pub id: FieldId,
-    /// Optional authoring name (parity with numen's named registry; lets
-    /// definitions reference each other by a human label before id resolution).
     pub name: Option<String>,
     pub definition: FieldDefinition,
     pub extent: FieldExtent,
@@ -242,7 +180,6 @@ pub struct Field {
 }
 
 impl Field {
-    /// A global, active field with no authoring name.
     pub fn new(id: FieldId, definition: FieldDefinition) -> Self {
         Self {
             id,
@@ -303,8 +240,6 @@ mod tests {
 
     #[test]
     fn a_polygon_extent_contains_and_measures() {
-        // A triangle. Containment is even-odd; boundary distance is signed,
-        // positive inside, so falloffs can shape against the edge.
         let extent = FieldExtent::Polygon {
             points: vec![(0.0, 0.0), (10.0, 0.0), (0.0, 10.0)],
         };
@@ -313,7 +248,6 @@ mod tests {
         assert_eq!(extent.contains(9.0, 9.0), Some(false));
         assert!(extent.boundary_distance(2.0, 2.0).unwrap() > 0.0);
         assert!(extent.boundary_distance(20.0, 20.0).unwrap() < 0.0);
-        // On an axis edge, distance to the nearest boundary is the y height.
         let inside = extent.boundary_distance(3.0, 1.0).unwrap();
         assert!((inside - 1.0).abs() < 1e-4, "got {inside}");
     }
@@ -329,7 +263,6 @@ mod tests {
 
     #[test]
     fn attachment_is_a_question_for_a_graph() {
-        // The honest None: this type cannot know where a node is.
         let extent = FieldExtent::AttachedToNode(sample_uuid(9));
         assert_eq!(extent.contains(0.0, 0.0), None);
         assert_eq!(extent.boundary_distance(0.0, 0.0), None);

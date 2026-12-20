@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::grant::GrantTable;
 use periplus::{AssertionBasis, Container, FacetId, RelationClass};
@@ -24,7 +18,6 @@ fn authority_with_facet(subject: Subject, namespace: &str) -> GrantTable {
     ))
 }
 
-/// The capability every test petitions under.
 fn trail() -> Cap {
     Cap::scope("trail").unwrap()
 }
@@ -48,8 +41,6 @@ fn assert_relation(from: &str, to: &str) -> EditSpec<Container, Relation> {
     }
 }
 
-/// Seed a source-owned assertion directly so the gate tests admission of
-/// later exact-ID operations against a record already in the graph.
 fn seed_assertion(
     nested: &mut GraphLog<Container, Relation>,
     from: &str,
@@ -104,9 +95,6 @@ fn a_grant_projects_read_only_and_attributed_to_the_gate() {
 
 #[test]
 fn a_projection_round_trips_every_field_including_a_read_mode() {
-    // F3, the bug this encoding exists to kill: the mode used to live only
-    // in the display title, and readers hardcoded Write, so a Read grant
-    // came back as Write after a restart.
     let gate = Gate::new();
     for (cap, mode) in [
         (trail(), Mode::Read),
@@ -116,7 +104,6 @@ fn a_projection_round_trips_every_field_including_a_read_mode() {
         (Cap::root_scope(), Mode::Write),
     ] {
         let mut nested = GraphLog::<Container, Relation>::new();
-        // Bounded on the Delegate case, so expiry rides the round trip too.
         let grant = match mode {
             Mode::Delegate => Grant::new(subject(7), cap.clone(), mode).expiring_at(1_234),
             _ => Grant::new(subject(7), cap.clone(), mode),
@@ -135,8 +122,6 @@ fn a_projection_round_trips_every_field_including_a_read_mode() {
 
 #[test]
 fn a_node_that_is_not_a_projection_reads_as_none() {
-    // Fails closed: an ordinary node, and a mistagged one missing fields,
-    // both yield no grant rather than a guessed one.
     assert_eq!(read_projection(&Container::new("trail/step1")), None);
     let partial = Container::new("grant:scope:trail").with_tag(PROJECTION_TAG);
     assert_eq!(read_projection(&partial), None, "no cap/mode/subject tags");
@@ -350,7 +335,6 @@ fn a_stale_petition_surfaces_the_revision_conflict() {
     let auth = authority(sub);
     let mut nested = GraphLog::<Container, Relation>::new();
     let stale = nested.revision();
-    // A concurrent commit moves the revision past `stale`.
     gate.petition(
         &auth,
         &mut nested,
@@ -407,9 +391,6 @@ fn a_slow_limit_cycle_is_named_before_it_adds_history() {
     .unwrap();
     let landed = nested.revision();
 
-    // Each pass is a separate, short cascade and arrives long after the
-    // interval. A depth budget cannot see the 0/1 oscillation; the output
-    // deadband can.
     for (at_ms, output) in [(2_000, 1), (4_000, 0), (6_000, 1)] {
         let error = gate
             .petition_behavior(

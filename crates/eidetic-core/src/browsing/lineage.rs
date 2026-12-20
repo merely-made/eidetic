@@ -1,23 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The lineage bridge — live navigation memory projected into durable traces.
-//!
-//! `stemma` owns the live, graph-shaped visit authority (its standing
-//! rule: visits own the tree, views are projections). This module is one
-//! more such projection, pointed outward: a [`GraphMemorySnapshot`] becomes
-//! per-owner [`BrowsingTrace`]s, so live browsing turns into durable memory
-//! **by reading, never by keeping a second visited-set** (the derivation
-//! plan's bridge rule).
-//!
-//! The snapshot's entry payload and owner identity are generic (the kernel
-//! owns those types), so the caller supplies two small extractors: which
-//! entries are pages, and how an owner is tagged. Entries that are not pages
-//! project to nothing.
-
 use hodograph::{StemmaSnapshot as GraphMemorySnapshot, TransitionKind};
 
 use super::{BrowsingTrace, PageRef, TraceEvent, TraceTransition};
@@ -39,17 +19,6 @@ impl From<TransitionKind> for TraceTransition {
     }
 }
 
-/// Project a lineage snapshot into one [`BrowsingTrace`] per owner.
-///
-/// - `page_of` maps an entry payload to its [`PageRef`]; `None` skips the
-///   entry (not every graph node is a page).
-/// - `owner_tag` names an owner (persona) for the trace's `owner` field.
-///
-/// Within an owner's trace, events are that owner's visits in chronological
-/// order (`created_at_ms`, index as tiebreak); `from` is the parent visit's
-/// page; the transition comes from the visit's inbound record. A visit bound
-/// to several owners appears in each of their traces — that is the per-owner
-/// view, not duplication. Owners with no page visits produce no trace.
 pub fn project_lineage<K, E, O, X>(
     snapshot: &GraphMemorySnapshot<K, E, O, X>,
     mut page_of: impl FnMut(&E) -> Option<PageRef>,
@@ -187,7 +156,7 @@ mod tests {
                 visit(2, None, 15, Some(TransitionKind::TabSpawn), 1),
             ],
             owners: vec![
-                owner("work", vec![1, 0]), // deliberately out of order
+                owner("work", vec![1, 0]),
                 owner("home", vec![2]),
             ],
         };
@@ -206,7 +175,6 @@ mod tests {
         assert_eq!(traces.len(), 2);
         let work = traces.iter().find(|t| t.owner == "work").unwrap();
         assert_eq!(work.events.len(), 2);
-        // Sorted chronologically despite the out-of-order owned set.
         assert_eq!(work.events[0].to.url, "https://a.example");
         assert_eq!(work.events[0].transition, TraceTransition::UrlTyped);
         assert!(work.events[0].from.is_none());
@@ -238,7 +206,6 @@ mod tests {
         let traces = project_lineage(
             &snapshot,
             |p: &TestPage| {
-                // Only http(s) entries are pages.
                 p.url.starts_with("https://").then(|| PageRef {
                     url: p.url.clone(),
                     title: None,
@@ -249,9 +216,6 @@ mod tests {
 
         assert_eq!(traces.len(), 1, "the empty owner produced no trace");
         let work = &traces[0];
-        // The non-page visit is skipped entirely; the page visit keeps its
-        // parent link even though the parent was filtered (from = None
-        // because the parent's entry is not a page).
         assert_eq!(work.events.len(), 1);
         assert_eq!(work.events[0].to.url, "https://a.example");
         assert!(work.events[0].from.is_none());

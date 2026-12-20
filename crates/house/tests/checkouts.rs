@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house checkouts prune` and the daily prune in `house resolved record`,
-//! against a fake cargo home with dated checkout directories.
-
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -11,7 +5,6 @@ use std::time::{Duration, SystemTime};
 
 const HOUR: Duration = Duration::from_secs(3600);
 
-/// A fresh directory under the system temp dir, removed on drop.
 struct Tree(PathBuf);
 
 impl Tree {
@@ -22,8 +15,6 @@ impl Tree {
         Tree(dir)
     }
 
-    /// A checkout copy like cargo's, last written `hours` ago, with a
-    /// read-only file deep inside as git's packs are.
     fn copy(&self, repo: &str, rev: &str, hours: u64) -> PathBuf {
         let dir = self.0.join("git").join("checkouts").join(repo).join(rev);
         std::fs::create_dir_all(dir.join(".git/objects/pack")).unwrap();
@@ -45,12 +36,10 @@ impl Drop for Tree {
     }
 }
 
-/// Sets a directory's or file's last write.
 fn written(path: &Path, when: SystemTime) {
     #[cfg(windows)]
     let file = {
         use std::os::windows::fs::OpenOptionsExt;
-        // FILE_WRITE_ATTRIBUTES, and FILE_FLAG_BACKUP_SEMANTICS to open a directory.
         std::fs::OpenOptions::new().access_mode(0x100).custom_flags(0x0200_0000).open(path).unwrap()
     };
     #[cfg(not(windows))]
@@ -62,7 +51,6 @@ fn house(home: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_house")).args(args).env("CARGO_HOME", home).output().unwrap()
 }
 
-/// The daily prune, run as the post-commit hook runs it, outside any repository.
 fn record(t: &Tree) -> Output {
     Command::new(env!("CARGO_BIN_EXE_house"))
         .args(["resolved", "record"])
@@ -73,7 +61,6 @@ fn record(t: &Tree) -> Output {
         .unwrap()
 }
 
-/// The background prune's report, once it has written one.
 fn finished(t: &Tree) -> String {
     for _ in 0..300 {
         let report = std::fs::read_to_string(t.0.join(".house-checkouts-pruned.log")).unwrap_or_default();
@@ -89,10 +76,6 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// alpha: six copies; the three newest stay (one of them 47 hours old) and
-/// the three older, all past 48 hours, go. beta: two copies, both old, both
-/// kept as its newest. gamma: four copies, the oldest past the three newest
-/// but under 48 hours, so all stay.
 fn populate(t: &Tree) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let gone = vec![t.copy("alpha-1111", "a3", 60), t.copy("alpha-1111", "a5", 50), t.copy("alpha-1111", "a6", 500)];
     let kept = vec![
@@ -124,7 +107,6 @@ fn a_prune_takes_exactly_the_copies_d19_names() {
     assert!(text(&dry.stderr).contains("would delete 3 of 12 git checkouts in 3 repositories"), "{}", text(&dry.stderr));
     assert!(gone.iter().all(|p| p.exists()), "a dry run deletes nothing");
 
-    // CARGO_HOME names the home when --cargo-home does not.
     let real = house(&t.0, &["checkouts", "prune"]);
     assert!(real.status.success(), "{}", text(&real.stderr));
     assert!(text(&real.stderr).contains("deleted 3 of 12 git checkouts in 3 repositories"), "{}", text(&real.stderr));
@@ -149,13 +131,11 @@ fn record_prunes_once_a_day_by_its_stamp() {
     }
     let stamp = t.0.join(".house-checkouts-pruned");
 
-    // A fresh stamp skips, silently.
     std::fs::write(&stamp, b"").unwrap();
     let skipped = record(&t);
     assert!(skipped.status.success() && skipped.stderr.is_empty(), "{}", text(&skipped.stderr));
     assert!(old.exists(), "a fresh stamp prunes nothing");
 
-    // A stamp over 24 hours old prunes, and is rewritten.
     written(&stamp, SystemTime::now() - 25 * HOUR);
     let pruned = record(&t);
     assert!(pruned.status.success(), "{}", text(&pruned.stderr));
@@ -166,7 +146,6 @@ fn record_prunes_once_a_day_by_its_stamp() {
     let age = SystemTime::now().duration_since(std::fs::metadata(&stamp).unwrap().modified().unwrap()).unwrap();
     assert!(age < HOUR, "the stamp was rewritten");
 
-    // The next commit the same day skips, though another old copy waits.
     let waiting = t.copy("alpha-1111", "a8", 90);
     t.copy("alpha-1111", "a0", 0);
     let next = record(&t);
@@ -178,7 +157,6 @@ fn record_prunes_once_a_day_by_its_stamp() {
 fn a_prune_error_never_fails_the_hook() {
     let t = Tree::new("error");
     t.copy("alpha-1111", "a1", 1);
-    // The stamp's place is taken by a directory, so it cannot be written.
     std::fs::create_dir_all(t.0.join(".house-checkouts-pruned").join("x")).unwrap();
     written(&t.0.join(".house-checkouts-pruned"), SystemTime::now() - 100 * HOUR);
     let out = record(&t);

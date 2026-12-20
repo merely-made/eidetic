@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Named mutable slots: typed save and load of a document at a key.
-//!
-//! A slot is a mutable named cell. `save` overwrites what was there; `load`
-//! returns the current value or `None`. This is the woodshed-session,
-//! isometry-campaign, strophe-project pattern: one document you keep the latest
-//! of. For immutable, content-addressed chunks (media, log entries), use
-//! [`BlobStore`](crate::BlobStore) instead.
-
 use std::marker::PhantomData;
 
 use serde::{Serialize, de::DeserializeOwned};
@@ -20,18 +6,12 @@ use crate::backend::Backend;
 use crate::codec::Codec;
 use crate::error::StoreError;
 
-/// Typed mutable slots over a [`Backend`], serialized through a [`Codec`].
-///
-/// `SlotStore<B, C>` picks the codec at the type level. For the JSON default use
-/// the [`JsonSlots`](crate::JsonSlots) alias; for postcard, `SlotStore<B,
-/// PostcardCodec>`.
 pub struct SlotStore<B, C> {
     backend: B,
     _codec: PhantomData<fn() -> C>,
 }
 
 impl<B: Backend, C: Codec> SlotStore<B, C> {
-    /// Wrap a backend.
     pub fn new(backend: B) -> Self {
         Self {
             backend,
@@ -39,18 +19,15 @@ impl<B: Backend, C: Codec> SlotStore<B, C> {
         }
     }
 
-    /// The backend this store writes through.
     pub fn backend(&self) -> &B {
         &self.backend
     }
 
-    /// Serialize `value` and write it at `key`, overwriting any previous value.
     pub async fn save<T: Serialize>(&self, key: &str, value: &T) -> Result<(), StoreError> {
         let bytes = C::encode(value)?;
         self.backend.put(key, &bytes).await
     }
 
-    /// Load and deserialize the value at `key`, or `None` if the slot is empty.
     pub async fn load<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>, StoreError> {
         match self.backend.get(key).await? {
             Some(bytes) => Ok(Some(C::decode(&bytes)?)),
@@ -58,12 +35,10 @@ impl<B: Backend, C: Codec> SlotStore<B, C> {
         }
     }
 
-    /// Clear the slot at `key`. Absent keys are not an error.
     pub async fn delete(&self, key: &str) -> Result<(), StoreError> {
         self.backend.delete(key).await
     }
 
-    /// Every slot key beginning with `prefix`.
     pub async fn keys(&self, prefix: &str) -> Result<Vec<String>, StoreError> {
         self.backend.list(prefix).await
     }

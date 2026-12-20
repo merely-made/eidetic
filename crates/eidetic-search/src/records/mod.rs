@@ -1,7 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. SPDX-License-Identifier: MPL-2.0
-//! Deterministic evaluation of already-authorized, complete snapshots.
 use eidetic::models::recall::RecallSourceId;
 use eidetic::records::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -65,8 +61,6 @@ fn matches_record(r: &PropertyRecordV1, f: &RecordFilters, d: &PropertyDefinitio
                 .is_some_and(|t| t.start < v.end && v.start < t.end)
         })
 }
-/// Evaluate frozen inputs. The host must check current admission before and after
-/// building the snapshot and again before presenting or reopening evidence.
 pub fn evaluate(
     snapshot: &RecordSnapshot,
     query: &RecordQuery,

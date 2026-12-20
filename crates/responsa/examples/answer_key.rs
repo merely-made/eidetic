@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The anchor probe's answer key (`Code/testing/isometry/anchor-probe-2026-10-20`)
-//! replayed through the resolver: every definition of 2026-10-08 judged
-//! present, moved or removed against a SCIP index of `afbce8a0`.
-//! `cargo run --release --example answer_key -- <index.scip> <truth.json>`
-
 use std::collections::BTreeMap;
 use responsa::anchors::{Found, Index};
 

@@ -1,26 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A muniment [`Backend`] on IndexedDB whose `scan` and `list` use a **real
-//! indexed range query** (`IDBKeyRange` + `getAllKeys`) instead of fetching
-//! every key and filtering in Rust.
-//!
-//! Why this exists: production `muniment::IndexedDbBackend` implements `scan`
-//! and `list` by calling `getAllKeys()` with no query and filtering the whole
-//! key set. That is a documented, deliberate choice ("correct for stores of
-//! the size a browser tab holds"), but it means a benchmark against it
-//! measures **that adapter**, not IndexedDB's indexed-range performance. A
-//! read comparison against redb is only fair against a backend that asks
-//! IndexedDB for the range it wants.
-//!
-//! This backend is otherwise identical to the production one: same database
-//! shape, same single object store, same transaction discipline. Only `scan`
-//! and `list` differ. It lives in the probe, not in muniment — the point is a
-//! fair baseline, not a production change.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -39,7 +16,6 @@ use web_sys::{
 
 const DATABASE_VERSION: u32 = 1;
 
-/// A cloneable handle to one IndexedDB object store, with range-query reads.
 #[derive(Clone)]
 pub struct IndexedDbRangeBackend {
     database: IdbDatabase,
@@ -93,8 +69,6 @@ impl IndexedDbRangeBackend {
         Ok((transaction, store))
     }
 
-    /// Keys in `range`, straight from the index. The whole point of this
-    /// backend: IndexedDB does the selection, not Rust.
     async fn keys_in(&self, range: &IdbKeyRange) -> Result<Vec<String>, StoreError> {
         let (_transaction, store) = self.transaction(IdbTransactionMode::Readonly)?;
         let request = store
@@ -108,7 +82,6 @@ impl IndexedDbRangeBackend {
     }
 }
 
-/// The half-open range `[start, end)` IndexedDB understands.
 fn bounded(start: &str, end: &str) -> Result<IdbKeyRange, StoreError> {
     IdbKeyRange::bound_with_lower_open_and_upper_open(
         &JsValue::from_str(start),
@@ -119,15 +92,6 @@ fn bounded(start: &str, end: &str) -> Result<IdbKeyRange, StoreError> {
     .map_err(js_backend_error)
 }
 
-/// Every key carrying `prefix`, as a range: `[prefix, successor(prefix))`.
-///
-/// The upper bound is the prefix's immediate ASCII successor, not a sentinel
-/// character appended to it. An earlier version appended `U+10FFFF` on the
-/// theory that nothing sorts above it — false under IndexedDB's UTF-16
-/// ordering, where a supplementary character is a surrogate pair starting
-/// below `U+FFFF`, so `prefix + U+FFFF` sorted *above* the bound and was
-/// silently dropped. See [`crate::idb_keys`] for the ordering divergence this
-/// backend's ASCII contract exists to avoid.
 fn prefixed(prefix: &str) -> Result<IdbKeyRange, StoreError> {
     match ascii_prefix_upper_bound(prefix) {
         Some(upper) => IdbKeyRange::bound_with_lower_open_and_upper_open(
@@ -137,20 +101,10 @@ fn prefixed(prefix: &str) -> Result<IdbKeyRange, StoreError> {
             true,
         )
         .map_err(js_backend_error),
-        // Nothing sorts above the prefix, so an open-ended lower bound is the
-        // whole matching set.
         None => IdbKeyRange::lower_bound(&JsValue::from_str(prefix)).map_err(js_backend_error),
     }
 }
 
-/// The ASCII contract, enforced on **every key-bearing operation**.
-///
-/// Checking only `scan`/`list` was not enough: a non-ASCII key admitted
-/// through `put` or `apply` would sit in the store and then surface through
-/// `list("")` — which has no bounds to validate and returns whatever
-/// IndexedDB holds, in **IndexedDB's** UTF-16 order. The contract has to be
-/// enforced at the door, not at the range query, or the store can reach a
-/// state the range query cannot describe correctly.
 fn contract(what: &'static str, key: &str) -> Result<(), StoreError> {
     require_ascii(what, key).map_err(|e| StoreError::Backend(e.to_string()))
 }
@@ -209,12 +163,9 @@ impl Backend for IndexedDbRangeBackend {
         await_transaction(&transaction).await
     }
 
-    /// Indexed prefix range, not a filtered full listing.
     async fn list(&self, prefix: &str) -> Result<Vec<String>, StoreError> {
         contract("list prefix", prefix)?;
         if prefix.is_empty() {
-            // An empty prefix is "everything"; getAllKeys with no query is
-            // the right call for that and needs no range.
             let (_transaction, store) = self.transaction(IdbTransactionMode::Readonly)?;
             let request = store.get_all_keys().map_err(js_backend_error)?;
             let value = await_request(&request).await?;
@@ -226,8 +177,6 @@ impl Backend for IndexedDbRangeBackend {
         self.keys_in(&prefixed(prefix)?).await
     }
 
-    /// Indexed half-open range. IndexedDB returns keys in ascending order —
-    /// its own, which matches Rust's only for ASCII keys, hence the contract.
     async fn scan(&self, start: &str, end: &str) -> Result<Vec<String>, StoreError> {
         contract("scan start", start)?;
         contract("scan end", end)?;
@@ -241,9 +190,6 @@ impl Backend for IndexedDbRangeBackend {
         if ops.is_empty() {
             return Ok(());
         }
-        // Prevalidate the WHOLE batch before opening the transaction. Checking
-        // per-op inside the loop would let the ops before a bad key land, and
-        // `apply`'s contract is all-or-nothing.
         for op in ops {
             match op {
                 WriteOp::Put { key, .. } => contract("apply put key", key)?,

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The findings as the script printed them: the text report, `--json`, and
-//! the exit code.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::graph::Pair;
@@ -43,7 +37,6 @@ fn section(out: &mut Vec<String>, title: &str, pairs: &BTreeSet<Pair>, rows: &[E
     }
 }
 
-/// The text report; `heads` maps each repository to its `HEAD`, if known.
 pub fn text(f: &Findings, heads: &BTreeMap<String, Option<String>>, verbose: bool) -> String {
     let mut out = vec![format!(
         "family repositories scanned: {}; lock roots read: {}; cross-repository manifest edges: {}",
@@ -109,7 +102,6 @@ fn cycles_json(cycles: &[Vec<String>]) -> Json {
     Json::Arr(cycles.iter().map(|c| json::strings(c.iter().map(String::as_str))).collect())
 }
 
-/// `--json`: the script's result dictionary, plus `unresolved_roots`.
 pub fn json(f: &Findings) -> String {
     #[allow(clippy::cast_possible_wrap)]
     let lock_roots = Json::Int(f.lock_roots as i64);
@@ -133,8 +125,6 @@ pub fn json(f: &Findings) -> String {
     .pretty()
 }
 
-/// 1 on a normal/build cycle, a stale entry, a dev cycle unless warned, or a
-/// lock cycle under `--strict-locks`.
 pub fn exit_code(f: &Findings) -> u8 {
     let failed = !f.strict.is_empty()
         || !f.stale.is_empty()

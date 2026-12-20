@@ -1,40 +1,13 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Model-free goal assessment for a bounded, goal-directed traversal.
-//!
-//! A person states a goal; a traversal host (Fleece's `run_traversal`) asks
-//! two questions as it walks supplied, already-retained sources: *which pending
-//! candidate next?* and *does this observed source serve the goal?* This
-//! module answers both without a model, from goal-term coverage under the
-//! crate's one tokenizer, and keeps every answer as an inspectable record:
-//! the exact retained version and text hash assessed, the goal terms matched
-//! and missed, the selectors (Unicode scalar offsets) of each match, and the
-//! rule that chose each candidate. A model assessor can replace or rerank
-//! these answers; the record shape is what a caller cites.
-//!
-//! Nothing here fetches, admits or writes. The host owns observation,
-//! authorization and any graph change, which stays a proposal.
-
 use crate::query::{QueryError, QueryMode, matches_for};
 use crate::tokenize::{SEGMENTATION_PROFILE, TOKENIZER_NAME, Tokenizer};
 use eidetic::models::recall::{PassageSelector, RecallSourceId, RetainedSourceText};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-/// Operation identity recorded with every [`GoalRecord`].
 pub const GOAL_OPERATION_VERSION: &str = "eidetic.goal-assessment/v2";
 
-/// Identity of [`STOP_WORDS`], recorded in [`GoalRecord::stop_words`] when the
-/// list was applied.
 pub const STOP_WORDS_ID: &str = "eidetic.stop-words/en-v1";
 
-/// Small fixed English stop list: articles, conjunctions, prepositions,
-/// pronouns and auxiliaries. Removed from goal terms only, never from source
-/// text. Sorted for binary search; changing it requires a new id.
 pub const STOP_WORDS: &[&str] = &[
     "a", "about", "after", "all", "am", "an", "and", "any", "are", "as", "at", "be", "been", "but",
     "by", "can", "could", "did", "do", "does", "for", "from", "had", "has", "have", "he", "her",
@@ -57,28 +30,17 @@ fn default_context() -> usize {
     60
 }
 
-/// Thresholds and input bounds for one goal run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GoalSettings {
-    /// Minimum share of distinct goal terms, in thousandths, a source must
-    /// contain to count as a match. 1000 requires every term.
     pub min_coverage_permille: u16,
-    /// Matched sources after which the goal is reported satisfied.
     pub satisfy_after: usize,
-    /// Maximum characters of goal text.
     pub max_goal_chars: usize,
-    /// Maximum characters of one assessed source text or candidate label.
     pub max_text_chars: usize,
-    /// Maximum match selectors kept per assessment.
     pub max_selectors: usize,
-    /// Drop [`STOP_WORDS`] from goal terms (unless that would leave none).
     #[serde(default = "default_true")]
     pub ignore_stop_words: bool,
-    /// Matches overlapping or within this many scalars merge into one passage.
     #[serde(default = "default_gap")]
     pub passage_gap_chars: usize,
-    /// Scalars of context added each side of a passage, clamped to the text
-    /// and snapped to whitespace where possible.
     #[serde(default = "default_context")]
     pub passage_context_chars: usize,
 }
@@ -98,8 +60,6 @@ impl Default for GoalSettings {
     }
 }
 
-/// The answer to "does this source serve the goal?", in the vocabulary of a
-/// traversal host: keep walking, record a match, or stop satisfied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GoalVerdict {
     Continue,
@@ -107,7 +67,6 @@ pub enum GoalVerdict {
     Satisfied,
 }
 
-/// One assessed source, citing the exact retained version it read.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GoalAssessment {
     pub source: RecallSourceId,
@@ -116,39 +75,27 @@ pub struct GoalAssessment {
     pub matched_terms: Vec<String>,
     pub missing_terms: Vec<String>,
     pub coverage_permille: u16,
-    /// Body matches in Unicode scalar offsets of the retained text, capped at
-    /// [`GoalSettings::max_selectors`].
     pub matches: Vec<PassageSelector>,
-    /// Whether matches beyond the cap were left out.
     pub matches_truncated: bool,
-    /// `matches` merged into passages (gap-joined, context-expanded), in
-    /// scalar offsets, capped at [`GoalSettings::max_selectors`].
     #[serde(default)]
     pub passages: Vec<PassageSelector>,
-    /// Whether passages beyond the cap were left out.
     #[serde(default)]
     pub passages_truncated: bool,
     pub verdict: GoalVerdict,
 }
 
-/// What is known of a pending candidate before it is observed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CandidateLabel {
     pub source: RecallSourceId,
-    /// Link text, title or other label the host already holds; never fetched.
     pub label: Option<String>,
 }
 
-/// Why a candidate was chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SelectionRule {
-    /// The label sharing the most distinct goal terms; ties go to the oldest.
     GoalTermOverlap,
-    /// No label shared a goal term, so the oldest candidate was taken.
     OldestFallback,
 }
 
-/// One selection among pending candidates.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SelectionChoice {
     pub index: usize,
@@ -158,14 +105,12 @@ pub struct SelectionChoice {
     pub rule: SelectionRule,
 }
 
-/// The complete, citable account of a goal run's choices.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GoalRecord {
     pub operation_version: String,
     pub tokenizer: String,
     pub goal: String,
     pub terms: Vec<String>,
-    /// [`STOP_WORDS_ID`] when the stop list was applied to the goal terms.
     #[serde(default)]
     pub stop_words: Option<String>,
     pub settings: GoalSettings,
@@ -174,7 +119,6 @@ pub struct GoalRecord {
     pub matched: usize,
 }
 
-/// Stateful assessor and selector for one goal run.
 #[derive(Debug)]
 pub struct GoalAssessor {
     tokenizer: Tokenizer,
@@ -188,8 +132,6 @@ pub struct GoalAssessor {
 }
 
 impl GoalAssessor {
-    /// Refuses empty or oversized goals, a goal with no searchable term, and
-    /// unusable settings.
     pub fn new(goal: &str, settings: GoalSettings) -> Result<Self, QueryError> {
         if settings.min_coverage_permille == 0
             || settings.min_coverage_permille > 1000
@@ -216,7 +158,6 @@ impl GoalAssessor {
         let mut stop_words = None;
         if settings.ignore_stop_words {
             let kept: Vec<String> = all.iter().filter(|t| !is_stop_word(t)).cloned().collect();
-            // A goal made only of stop words keeps its terms.
             if !kept.is_empty() {
                 terms = kept;
                 stop_words = Some(STOP_WORDS_ID.to_owned());
@@ -234,33 +175,26 @@ impl GoalAssessor {
         })
     }
 
-    /// The distinct goal terms, sorted.
     pub fn terms(&self) -> &[String] {
         &self.terms
     }
 
-    /// The goal text as given.
     pub fn goal(&self) -> &str {
         &self.goal
     }
 
-    /// The settings this run was built with.
     pub fn settings(&self) -> &GoalSettings {
         &self.settings
     }
 
-    /// The most recent assessment, without cloning the whole record.
     pub fn last_assessment(&self) -> Option<&GoalAssessment> {
         self.assessments.last()
     }
 
-    /// The most recent selection, without cloning the whole record.
     pub fn last_selection(&self) -> Option<&SelectionChoice> {
         self.selections.last()
     }
 
-    /// Assess one observed, retained source. A refused input (oversized text)
-    /// records nothing and leaves the run's state unchanged.
     pub fn assess(&mut self, retained: &RetainedSourceText) -> Result<GoalVerdict, QueryError> {
         let body_chars = retained.text.chars().count();
         let title_chars = retained.title.as_ref().map_or(0, |t| t.chars().count());
@@ -312,9 +246,6 @@ impl GoalAssessor {
         Ok(verdict)
     }
 
-    /// Choose the pending candidate whose label shares the most distinct goal
-    /// terms, oldest first among equals; with no overlap anywhere, the oldest.
-    /// Oversized labels count as unlabeled. Returns `None` only when empty.
     pub fn select(&mut self, candidates: &[CandidateLabel]) -> Option<usize> {
         let mut best: Option<(usize, Vec<String>)> = None;
         for (index, candidate) in candidates.iter().enumerate() {
@@ -351,7 +282,6 @@ impl GoalAssessor {
         Some(index)
     }
 
-    /// The citable account of every choice so far.
     pub fn record(&self) -> GoalRecord {
         GoalRecord {
             operation_version: GOAL_OPERATION_VERSION.into(),
@@ -366,7 +296,6 @@ impl GoalAssessor {
         }
     }
 
-    /// Merge sorted matches into passages, then expand by context.
     fn passages(&self, text: &str, matches: &[PassageSelector]) -> (Vec<PassageSelector>, bool) {
         let mut merged: Vec<PassageSelector> = Vec::new();
         for m in matches {
@@ -414,7 +343,6 @@ fn permille(part: usize, whole: usize) -> u16 {
     if whole == 0 {
         return 0;
     }
-    // part <= whole, so the quotient is at most 1000.
     u16::try_from(part.saturating_mul(1000) / whole).unwrap_or(1000)
 }
 

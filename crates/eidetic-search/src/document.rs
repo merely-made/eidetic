@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Transient lexical recall over caller-owned documents.
-//!
-//! [`DocumentIndex`] is the neutral half beneath application-specific search
-//! projections. A caller groups captures, contributions, or pages into one
-//! [`SearchDocument`] before adding it; the index only ranks that document and
-//! returns its opaque key. It never owns a store or writes a projection.
-
 use std::collections::HashMap;
 
 use crate::bm25::{Bm25Config, Bm25Index, idf};
@@ -22,7 +9,6 @@ const FIELD_TITLE: usize = 1;
 const FIELD_BODY: usize = 2;
 const FIELD_COUNT: usize = 3;
 
-/// Settings for a transient [`DocumentIndex`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DocumentIndexConfig {
     pub bm25: Bm25Config,
@@ -30,11 +16,6 @@ pub struct DocumentIndexConfig {
     pub tokenizer: Tokenizer,
 }
 
-/// One caller-owned document to add to a [`DocumentIndex`].
-///
-/// `key` is deliberately opaque to this crate. `primary_address` is the
-/// address shown back to callers; `aliases` participate in both term recall
-/// and absolute-address lookup.
 #[derive(Clone, Debug)]
 pub struct SearchDocument<K> {
     pub key: K,
@@ -44,7 +25,6 @@ pub struct SearchDocument<K> {
     pub body: Option<String>,
 }
 
-/// A transient document-search result.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DocumentHit<K> {
     pub key: K,
@@ -59,21 +39,14 @@ struct IndexedDocument<K> {
     title: Option<String>,
 }
 
-/// An in-memory weighted-BM25 index over caller-owned documents.
-///
-/// The index has no filesystem path, serialization, or source-of-truth
-/// contract. Rebuild it from the caller's projection whenever that projection
-/// changes.
 pub struct DocumentIndex<K> {
     config: DocumentIndexConfig,
     postings: Bm25Index,
     docs: Vec<IndexedDocument<K>>,
-    /// Every primary address and alias, in insertion order for stable ties.
     by_address: HashMap<String, Vec<u32>>,
 }
 
 impl<K: Clone> DocumentIndex<K> {
-    /// An empty transient index under explicit settings.
     pub fn new(config: DocumentIndexConfig) -> Self {
         Self {
             postings: Bm25Index::new(config.bm25, config.weights.to_vec()),
@@ -83,7 +56,6 @@ impl<K: Clone> DocumentIndex<K> {
         }
     }
 
-    /// Build a transient index from documents the caller has already grouped.
     pub fn from_documents(
         config: DocumentIndexConfig,
         documents: impl IntoIterator<Item = SearchDocument<K>>,
@@ -95,8 +67,6 @@ impl<K: Clone> DocumentIndex<K> {
         index
     }
 
-    /// Add one document. Each call is one searchable result, regardless of
-    /// how many aliases it carries.
     pub fn add(&mut self, document: SearchDocument<K>) {
         let doc_id = self.docs.len() as u32;
         let mut fields = vec![Vec::new(); FIELD_COUNT];
@@ -134,7 +104,6 @@ impl<K: Clone> DocumentIndex<K> {
         });
     }
 
-    /// The number of caller-grouped documents, not their aliases.
     pub fn len(&self) -> usize {
         self.docs.len()
     }
@@ -143,8 +112,6 @@ impl<K: Clone> DocumentIndex<K> {
         self.docs.is_empty()
     }
 
-    /// Search the address, title, and body fields. A syntactically absolute
-    /// address takes the exact lane and therefore finds an alias directly.
     pub fn search(&self, query: &str, limit: usize) -> Vec<DocumentHit<K>> {
         let query = query.trim();
         let limit = limit.max(1);
@@ -175,8 +142,6 @@ impl<K: Clone> DocumentIndex<K> {
     }
 }
 
-/// Keep the exact lane deliberately narrow: it is for identifiers, not prose
-/// that happens to contain a colon and slashes.
 fn is_absolute_address_query(query: &str) -> bool {
     let Some((scheme, rest)) = query.split_once("://") else {
         return false;

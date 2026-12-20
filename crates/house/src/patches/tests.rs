@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::BTreeSet;
 
 use super::upstream::{Row, Rule, normalize, select};
@@ -95,10 +92,8 @@ fn writing_is_idempotent_and_keeps_every_other_byte() {
         assert_eq!(outside, text);
         let block_text = &once[found.range.clone()];
         assert!(block_text.lines().all(|l| !l.ends_with('\r') || eol == "\r\n"));
-        assert_eq!(block_text.matches(eol).count(), 4);
-        // After the hand rows, before the next table's comment.
+        assert_eq!(block_text.matches(eol).count(), 3);
         assert!(once.find("eidetic =").unwrap() < found.range.start && found.range.end < once.find("# next table").unwrap());
-        // A different graph rewrites the block in place.
         let (wider, _) = rewrite(&once, &spec(), &rows(), only(&["oxrdf", "sparopt"])).unwrap();
         assert!(wider.contains("sparopt = ") && wider.starts_with(&once[..found.range.start]));
     }
@@ -131,7 +126,6 @@ fn compare_names_what_drifted() {
     assert_eq!(compare(&written, &found, &s, &written), Ok(()));
     let crlf = written.replace('\n', "\r\n");
     assert_eq!(compare(&crlf, &block::find(&crlf).unwrap().unwrap(), &s, &written), Ok(()));
-    // The upstream renamed its branch.
     let renamed: Vec<Row> = rows()
         .into_iter()
         .map(|mut r| {
@@ -142,11 +136,9 @@ fn compare_names_what_drifted() {
     let (now, _) = rewrite(&written, &s, &renamed, only(&["oxrdf", "oxttl"])).unwrap();
     let err = compare(&written, &found, &s, &now).unwrap_err();
     assert!(err.contains("changed oxrdf, oxttl") && !err.contains('\n'), "{err}");
-    // A crate left the graph; another joined it.
     let (now, _) = rewrite(&written, &s, &rows(), only(&["oxrdf", "sparopt"])).unwrap();
     let err = compare(&written, &found, &s, &now).unwrap_err();
     assert!(err.contains("missing sparopt") && err.contains("extra oxttl"), "{err}");
-    // Spacing edited by hand.
     let edited = written.replacen("oxrdf = { git", "oxrdf = {git", 1);
     let err = compare(&edited, &block::find(&edited).unwrap().unwrap(), &s, &written).unwrap_err();
     assert!(err.contains("(edited)"), "{err}");

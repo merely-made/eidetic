@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use eidetic::models::embedding::{
     EmbeddingComponentV1, EmbeddingCorpusV1, EmbeddingMetric, EmbeddingSpaceV1,
@@ -13,8 +7,6 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-/// Deterministic stub: axes are word families, so "sea" is near "tide"
-/// without sharing a token (which S1's term overlap cannot see).
 struct Stub {
     revision: &'static str,
     fail: Rc<Cell<bool>>,
@@ -86,7 +78,7 @@ impl GoalEmbedder for Stub {
                             .count() as f32
                     })
                     .collect();
-                v.push(0.01); // never the zero vector
+                v.push(0.01);
                 v
             })
             .collect())
@@ -129,7 +121,6 @@ fn assessor(
 #[test]
 fn model_ranking_overrides_s1_selection_and_records_both() {
     let (mut a, _, _) = assessor(ModelGoalSettings::default());
-    // S1 sees no shared term and would fall back to the oldest (index 0).
     let pending = [
         label("a", Some("moon phases")),
         label("b", Some("ocean sea")),
@@ -161,7 +152,6 @@ fn s1_overlap_mode_keeps_s1_when_its_rule_fired() {
     ];
     assert_eq!(a.select(&pending), Some(0));
     assert_eq!(a.record().selections[0].winner, SelectionWinner::S1);
-    // With no overlap anywhere the model decides.
     let pending = [label("a", Some("moon")), label("b", Some("ocean sea"))];
     assert_eq!(a.select(&pending), Some(1));
     assert_eq!(a.record().selections[1].winner, SelectionWinner::Model);
@@ -183,18 +173,14 @@ fn selection_floor_returns_the_decision_to_s1() {
 #[test]
 fn assessment_or_rule_matches_on_either_signal() {
     let (mut a, _, _) = assessor(ModelGoalSettings::default());
-    // S1 misses (no "tides" token); the model sees the sea.
     let v = a
         .assess(&retained("sea", None, "ocean sea sea ocean"))
         .unwrap();
     assert_eq!(v, GoalVerdict::Match);
-    // S1 matches, the model does not (tide and moon dilute below 0.5? no:
-    // pure rust has no tide mass) so S1 carries it.
     let v = a
         .assess(&retained("s1", None, "tides rust rust rust rust"))
         .unwrap();
     assert_eq!(v, GoalVerdict::Match);
-    // Neither.
     let v = a.assess(&retained("none", None, "rust rust")).unwrap();
     assert_eq!(v, GoalVerdict::Continue);
     let rec = a.record();
@@ -343,7 +329,6 @@ fn envelope_binds_chunker_and_versions_and_refuses_foreign_runs() {
     );
     rec.ensure_compatible(&rec.envelope).unwrap();
 
-    // A later run of the same model and chunker over other sources.
     let (mut b, _, _) = assessor(ModelGoalSettings::default());
     b.assess(&retained("z", None, "sea")).unwrap();
     let other = b.record();
@@ -353,7 +338,6 @@ fn envelope_binds_chunker_and_versions_and_refuses_foreign_runs() {
     );
     rec.ensure_compatible_space(&other.envelope).unwrap();
 
-    // A foreign space is refused either way.
     let (mut stub, _, _) = Stub::new();
     stub.revision = "stub-2";
     let mut c = ModelGoalAssessor::new(
@@ -370,7 +354,6 @@ fn envelope_binds_chunker_and_versions_and_refuses_foreign_runs() {
             .unwrap_err()
             .contains("foreign")
     );
-    // So is a changed chunker.
     let rechunked = ModelGoalSettings {
         max_chunk_chars: 500,
         ..ModelGoalSettings::default()
@@ -413,7 +396,6 @@ fn chunking_is_bounded_overlapping_and_recorded() {
     let (chunks, truncated) = chunk_text(Some("T"), "abcdefghij", &settings);
     assert_eq!(chunks, ["T", "abcd", "defg"]);
     assert!(truncated);
-    // Multi-byte text splits on scalar boundaries.
     let (chunks, _) = chunk_text(None, "éééééé", &settings);
     assert_eq!(chunks, ["éééé", "ééé"]);
     assert!(chunk_text(None, "  ", &settings).0.is_empty());

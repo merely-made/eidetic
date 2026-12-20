@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! One writer key, borrowed for a call: its public half and a way to sign
-//! with it wherever it is held (dramatis persona document D92).
-//!
-//! An authoring call that signs once takes `&dyn WriterKey`. A [`Writer`]
-//! is one, an in-process keypair is one, and a [`DerivedKey`] signs through
-//! a borrowed provider's `sign_derived`, so the key stays where the
-//! provider keeps it.
-
 use identity::{
     Ed25519Keypair, Ed25519PublicKey, Ed25519Signature, IdentityError, IdentityProvider,
 };
@@ -22,26 +8,12 @@ use p2panda_core::traits::Extensions;
 use super::Writer;
 use crate::signer::{SigningRefusal, sign_elsewhere};
 
-/// A writer key: its public half, and a signer for it. Shared across
-/// threads, so a future holding one stays `Send`.
 pub trait WriterKey: Send + Sync {
-    /// The writer key: the operation's signer.
     fn public_key(&self) -> [u8; 32];
 
-    /// Sign `bytes` as this key.
-    ///
-    /// # Errors
-    ///
-    /// [`SigningRefusal`]: the signer refused, or its signature does not
-    /// verify.
     fn sign(&self, bytes: &[u8]) -> Result<[u8; 64], SigningRefusal>;
 }
 
-/// Build `builder` into a header signed by `key`.
-///
-/// # Errors
-///
-/// As [`sign_elsewhere`].
 pub fn header_by<E: Extensions>(
     key: &dyn WriterKey,
     builder: Builder<E>,
@@ -72,8 +44,6 @@ impl WriterKey for Ed25519Keypair {
     }
 }
 
-/// The key `provider` derives under `salt`, signed with where the provider
-/// keeps it. Borrowed, for a call; [`Writer::derived`] keeps one.
 pub struct DerivedKey<'a, P: IdentityProvider + ?Sized> {
     provider: &'a P,
     salt: Vec<u8>,
@@ -81,11 +51,6 @@ pub struct DerivedKey<'a, P: IdentityProvider + ?Sized> {
 }
 
 impl<'a, P: IdentityProvider + ?Sized> DerivedKey<'a, P> {
-    /// The key under `salt`, its public half read from `provider`.
-    ///
-    /// # Errors
-    ///
-    /// The provider's, reading the public half.
     pub fn new(provider: &'a P, salt: &[u8]) -> Result<Self, IdentityError> {
         let public = provider.derived_public_key(salt)?.to_bytes();
         Ok(Self {

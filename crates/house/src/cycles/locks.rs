@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The resolved graphs: one per lock root. No `Cargo.lock` is tracked, so a
-//! root's lock comes from the `refs/notes/resolved` note on the checkout's
-//! `HEAD`, else from a `Cargo.lock` on disk; a root with neither is reported
-//! as having no resolved versions recorded.
-
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
@@ -13,25 +5,18 @@ use super::scan::{self, Manifest, Roots, Walked};
 use super::tree::{self, Toml};
 use crate::notes;
 
-/// Where a lock's text came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Note,
     Disk,
 }
 
-/// The locks found for one repository, and the expected roots with none.
 #[derive(Debug, Default, PartialEq)]
 pub struct Found {
-    /// (repository-relative lock path, text, source), sorted by path.
     pub locks: Vec<(String, String, Source)>,
-    /// Expected lock paths with no lock in the note or on disk.
     pub missing: Vec<String>,
 }
 
-/// Takes each lock from the note when it holds one for that path, else from
-/// disk. Note paths inside skipped directories are ignored, as the walk
-/// ignores them on disk.
 pub fn choose(note: Option<&str>, disk: Vec<(String, String)>, expected: &[String]) -> Found {
     let mut by_path: BTreeMap<String, (String, Source)> = BTreeMap::new();
     for (path, text) in note.map(notes::split).unwrap_or_default() {
@@ -46,8 +31,6 @@ pub fn choose(note: Option<&str>, disk: Vec<(String, String)>, expected: &[Strin
     Found { locks: by_path.into_iter().map(|(p, (t, s))| (p, t, s)).collect(), missing }
 }
 
-/// The `Cargo.lock` files the walk found, read as text; unreadable ones warn
-/// and are left out.
 pub fn on_disk(repo: &Path, walked: &Walked) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (rel, files) in walked {
@@ -64,14 +47,11 @@ pub fn on_disk(repo: &Path, walked: &Walked) -> Vec<(String, String)> {
     out
 }
 
-/// The note on the checkout's `HEAD`, if any.
 pub fn head_note(repo: &Path) -> Option<String> {
     let out = crate::resolved::git_out(&["notes", &format!("--ref={}", crate::resolved::REF), "show", "HEAD"], Some(repo))?;
     String::from_utf8(out).ok()
 }
 
-/// Where cargo writes a lock for these manifests: each `[workspace]`
-/// directory, and each package directory under no workspace.
 pub fn expected(manifests: &[Manifest], roots: &Roots, name: &str) -> Vec<String> {
     let workspaces = roots.workspace_dirs(name);
     let covered = |dir: &str| workspaces.iter().any(|w| w.is_empty() || dir == w || dir.starts_with(&format!("{w}/")));
@@ -87,11 +67,8 @@ pub fn expected(manifests: &[Manifest], roots: &Roots, name: &str) -> Vec<String
     out
 }
 
-/// One root-level edge inside a lock: (from, to, package, dependency).
 pub type LockEdge = (String, String, String, String);
 
-/// The cross-root edges inside one lock of repository `name`; `None` (with a
-/// warning) when the text is not TOML.
 pub fn lock_edges(name: &str, shown: &str, text: &str, roots: &Roots) -> Option<Vec<LockEdge>> {
     let data = match tree::parse(text) {
         Ok(d) => d,

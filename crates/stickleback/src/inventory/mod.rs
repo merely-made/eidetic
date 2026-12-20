@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Bounded advisory inventory for retained opaque objects.
-//!
-//! The caller owns payloads, peer/namespace authorization, time, retention and
-//! delivery admission. This module performs no I/O and makes no custody promise.
-//! A positive probabilistic membership result may hide a useful offer; bounded
-//! exact reconciliation is therefore a separate, explicit operation. Object
-//! digests identify entire original byte records, not p2panda operation IDs.
-
 mod filter;
 mod peers;
 #[cfg(test)]
@@ -93,7 +79,6 @@ impl InventoryLimits {
 pub struct RetainedEntry {
     pub digest: ObjectDigest,
     pub bytes: usize,
-    /// Caller-owned monotonic time; expired entries are never offered.
     pub expires_at: u64,
 }
 
@@ -117,8 +102,6 @@ impl Inventory {
         })
     }
 
-    /// Announce an owner's retained object. Failure leaves the inventory intact.
-    /// The owner selects evictions and calls `remove`; this leaf never owns bytes.
     pub fn retain(&mut self, entry: RetainedEntry, now: u64) -> Result<(), InventoryError> {
         if entry.bytes == 0 || entry.bytes > self.limits.object_bytes || entry.expires_at <= now {
             return Err(InventoryError::Object);
@@ -158,7 +141,6 @@ impl Inventory {
         }
     }
 
-    /// Forget expired metadata and return the IDs for the owner's own cleanup.
     pub fn expire(&mut self, now: u64) -> Result<Vec<ObjectDigest>, InventoryError> {
         let ids: Vec<_> = self
             .entries
@@ -166,7 +148,6 @@ impl Inventory {
             .filter(|e| e.expires_at <= now)
             .map(|e| e.digest)
             .collect();
-        // Reserve the revision before mutation, including the multi-entry case.
         if !ids.is_empty() {
             self.revision = self
                 .revision
@@ -193,8 +174,6 @@ impl Inventory {
         self.entries.values().copied()
     }
 
-    /// A bounded immutable view. Pagination remains consistent even if the live
-    /// owner adds/removes entries while these pages are exchanged.
     pub fn snapshot(&self, now: u64) -> Snapshot {
         let ids = self
             .entries
@@ -229,7 +208,6 @@ pub enum SummaryMode {
 #[derive(Clone, Debug)]
 pub struct SummaryBuild {
     pub summary: Summary,
-    /// True if deterministic filter construction saturated and selected exact.
     pub saturated: bool,
 }
 

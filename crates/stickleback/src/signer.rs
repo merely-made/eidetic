@@ -1,22 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Signing an operation header with a key held elsewhere
-//! (`dramatis/design_docs/2026-12-04_persona_document_plan.md`, D55).
-//!
-//! A writer key kept in custody answers its public key and signatures and
-//! never its seed. p2mere builds and signs a header in one step through an
-//! infallible [`Signer`]; [`sign_elsewhere`] gives it one that asks the
-//! caller's function, and carries a refusal out before a header can leave.
-//!
-//! The signature is checked here, over the bytes the builder hands the
-//! signer. p2mere's own `Header::verify` answers true outside its test
-//! builds, on the ground that a header it built was signed by a key in
-//! hand; that does not hold for a key held elsewhere.
-
 use std::cell::RefCell;
 
 use p2panda_core::identity::Signer;
@@ -24,16 +5,12 @@ use p2panda_core::operation::Builder;
 use p2panda_core::traits::Extensions;
 use p2panda_core::{Header, Signature, VerifyingKey};
 
-/// Why no signed header was made.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum SigningRefusal {
-    /// The writer key is not an Ed25519 public key.
     #[error("the writer key is not an Ed25519 public key")]
     InvalidWriter,
-    /// The signer made no signature: locked, not granted, gone.
     #[error("the signer refused: {0}")]
     Refused(String),
-    /// The signature made does not verify under the writer key.
     #[error("the signature does not verify under the writer key")]
     WrongSignature,
 }
@@ -53,8 +30,6 @@ where
     }
 
     fn sign(&self, bytes: &[u8]) -> Signature {
-        // The builder takes no error. A refusal is kept and read before
-        // the header is returned.
         let refusal = match (self.sign)(bytes).map(|made| Signature::from_bytes(&made)) {
             Ok(signature) if self.writer.verify(bytes, &signature) => return signature,
             Ok(_) => SigningRefusal::WrongSignature,
@@ -65,14 +40,6 @@ where
     }
 }
 
-/// Build `builder` into a header by `writer`, signed by `sign`: a function
-/// that takes the bytes to sign to wherever the key is and brings the
-/// signature back, or says why there is none.
-///
-/// # Errors
-///
-/// [`SigningRefusal`]: `writer` is no key, `sign` refused, or what it
-/// returned does not verify under `writer`.
 pub fn sign_elsewhere<E, F>(
     builder: Builder<E>,
     extensions: E,
@@ -143,7 +110,6 @@ mod tests {
         });
         assert_eq!(wrong, Err(SigningRefusal::WrongSignature));
 
-        // Some 32 bytes are no curve point; such a writer signs nothing.
         let none = (0..=u8::MAX)
             .map(|byte| [byte; 32])
             .find(|bytes| VerifyingKey::from_bytes(bytes).is_err())

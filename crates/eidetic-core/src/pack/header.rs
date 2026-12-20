@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The `mere.pack/2` header (declared-lens D10), its pin and its digest.
-//!
-//! The schema is `mere-pack-2.cddl` beside this file ([`PACK2_CDDL`]). The
-//! header is plain data; [`PackHeader::to_canonical`] puts set-valued arrays in
-//! canonical order and checks every field, and [`PackHeader::from_canonical`]
-//! decodes strictly and refuses anything `to_canonical` would not write.
-
 use std::collections::BTreeMap;
 
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
@@ -20,89 +7,59 @@ use super::body::{BodyError, LensBody, TypedBody, VocabularyBody};
 use super::canonical::{CanonicalError, from_canonical, sort_set, to_canonical};
 use crate::schema::{Hash, HashFn};
 
-/// The format string a `mere.pack/2` document carries.
 pub const PACK2_FORMAT: &str = "mere.pack/2";
 
-/// The header's CDDL schema (RFC 8610).
 pub const PACK2_CDDL: &str = include_str!("mere-pack-2.cddl");
 
-/// What a pack holds. A pack may be several kinds; its body has one entry each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PackKind {
-    /// Prefixes and term rows.
     Vocabulary,
-    /// SPARQL 1.2 RL rule sets.
     Rules,
-    /// SHACL shapes graphs.
     Shapes,
-    /// A declared lens (D1).
     Lens,
-    /// A participant: today's `mere.pack/v1` content (§3.7).
     Participant,
-    /// A host profile that pins a lens; the engine never decodes it (D2).
     HostProfile,
 }
 
-/// What a pack needs: another pack at or above a version (D4), or a
-/// capability named by IRI (D16).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Requirement {
-    /// A pack id and the lowest version that satisfies.
     Pack {
-        /// The required pack's id.
         pack: String,
-        /// The lower bound, a SemVer 2.0.0 version.
         version: String,
     },
-    /// An environment capability, an open IRI.
     Capability {
-        /// The capability's IRI.
         capability: String,
     },
 }
 
-/// The four contribution kinds of doctrine Surfaces 3.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ContributionKind {
-    /// A reader or surface producer a node's resource opens into.
     Presentation,
-    /// A feed into an existing pane.
     PaneAdapter,
-    /// A new pane: a new question.
     Pane,
-    /// A participant under a grant.
     Servitor,
 }
 
-/// One declared contribution: its kind and its id.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Contribution {
     pub kind: ContributionKind,
-    /// The contribution's IRI.
     pub id: String,
 }
 
-/// A referenced file (R6), described the way OCI's content descriptor is:
-/// media type, digest and size. The bytes live elsewhere, as muniment blobs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Part {
-    /// The part's name within the pack.
     pub name: String,
-    /// What the part is for (`wasm-component`, `scenario-source`, `asset`).
     pub role: String,
-    /// The media type.
     pub media: String,
     pub digest: Multihash,
-    /// The part's size in bytes.
     pub bytes: u64,
 }
 
-/// A digest written as a binary multihash (a CBOR byte string).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Multihash(pub Hash);
 
@@ -130,9 +87,6 @@ impl<'de> Deserialize<'de> for Multihash {
     }
 }
 
-/// Plain data in a kind's body: no floats, tags or null, and text map keys.
-/// The `vocabulary` and `lens` bodies must also read as their typed forms
-/// ([`VocabularyBody`], [`LensBody`]); the other kinds stay plain until theirs land.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BodyValue {
     Bool(bool),
@@ -206,35 +160,23 @@ impl<'de> Visitor<'de> for BodyVisitor {
     }
 }
 
-/// The shared pack header (declared-lens §3.2), field for field the CDDL's
-/// `pack` rule.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackHeader {
-    /// Always [`PACK2_FORMAT`].
     pub format: String,
-    /// The pack id, an absolute IRI (R4).
     pub id: String,
-    /// A SemVer 2.0.0 version.
     pub version: String,
     pub kind: Vec<PackKind>,
-    /// An SPDX license expression.
     pub licence: String,
-    /// Attribution lines, in the author's order.
     pub credit: Vec<String>,
     pub requires: Vec<Requirement>,
-    /// Namespace IRIs whose terms this pack declares.
     pub provides: Vec<String>,
     pub contributes: Vec<Contribution>,
-    /// Grants asked for, from the host's closed list (D16).
     pub scopes: Vec<String>,
     pub parts: Vec<Part>,
-    /// One entry per declared kind.
     pub body: BTreeMap<PackKind, BodyValue>,
 }
 
-/// `{id, version, digest}`: what a requirement resolves to, recorded beside
-/// the document in a selection record or an envelope.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pin {
@@ -244,8 +186,6 @@ pub struct Pin {
 }
 
 impl Pin {
-    /// Whether `canonical` is the document this pin names: the digest under
-    /// the pin's own function, and the id and version inside.
     pub fn matches(&self, canonical: &[u8]) -> bool {
         Hash::digest(self.digest.0.func(), canonical) == self.digest.0
             && PackHeader::from_canonical(canonical)
@@ -253,26 +193,16 @@ impl Pin {
     }
 }
 
-/// Why a header is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HeaderError {
-    /// The bytes are not a canonical document of this shape.
     Canonical(CanonicalError),
-    /// `format` is not [`PACK2_FORMAT`].
     Format(String),
-    /// A field that must be an absolute IRI is not one.
     Iri { field: &'static str, value: String },
-    /// A field that must be a SemVer 2.0.0 version is not one.
     Version { field: &'static str, value: String },
-    /// `licence` is not an SPDX license expression.
     Licence(String),
-    /// `kind` is empty.
     NoKind,
-    /// The body's entries are not exactly the declared kinds.
     BodyKinds,
-    /// A part's name, role or media type is empty.
     EmptyPartField(&'static str),
-    /// A typed body is refused.
     Body { kind: PackKind, error: BodyError },
 }
 
@@ -301,24 +231,13 @@ impl From<CanonicalError> for HeaderError {
 }
 
 impl PackHeader {
-    /// The canonical bytes: set-valued arrays sorted, every field checked.
-    ///
-    /// # Errors
-    ///
-    /// Refuses a header [`Self::validate`] refuses, or a duplicate in a set.
     pub fn to_canonical(&self) -> Result<Vec<u8>, HeaderError> {
         let mut header = self.clone();
         header.normalize()?;
-        // `normalize` checked the typed bodies as it rewrote them.
         header.validate_fields()?;
         Ok(to_canonical(&header)?)
     }
 
-    /// Decode canonical bytes strictly and check every field.
-    ///
-    /// # Errors
-    ///
-    /// Refuses non-canonical bytes (unsorted sets included) and invalid fields.
     pub fn from_canonical(bytes: &[u8]) -> Result<Self, HeaderError> {
         let header: Self = from_canonical(bytes)?;
         header.validate_fields()?;
@@ -327,7 +246,6 @@ impl PackHeader {
         if sorted != header {
             return Err(HeaderError::Canonical(CanonicalError::NotCanonical));
         }
-        // Typed bodies read strictly: valid, and their sets already in order.
         header.typed_body_strict::<VocabularyBody>(PackKind::Vocabulary)?;
         header.typed_body_strict::<LensBody>(PackKind::Lens)?;
         Ok(header)
@@ -344,11 +262,6 @@ impl PackHeader {
         }
     }
 
-    /// The pin of the document whose canonical bytes are `canonical`.
-    ///
-    /// # Errors
-    ///
-    /// Refuses bytes that are not a valid canonical header.
     pub fn pin_of(canonical: &[u8], func: HashFn) -> Result<Pin, HeaderError> {
         let header = Self::from_canonical(canonical)?;
         Ok(Pin {
@@ -382,20 +295,10 @@ impl PackHeader {
         Ok(())
     }
 
-    /// The typed `vocabulary` body, if the pack declares that kind.
-    ///
-    /// # Errors
-    ///
-    /// The body does not read as a [`VocabularyBody`].
     pub fn vocabulary(&self) -> Result<Option<VocabularyBody>, HeaderError> {
         self.typed_body(PackKind::Vocabulary)
     }
 
-    /// The typed `lens` body, if the pack declares that kind.
-    ///
-    /// # Errors
-    ///
-    /// The body does not read as a [`LensBody`].
     pub fn lens(&self) -> Result<Option<LensBody>, HeaderError> {
         self.typed_body(PackKind::Lens)
     }
@@ -407,11 +310,6 @@ impl PackHeader {
             .transpose()
     }
 
-    /// Check every field against its spec.
-    ///
-    /// # Errors
-    ///
-    /// The first field that fails, as a [`HeaderError`].
     pub fn validate(&self) -> Result<(), HeaderError> {
         self.validate_fields()?;
         self.vocabulary()?;
@@ -419,7 +317,6 @@ impl PackHeader {
         Ok(())
     }
 
-    /// Every field but the typed bodies' contents.
     fn validate_fields(&self) -> Result<(), HeaderError> {
         if self.format != PACK2_FORMAT {
             return Err(HeaderError::Format(self.format.clone()));

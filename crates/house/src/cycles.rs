@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house cycles`: refuse repository-level dependency cycles in the family.
-//! A port of Mere's `scripts/check_family_cycles.py` (cycle breaks plan P0,
-//! D6, D35), with the same options, report and exit codes.
-//!
-//! Family-wide, from manifests: each workspace root is a node, and every
-//! `git = "https://github.com/merely-made/<repo>"` row is an edge tagged
-//! normal, build or dev. Per lock root, from the resolved graph: a cycle
-//! inside one lock warns (fails under `--strict-locks`). Locks come from the
-//! `refs/notes/resolved` note on each checkout's `HEAD`, else from disk.
-
 pub mod discover;
 pub mod graph;
 pub mod judge;
@@ -29,7 +16,6 @@ const USAGE: &str = "usage: house cycles [--family-dir DIR] [--remote] [--repo N
 const FLAGS: [&str; 5] = ["remote", "dev-warn", "strict-locks", "verbose", "json"];
 const VALUED: [&str; 3] = ["family-dir", "repo", "allowlist"];
 
-/// The `cycles` command line, without `cycles` itself.
 pub fn run(args: &[String]) -> ExitCode {
     let opts = match Options::parse(args, &FLAGS, &VALUED) {
         Ok(o) => o,
@@ -38,7 +24,6 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    // The script's checkout; here, the repository holding the current directory.
     let base = crate::resolved::toplevel().or_else(|| std::env::current_dir().ok()).unwrap_or_default();
     let allowlist_path =
         opts.value("allowlist").map_or_else(|| base.join("support/family-cycles/allowed.toml"), PathBuf::from);
@@ -101,7 +86,6 @@ fn nanos() -> u128 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())
 }
 
-/// Scans the checkouts and judges their graphs against the allowlist.
 pub fn analyse(repos: &BTreeMap<String, PathBuf>, allowlist: &judge::Allowlist, dev_warn: bool) -> judge::Findings {
     let mut walked = BTreeMap::new();
     let mut scanned = BTreeMap::new();

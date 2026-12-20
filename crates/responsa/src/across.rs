@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Keys in other repositories (`mere:stack.1`), checked against the committed
-//! manifest of the checkout beside this one (DOC_POLICY core §11, rule 1).
-
 use crate::MANIFEST;
 use crate::git::Repo;
 use crate::lookup::Lookup;
@@ -12,9 +6,6 @@ use crate::model::Key;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// Another repository's committed manifest, read at its HEAD from the
-/// checkout beside `root`; None when there is no such checkout. A checkout
-/// with no manifest declares nothing.
 pub fn manifest(root: &Path, repo: &str) -> Option<Lookup> {
     let dir = root.parent()?.join(repo);
     if !dir.join(".git").exists() {
@@ -24,9 +15,6 @@ pub fn manifest(root: &Path, repo: &str) -> Option<Lookup> {
     Lookup::parse(&text).ok()
 }
 
-/// What checking found: how many keys were checked, those the other
-/// repository does not declare (with what links to them here), and the
-/// repositories with no checkout to check against.
 #[derive(Default)]
 pub struct Report {
     pub checked: usize,

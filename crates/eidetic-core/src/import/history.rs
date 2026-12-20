@@ -1,38 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Imported history visits, lowered onto eidetic's browsing corpus.
-//!
-//! The review brief's §3.2 finding was that nothing mapped
-//! [`HistoryTransitionKind`] onto [`TraceTransition`], so every imported visit
-//! could only be `Imported` — one weight for a whole browsing life. This module
-//! is that mapping plus the fold that turns a visit list into stored traces.
-//!
-//! The mapping is chosen against `eidetic::browsing::frecency`'s weight table,
-//! not by name similarity: the point of importing a transition is that the
-//! behavioural lane can tell a typed address from a subframe load.
-
 use crate::browsing::{BrowsingTrace, PageRef, TraceEvent, TraceTransition};
 
 use super::{HistoryTransitionKind, ImportedHistoryVisitItem};
 
-/// Events per stored trace segment. Matches turnstone's own `SEGMENT_SIZE`, so
-/// an imported corpus segments the way a captured one does and the two are
-/// comparable receipt to receipt.
 pub const HISTORY_SEGMENT_SIZE: usize = 32;
 
-/// The transition a visit kind means to the behavioural ranking.
-///
-/// Weights (frecency defaults) drive the choices the names do not: a Firefox
-/// bookmark visit scores 75/100, which is exactly `Imported`'s 0.75; a subframe
-/// load and a download are the browser's fetches rather than the user's
-/// choice, so they take `Restore`'s zero; and `Generated` is an address-bar
-/// suggestion the user picked, which is the case `UrlTyped`'s 20 exists for.
-/// `Other` is an open tag, so only the download spelling this crate's own
-/// exporter emits is recognised — anything else stays `Unknown` (1.0).
 impl From<&HistoryTransitionKind> for TraceTransition {
     fn from(kind: &HistoryTransitionKind) -> Self {
         match kind {
@@ -50,8 +21,6 @@ impl From<&HistoryTransitionKind> for TraceTransition {
     }
 }
 
-/// One visit as a traversal. A visit with no transition is `Imported` — the
-/// pre-mapping default, and the honest answer when the source did not say.
 pub fn history_event(item: &ImportedHistoryVisitItem) -> TraceEvent {
     let title = item
         .page
@@ -80,15 +49,10 @@ pub fn history_event(item: &ImportedHistoryVisitItem) -> TraceEvent {
     }
 }
 
-/// Imported visits as one owner's trace corpus, at the default segment size.
 pub fn history_to_traces(items: &[ImportedHistoryVisitItem], owner: &str) -> Vec<BrowsingTrace> {
     history_to_traces_with(items, owner, HISTORY_SEGMENT_SIZE)
 }
 
-/// [`history_to_traces`] under a caller's segment size.
-///
-/// Preserve original microsecond ordering when supplied; legacy second stamps
-/// keep source order for ties. Neither ordering creates navigation parentage.
 pub fn history_to_traces_with(
     items: &[ImportedHistoryVisitItem],
     owner: &str,
@@ -165,7 +129,6 @@ mod tests {
             weight_of(HistoryTransitionKind::Other("download".to_string())),
             0.0
         );
-        // A tag this crate does not know is not silently zeroed.
         assert_eq!(
             weight_of(HistoryTransitionKind::Other("mystery".to_string())),
             1.0

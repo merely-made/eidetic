@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn args(a: &[&str]) -> Vec<String> {
@@ -13,7 +10,6 @@ fn options(a: &[&str]) -> Options {
     o
 }
 
-/// Lines in `with` that are not in `base`, and the reverse, as a multiset diff.
 fn diff(base: &str, with: &str) -> (Vec<String>, Vec<String>) {
     let mut removed: Vec<String> = base.lines().map(String::from).collect();
     let mut added = Vec::new();
@@ -49,7 +45,6 @@ fn default_carries_every_fixed_hook() {
     }
     assert!(!out.contains("#{") && !out.contains("#}") && !out.contains("{{"));
     assert!(!out.contains("cargo deny"));
-    // `house` runs from the PATH: no hook installs or names a private copy.
     assert!(!out.contains("additional_dependencies") && !out.contains("language: rust"));
     assert_eq!(out.matches("        entry: house ").count(), 4);
 }
@@ -111,7 +106,6 @@ fn each_clippy_adds_one_pass_after_the_first() {
     let base = render(&Options::default());
     let (added, removed) = diff(&base, &out);
     assert_eq!(removed, ["# house hooks"]);
-    // The header, then six lines per pass.
     assert_eq!(added.len(), 1 + 2 * 6);
     assert!(out.contains(&format!("      - id: clippy-2\n        name: clippy {extra}\n        entry: cargo clippy {extra}\n")));
     assert!(out.contains("      - id: clippy-3\n        name: clippy -p x\n        entry: cargo clippy -p x\n"));
@@ -168,17 +162,14 @@ fn base_regen_and_local_change_only_their_parts() {
     assert_eq!(removed, ["# house hooks"]);
     assert!(added.iter().any(|l| l == "        entry: house decisions regen --stage"));
     assert_eq!(added.len(), 1 + 6);
-    // Regen with no decisions manifest has nothing to regenerate.
     assert!(!render(&options(&["--no-decisions", "--regen"])).contains("decisions regen"));
 
     let with_local = Options { local: Some(("hooks.local.yaml".into(), "- id: pack-json\n  language: fail\n".into())), ..Options::default() };
     let out = render(&with_local);
     assert!(out.starts_with("# house hooks --local hooks.local.yaml\n"));
     let lines: Vec<&str> = out.lines().collect();
-    let at = lines.iter().position(|l| *l == "      # From hooks.local.yaml:").expect("the local block");
-    assert_eq!(lines[at + 1], "      - id: pack-json");
-    assert_eq!(lines[at + 2], "        language: fail");
-    // The repository's own hooks sit before the two resolved hooks.
+    let at = lines.iter().position(|l| *l == "      - id: pack-json").expect("the local block");
+    assert_eq!(lines[at + 1], "        language: fail");
     assert!(lines[at..].iter().any(|l| l.contains("id: record-resolved")));
 }
 

@@ -1,29 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Layer 3 — Rust-side bindings for schema-conformant typed payloads.
-//!
-//! Layer 3 is **not** the schema. The schema lives one level up as a
-//! content-addressed codicil (Phase 4 work). Layer 3 is the language-specific
-//! binding to a schema — Rust structs that serialize/deserialize bytes that
-//! conform to a known schema, given a [`SchemaRef`] declared by the type.
-//! Other implementations in other languages would bind the same schemas to
-//! their own native types.
-//!
-//! ## Save / load semantics
-//!
-//! [`save_typed`] serializes a typed value to bytes, computes the BLAKE3
-//! hash, builds a [`BlobManifest`] with the type's [`SchemaRef`], saves the
-//! blob bytes under `"blob:<hash>"`, saves the manifest under
-//! `"manifest:<hash>"`, and returns the manifest id.
-//!
-//! [`load_typed`] looks up the manifest, verifies its `schema` field matches
-//! `T::schema_ref()`, resolves the blob via [`resolve_blob`], hash-verifies
-//! the bytes, then deserializes them into `T`.
-
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -35,43 +9,18 @@ use crate::schema::{
 use crate::seal::PayloadSealer;
 use crate::{Error, Result, Store};
 
-/// A Rust type that binds to a known schema.
-///
-/// Implementors declare which schema they conform to via [`schema_ref`]. The
-/// per-schema serializer is chosen by the impl — JSON is the default offered
-/// by the trait's default methods, but implementations are free to override
-/// (rkyv for [`VectorIndex`], raw bytes for `ModelWeights`, JSON-LD for
-/// schema.org-shaped payloads, etc.).
-///
-/// [`schema_ref`]: TypedPayload::schema_ref
-/// [`VectorIndex`]: https://crates.io/crates/embed
 pub trait TypedPayload: Serialize + DeserializeOwned + Sized {
-    /// Content-addressed reference to the schema this type conforms to.
-    /// In practice this is typically a `const fn`-computed `SchemaRef` or a
-    /// lazily-computed one keyed by the schema codicil's known content hash.
     fn schema_ref() -> SchemaRef;
 
-    /// Serialize the value to bytes. Default implementation uses
-    /// `serde_json`; impls override to pick a per-schema serializer.
     fn serialize_to_bytes(&self) -> Result<Vec<u8>> {
         serde_json::to_vec(self).map_err(|e| Error::new(format!("typed serialize: {e}")))
     }
 
-    /// Deserialize bytes into a value. Default uses `serde_json`.
     fn deserialize_from_bytes(bytes: &[u8]) -> Result<Self> {
         serde_json::from_slice(bytes).map_err(|e| Error::new(format!("typed deserialize: {e}")))
     }
 }
 
-/// Save a typed payload to the Store, producing a manifest id.
-///
-/// The blob bytes are saved under `"blob:<hash>"`; the manifest is saved
-/// under `"manifest:<hash>"`. The returned id is the BLAKE3 hash of the
-/// serialized bytes.
-///
-/// `additional_sources` lets callers attach Iroh tickets / HTTPS URLs / etc.
-/// alongside the implicit `Local` source. Pass an empty `Vec` for purely
-/// local-cached artifacts.
 pub async fn save_typed<T: TypedPayload>(
     store: &mut dyn Store,
     value: &T,
@@ -94,16 +43,7 @@ pub async fn save_typed<T: TypedPayload>(
     .await
 }
 
-/// Save a typed payload, sealing the private lane at rest.
-///
-/// As [`save_typed`], but with a [`PayloadSealer`]: when `sealer` is `Some` and
-/// the payload's `privacy` is a private-lane class (`LocalOnly` /
-/// `TrustedPeersOnly`), the stored blob bytes are sealed under the sealer's epoch
-/// and the manifest is stamped with the seal marker. The public lane and the
-/// no-sealer case store cleartext. The blob key and `content_hash` stay the
-/// cleartext hash, so addressing and integrity are unchanged; only the bytes on
-/// disk differ. Read back with [`load_typed_sealed`].
-#[allow(clippy::too_many_arguments)] // mirrors save_typed + the sealer.
+#[allow(clippy::too_many_arguments)]
 pub async fn save_typed_sealed<T: TypedPayload>(
     store: &mut dyn Store,
     sealer: Option<&dyn PayloadSealer>,
@@ -129,20 +69,10 @@ pub async fn save_typed_sealed<T: TypedPayload>(
     .await
 }
 
-/// Enumerate all manifests in the Store whose schema matches
-/// `T::schema_ref()`. Returns the manifest list (without resolving the
-/// payload bytes); use [`load_typed`] on each id to fetch.
 pub async fn list_typed<T: TypedPayload>(store: &mut dyn Store) -> Result<Vec<BlobManifest>> {
     list_payloads(store, T::schema_ref()).await
 }
 
-/// Load a typed payload by manifest id.
-///
-/// Verifies the manifest's `schema` field matches `T::schema_ref()` before
-/// deserializing — a manifest with a different schema is a load error
-/// (returns `Err`, not `None`) because mistyped reads are bugs.
-///
-/// Returns `Ok(None)` if no manifest is stored under `id`.
 pub async fn load_typed<T: TypedPayload>(
     store: &mut dyn Store,
     fetcher: &mut dyn BlobFetcher,
@@ -151,12 +81,6 @@ pub async fn load_typed<T: TypedPayload>(
     load_typed_sealed(store, fetcher, None, id).await
 }
 
-/// Load a typed payload, unsealing the private lane at rest.
-///
-/// As [`load_typed`], but with a [`PayloadSealer`]: a manifest whose blob is
-/// sealed (written via [`save_typed_sealed`]) is unsealed with `sealer` before
-/// the hash check. A sealed blob loaded with `sealer = None` is a hard error
-/// (never a silent hash mismatch); an unsealed blob reads cleartext either way.
 pub async fn load_typed_sealed<T: TypedPayload>(
     store: &mut dyn Store,
     fetcher: &mut dyn BlobFetcher,
@@ -181,11 +105,8 @@ mod tests {
 
     use serde::{Deserialize, Serialize};
 
-    // The in-memory test store is muniment's (2026-07-12): eidetic's
-    // hand-rolled one was the same map behind the same seam.
     use muniment::MemoryBackend as InMemoryStore;
 
-    /// First test schema: a simple greeting record.
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     struct Greeting {
         salutation: String,
@@ -198,8 +119,6 @@ mod tests {
         }
     }
 
-    /// Second test schema: a numeric record. Ensures the schema-mismatch
-    /// guard rejects mistyped loads.
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     struct Counter {
         ticks: u64,
@@ -273,9 +192,6 @@ mod tests {
     #[test]
     fn schema_mismatch_load_returns_error() {
         pollster::block_on(async {
-            // Save a Greeting, then try to load it as a Counter. Should
-            // error with an explicit schema mismatch message rather than
-            // silently producing garbage.
             let mut store = InMemoryStore::default();
             let id = save_typed(
                 &mut store,
@@ -356,7 +272,6 @@ mod tests {
         pollster::block_on(async {
             let mut store = InMemoryStore::default();
 
-            // Save two Greetings and one Counter.
             save_typed(
                 &mut store,
                 &Greeting {
@@ -412,9 +327,6 @@ mod tests {
     #[test]
     fn load_typed_rejects_blob_whose_hash_no_longer_matches_manifest() {
         pollster::block_on(async {
-            // Save a value, then corrupt the underlying blob bytes (simulate
-            // disk corruption / tampering). load_typed should fail at the
-            // resolve_blob hash-check step, not deserialize garbage.
             let mut store = InMemoryStore::default();
             let original = Greeting {
                 salutation: "Hi".to_string(),
@@ -445,9 +357,6 @@ mod tests {
         });
     }
 
-    /// Trivial reversible sealer for wiring tests (XOR). Real AEAD crypto is
-    /// tested in the `seal` module and in pandect's `WalletEpochSealer`;
-    /// here we only prove the `save_typed_sealed` / `load_typed_sealed` plumbing.
     struct XorSealer;
 
     impl PayloadSealer for XorSealer {
@@ -496,12 +405,10 @@ mod tests {
             .await
             .unwrap();
 
-            // On disk the bytes are sealed, not the cleartext serialization.
             let blob_key = format!("blob:{}", id.0.to_hex());
             let stored = store.get(&blob_key).await.unwrap().unwrap();
             assert_ne!(stored, original.serialize_to_bytes().unwrap());
 
-            // The sealed read round-trips through the same sealer.
             let mut fetcher = NoFetcher;
             let got: Greeting = load_typed_sealed(&mut store, &mut fetcher, Some(&XorSealer), id)
                 .await
@@ -509,7 +416,6 @@ mod tests {
                 .unwrap();
             assert_eq!(got, original);
 
-            // A keyless read is a hard error, not a silent hash mismatch.
             let err = load_typed::<Greeting>(&mut store, &mut fetcher, id)
                 .await
                 .unwrap_err();

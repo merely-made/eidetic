@@ -1,25 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The cose-wg Examples (declared-lens D6's vector suite), vendored at
-//! `Code/crates/cose-examples`, revision `53c9d634333bb4f529d78f5980fffa2667ee2c12`.
-//!
-//! `eddsa-sig-01` is held here as a known answer so every run checks it. The
-//! suite walk reads the vendored checkout (`COSE_EXAMPLES_DIR`, or the
-//! `Code/crates` sibling of this repository) and is ignored by default:
-//!
-//! ```text
-//! COSE_EXAMPLES_DIR=<cose-examples> cargo test -p eidetic --lib v2_cose_vectors -- --ignored --nocapture
-//! ```
-//!
-//! The examples predate RFC 9864 and name the polymorphic EdDSA (-8) with an
-//! Ed25519 key. Their signatures are checked through the same Sig_structure
-//! and Ed25519 step a pack signature uses; the pack profile then refuses them
-//! for not being detached `-19` signatures, which is also asserted.
-
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
@@ -56,11 +34,9 @@ fn arr32(v: &[u8]) -> [u8; 32] {
 #[test]
 fn eddsa_sig_01_known_answer() {
     let message = CoseSign1::from_tagged_slice(&unhex(CBOR)).unwrap();
-    // The Sig_structure coset builds is the example's ToBeSign.
     assert_eq!(message.tbs_data(b""), unhex(TO_BE_SIGNED));
     let public = Ed25519PublicKey::from_bytes(&arr32(&unhex(X))).unwrap();
     assert_eq!(check_signature(&message, b"", &public), Ok(()));
-    // Re-signing with the example's key reproduces its bytes exactly (Ed25519 is deterministic).
     let keypair = Ed25519Keypair::from_seed(arr32(&unhex(D)));
     assert_eq!(keypair.public_key(), public);
     let rebuilt = CoseSign1Builder::new()
@@ -98,7 +74,6 @@ fn eddsa_sig_01_negatives() {
         check_signature(&flipped, b"", &public),
         Err(Broken::Signature)
     );
-    // Detached: the same signature over the payload supplied out of band.
     let mut detached = message.clone();
     detached.payload = None;
     assert_eq!(check_signature(&detached, PLAINTEXT, &public), Ok(()));
@@ -106,7 +81,6 @@ fn eddsa_sig_01_negatives() {
         check_signature(&detached, b"other", &public),
         Err(Broken::Signature)
     );
-    // The pack profile refuses the example: attached, -8, ctyp 0, kid "11".
     let env = TrustEnvelope {
         level: TrustLevel::SelfAsserted,
         signatures: vec![SignatureRef(format!(
@@ -143,7 +117,6 @@ fn suite_dir() -> Option<PathBuf> {
     if let Ok(dir) = std::env::var("COSE_EXAMPLES_DIR") {
         return Some(PathBuf::from(dir)).filter(|d| d.join("eddsa-examples").is_dir());
     }
-    // `repos/eidetic/crates/eidetic-core` -> `Code/crates/cose-examples`.
     let guess = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../crates/cose-examples");
     guess.join("eddsa-examples").is_dir().then_some(guess)
 }
@@ -172,8 +145,6 @@ fn key_bytes(key: &serde_json::Value, name: &str) -> Option<Vec<u8>> {
         .ok()
 }
 
-/// Every Sign1 example signed with an EdDSA key: Ed25519 ones must verify
-/// (and a `fail` one must not); Ed448 is counted as unsupported.
 #[test]
 #[ignore = "reads the vendored cose-wg Examples; see the module doc"]
 fn cose_wg_sign1_eddsa_suite() {

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use std::collections::{HashMap, HashSet};
 
@@ -157,9 +151,6 @@ where
         Ok(visit_id)
     }
 
-    /// Admit a historical occurrence with its observed parent. Unlike live
-    /// navigation this does not change origin/current/forward cursor bindings.
-    /// The caller owns stable source identity and resolves parents before entry.
     pub fn admit_visit(
         &mut self,
         owner_id: OwnerId,
@@ -280,8 +271,6 @@ where
             .ok_or(StemmaError::MissingOwner(owner_id))?;
         self.owner_index.remove(&owner.identity);
 
-        // Owners it created descend from its creator now, or from no one when it
-        // had none, so no survivor names an owner that is gone.
         for survivor in self.owners.values_mut() {
             if survivor.creator == Some(owner_id) {
                 survivor.creator = owner.creator;
@@ -289,10 +278,6 @@ where
         }
 
         let owned_visits: Vec<_> = owner.owned_visits.into_iter().collect();
-        // Drop this owner's bindings from *every* visit, not only its owned ones:
-        // a spawned owner also leaves a forward-child binding on the creator's
-        // visit it attached under (not in `owned_visits`). Leaving that dangling
-        // makes `to_snapshot` panic indexing the removed owner. (GC fix 2026-06-06.)
         for visit in self.visits.values_mut() {
             visit.bindings.remove(&owner_id);
         }
@@ -310,7 +295,6 @@ where
                 self.delete_branch(root, &mut deleted)?;
             }
         }
-        // An owner spawned under a collected visit has no parent left to attach to.
         for survivor in self.owners.values_mut() {
             if survivor
                 .pending_origin_parent

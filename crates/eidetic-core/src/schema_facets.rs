@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Eidetic-backed validation for periplus facets.
-//!
-//! [`periplus::FacetValidator`] is synchronous while schema resolution from
-//! an eidetic store is asynchronous. The host therefore resolves schema
-//! codicils once, registers the parsed [`crate::SchemaDefinition`]s here, and
-//! uses this immutable in-memory adapter on every write. Unknown facet ids
-//! remain forward-compatible and pass through unchanged.
-
 use std::collections::BTreeMap;
 
 use crate::{
@@ -23,20 +9,16 @@ use periplus::{ContentClass, FacetError, FacetId, FacetValidator};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// A preloaded facet-schema registry implementing periplus's synchronous
-/// validation seam.
 #[derive(Clone, Debug, Default)]
 pub struct SchemaFacetValidator {
     schemas: BTreeMap<FacetId, SchemaDefinition>,
 }
 
 impl SchemaFacetValidator {
-    /// An empty validator. Unknown facets are accepted.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Register or replace the schema for one facet id.
     pub fn register(
         &mut self,
         facet: FacetId,
@@ -45,20 +27,14 @@ impl SchemaFacetValidator {
         self.schemas.insert(facet, definition)
     }
 
-    /// The preloaded definition for a facet.
     pub fn get(&self, facet: &FacetId) -> Option<&SchemaDefinition> {
         self.schemas.get(facet)
     }
 
-    /// Iterate the definitions a host should persist as schema codicils.
     pub fn definitions(&self) -> impl Iterator<Item = (&FacetId, &SchemaDefinition)> {
         self.schemas.iter()
     }
 
-    /// Persist every registered facet schema as an Eidetic schema codicil.
-    ///
-    /// Returns the content-addressed manifest id for each facet. Repeating the
-    /// call is idempotent because schema identity is its serialized content.
     pub async fn persist_definitions(
         &self,
         store: &mut dyn Store,
@@ -101,12 +77,6 @@ impl FacetValidator for SchemaFacetValidator {
     }
 }
 
-/// Schema for a content-class definition codicil.
-///
-/// A class is ordinary data and points at the schema codicils for its required
-/// facets. This schema makes the class document itself an eidetic typed
-/// payload, so built-ins and pack-defined classes use the same persistence
-/// path.
 pub fn content_class_schema_definition() -> SchemaDefinition {
     MereNativeSchemaBuilder::new("chartulary.ContentClass/v1")
         .description("A content class id, label, and required facet schema references")
@@ -116,14 +86,12 @@ pub fn content_class_schema_definition() -> SchemaDefinition {
         .build()
 }
 
-/// Content-addressed reference to [`content_class_schema_definition`].
 pub fn content_class_schema_ref() -> SchemaRef {
     let bytes =
         serde_json::to_vec(&content_class_schema_definition()).expect("class schema serializes");
     SchemaRef::from_id(ManifestId::from_hash(Hash::of(&bytes)))
 }
 
-/// Eidetic typed binding for periplus's data-defined content class.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ContentClassCodicil(pub ContentClass);
@@ -134,7 +102,6 @@ impl TypedPayload for ContentClassCodicil {
     }
 }
 
-/// Persist one content-class definition and its schema codicil.
 #[allow(clippy::too_many_arguments)]
 pub async fn save_content_class(
     store: &mut dyn Store,
@@ -168,7 +135,6 @@ pub async fn save_content_class(
     .await
 }
 
-/// Load one persisted content-class definition.
 pub async fn load_content_class(
     store: &mut dyn Store,
     fetcher: &mut dyn BlobFetcher,

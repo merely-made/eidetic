@@ -1,4 +1,3 @@
-//! Borrowed row preflight, before materializing any output-owned strings.
 use super::*;
 use serde::{Serialize, Serializer, ser::SerializeSeq};
 
@@ -102,8 +101,6 @@ struct RowView<'a, 'b> {
     record_ids: Ids<'a, 'b>,
     sources: &'a [&'b RecallSourceId],
 }
-/// The serialized view has precisely RecordRow's shape, but borrows every
-/// potentially large field. A failed check never clones an output string.
 pub(super) fn emit<'a>(
     rows: &mut Vec<RecordRow>,
     key: Key<'a>,

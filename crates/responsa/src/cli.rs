@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `responsa regen [--stage]` rebuilds the manifest, the register (once
-//! the fields lines carry areas and summaries) and the journal cache.
-//! `responsa lookup <key | plan keyword | path | --area NAME | --history KEY>`.
-//! `responsa anchors (--index FILE.scip | --scip CRATE_DIR)...`.
-//! `responsa check` fails when the committed manifest is stale, and
-//! reports the doctrine's budget overruns without failing.
-
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use crate::anchors::{Found, Index};
@@ -17,13 +7,11 @@ use crate::budget::{self, BUDGET, Budget};
 use crate::model::Key;
 use crate::{DOCTRINE, MANIFEST, Snapshot, across, journal, scan};
 
-/// The command line, for a binary or a runner that names its own.
 pub fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     run_args(&args)
 }
 
-/// The command line without the program name.
 pub fn run_args(args: &[String]) -> ExitCode {
     match run(args) {
         Ok(code) => code,
@@ -128,7 +116,6 @@ fn check(repo: &Repo) -> Result<ExitCode, String> {
 }
 
 fn lookup(repo: &Repo, rest: &[String]) -> Result<ExitCode, String> {
-    // The derived view, rebuilt from the index so it is never stale.
     let l = Lookup::parse(&Snapshot::from_index(repo)?.manifest().to_toml(false))?;
     let out = match rest {
         [flag, name @ ..] if flag == "--area" => l.area(&name.join(" ")),
@@ -143,7 +130,6 @@ fn lookup(repo: &Repo, rest: &[String]) -> Result<ExitCode, String> {
                             .map_or_else(|| format!("{r}:{inner}: not declared in {r}\n"), |d| format!("{r}:{d}")),
                         None => format!("{r}:{inner}: no checkout of {r} beside this one\n"),
                     };
-                    // What links to it here: the derived view's back-links.
                     let here = l.decision(&Key::Foreign(r, inner)).unwrap_or_default();
                     for line in here.lines().skip(1) {
                         s.push_str(&format!("  in this repository, {}\n", line.trim_start()));
@@ -218,7 +204,6 @@ fn anchors(repo: &Repo, rest: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Runs rust-analyzer's SCIP indexer over one crate directory.
 fn scip(repo: &Repo, dir: &Path) -> Result<PathBuf, String> {
     let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or("crate");
     let out = repo.root.join("target").join("responsa").join(format!("{name}.scip"));

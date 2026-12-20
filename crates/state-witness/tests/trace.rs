@@ -1,15 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The tick trace (F123).
-
 use state_witness::{Trace, TraceDivergence, TraceError, Witness, first_trace_divergence, label};
 
-/// A toy run: each tick witnesses three sites, and `plant` bumps one site's
-/// value from a tick onwards.
 fn run(ticks: &[u64], plant: Option<(u64, u64)>) -> Trace {
     let mut trace = Trace::new();
     for &tick in ticks {

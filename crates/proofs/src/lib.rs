@@ -1,18 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Typed proof vocabulary shared by replicated Mere domains.
-//!
-//! P2panda operation hashes remain operation identities. These types name
-//! application commitments and content references explicitly so callers cannot
-//! silently exchange one meaning for another.
-
 use serde::{Deserialize, Serialize};
 
-/// Digest family used by a typed identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DigestAlg {
     Blake3,
@@ -21,7 +8,6 @@ pub enum DigestAlg {
     William3,
 }
 
-/// A digest paired with its algorithm.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Digest {
     pub alg: DigestAlg,
@@ -29,7 +15,6 @@ pub struct Digest {
 }
 
 impl Digest {
-    /// BLAKE3 digest of `bytes`.
     pub fn blake3(bytes: &[u8]) -> Self {
         Self {
             alg: DigestAlg::Blake3,
@@ -37,7 +22,6 @@ impl Digest {
         }
     }
 
-    /// Construct a typed p2panda operation identity.
     pub fn p2panda_operation(bytes: [u8; 32]) -> Self {
         Self {
             alg: DigestAlg::P2pandaOperation,
@@ -45,7 +29,6 @@ impl Digest {
         }
     }
 
-    /// Read a 32-byte digest without discarding its algorithm.
     pub fn as_32(&self) -> Result<[u8; 32], ProofTypeError> {
         self.bytes
             .as_slice()
@@ -54,10 +37,8 @@ impl Digest {
     }
 }
 
-/// How an application commitment should be interpreted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CommitmentScheme {
-    /// Direct digest over canonical bytes, without a tree claim.
     DigestV1,
     MerkleV1,
     SparseMerkleV1,
@@ -67,7 +48,6 @@ pub enum CommitmentScheme {
     PsiCardinalityV1,
 }
 
-/// Meaning of a commitment root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CommitmentDomain {
     MootAdmins,
@@ -82,7 +62,6 @@ pub enum CommitmentDomain {
     DelegationSet,
 }
 
-/// Typed application-level commitment.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Commitment {
     pub scheme: CommitmentScheme,
@@ -92,7 +71,6 @@ pub struct Commitment {
 }
 
 impl Commitment {
-    /// Direct version-1 commitment to canonical bytes.
     pub fn direct(domain: CommitmentDomain, bytes: &[u8]) -> Self {
         Self {
             scheme: CommitmentScheme::DigestV1,
@@ -102,7 +80,6 @@ impl Commitment {
         }
     }
 
-    /// Whether this direct commitment matches canonical bytes and domain.
     pub fn verifies_direct(&self, domain: CommitmentDomain, bytes: &[u8]) -> bool {
         self.scheme == CommitmentScheme::DigestV1
             && self.domain == domain
@@ -111,7 +88,6 @@ impl Commitment {
     }
 }
 
-/// Content-addressed blob bytes. This is deliberately not a commitment root.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct BlobRef {
     pub digest: Digest,

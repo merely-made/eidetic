@@ -1,21 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Preserve an existing typed role exactly.
-
 use crate::capture::CaptureError;
 
-/// Check that anything already at `id` is the exact artifact a capture would
-/// write. Returns whether a manifest exists. The caller serializes these
-/// checks with the writes that follow; no transactional backend guarantee is
-/// assumed.
-///
-/// # Errors
-/// A [`CaptureError`] on an incompatible manifest role, a payload that fails
-/// its address or differs from `expected`, or an inconsistent local payload.
 pub async fn preflight_source_artifact(
     store: &mut dyn crate::Store,
     id: crate::ManifestId,

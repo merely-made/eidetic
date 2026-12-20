@@ -1,13 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Shell-style quoting for the hook file's first line, and the reverse.
-
 fn plain(c: char) -> bool {
     c.is_ascii_alphanumeric() || "-_./=:,+@%".contains(c)
 }
 
-/// One argument as a POSIX shell would read it back.
 pub fn quote(arg: &str) -> String {
     if !arg.is_empty() && arg.chars().all(plain) {
         return arg.to_string();
@@ -15,11 +9,6 @@ pub fn quote(arg: &str) -> String {
     format!("'{}'", arg.replace('\'', r"'\''"))
 }
 
-/// Splits a line into words: whitespace separates, `'...'` is literal,
-/// `"..."` honours `\"` and `\\`, and a bare `\` escapes the next character.
-///
-/// # Errors
-/// An unclosed quote or a trailing backslash.
 pub fn split(line: &str) -> Result<Vec<String>, String> {
     let mut words = Vec::new();
     let mut word = String::new();

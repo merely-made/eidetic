@@ -1,19 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Serializable DCGKA group sessions and addressed control payloads.
-//!
-//! These payloads are carrier-neutral but not authority-bearing. A domain such
-//! as Gemot still authenticates and causally orders each control frame before
-//! passing it here. Recipient ids are derived from the DCGKA identity key,
-//! while a group-scoped Personae-derived key signs that recipient and its
-//! pre-key bundle. A host therefore cannot relabel either half of the binding.
-//! A listed device's writer signs its recipient and the persona it names in
-//! place of an attestation; its device document does the rest (`listed`).
-
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::convert::Infallible;
 use std::fmt;
@@ -41,13 +25,11 @@ use crate::{DataKeyring, GroupCiphertext, GroupCryptoError};
 
 const GROUP_SESSION_VERSION: u16 = 1;
 const GROUP_PREKEY_VERSION: u16 = 1;
-/// A listed device's pre-key: no attestation, a persona and its writer.
 const GROUP_PREKEY_LISTED_VERSION: u16 = 2;
 pub(crate) const GROUP_CONTROL_VERSION: u16 = 1;
 pub(crate) const GROUP_DIRECT_VERSION: u16 = 1;
 const GROUP_PREKEY_IDENTITY_DOMAIN: &[u8] = b"stickleback/group-prekey-identity/v1";
 
-/// Stable id for one encrypted group session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct GroupSessionId(pub [u8; 32]);
 
@@ -57,10 +39,6 @@ impl fmt::Display for GroupSessionId {
     }
 }
 
-/// Self-authenticating address of one DCGKA recipient.
-///
-/// This is the X25519 identity public key carried by the recipient's signed
-/// pre-key bundle. It is deliberately distinct from a Personae root id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct GroupRecipientId(pub [u8; 32]);
 
@@ -72,7 +50,6 @@ impl fmt::Display for GroupRecipientId {
 
 impl IdentityHandle for GroupRecipientId {}
 
-/// Per-author control sequence used by authenticated causal delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct GroupControlId {
     pub author: GroupRecipientId,
@@ -87,11 +64,6 @@ impl fmt::Display for GroupControlId {
     }
 }
 
-/// Inspectable group-control grammar carried inside a domain operation.
-///
-/// The tags `Ack` and `AddAck` belonged to the message scheme, removed on
-/// 2026-11-14. They stay reserved and are never reused: a frame carrying one
-/// decodes to [`GroupSessionError::RetiredControlAction`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "WireControlAction")]
 pub enum GroupControlAction {
@@ -107,7 +79,6 @@ pub enum GroupControlAction {
     },
 }
 
-/// Decode-side grammar: the live actions plus the reserved, retired tags.
 #[derive(Deserialize)]
 enum WireControlAction {
     Create {
@@ -124,7 +95,6 @@ enum WireControlAction {
     AddAck(serde::de::IgnoredAny),
 }
 
-/// A retired control-action tag, named in the decode error.
 #[derive(Debug)]
 pub(crate) struct RetiredTag(&'static str);
 
@@ -151,7 +121,6 @@ impl TryFrom<WireControlAction> for GroupControlAction {
     }
 }
 
-/// Map a decode failure, naming a retired control-action tag when it was one.
 fn control_decode_error(detail: String) -> GroupSessionError {
     for tag in ["AddAck", "Ack"] {
         if detail.contains(&format!("{RETIRED_ACTION_PREFIX}{tag}")) {
@@ -161,10 +130,6 @@ fn control_decode_error(detail: String) -> GroupSessionError {
     GroupSessionError::Decode(detail)
 }
 
-/// Broadcast half of one DCGKA operation.
-///
-/// The containing domain operation must authenticate the author and provide
-/// causal ordering. This frame only carries the crypto transition.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroupControlFrame {
     pub(crate) version: u16,
@@ -193,7 +158,6 @@ impl GroupControlFrame {
     }
 }
 
-/// Recipient-bound half of one DCGKA operation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroupDirectFrame {
     pub(crate) version: u16,
@@ -223,7 +187,6 @@ impl GroupDirectFrame {
     }
 }
 
-/// Broadcast control plus its separately routable recipient messages.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroupSessionDispatch {
     pub control: GroupControlFrame,
@@ -231,7 +194,6 @@ pub struct GroupSessionDispatch {
 }
 
 impl GroupSessionDispatch {
-    /// Return the sole direct message addressed to `recipient`, when present.
     pub fn direct_for(&self, recipient: GroupRecipientId) -> Option<&GroupDirectFrame> {
         self.direct
             .iter()
@@ -239,29 +201,22 @@ impl GroupSessionDispatch {
     }
 }
 
-/// Publishable long-term pre-key bundle for one group recipient.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroupPrekeyBundle {
     version: u16,
     pub group: GroupSessionId,
     pub recipient: GroupRecipientId,
     payload: Vec<u8>,
-    /// An attested pre-key's proof; absent from a listed one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attestation: Option<DerivedKeyAttestation>,
-    /// The persona master key a listed pre-key names; absent, an attested
-    /// pre-key keeps its bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     persona: Option<[u8; 32]>,
-    /// The writer key that signed a listed pre-key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     author: Option<[u8; 32]>,
     identity_signature: Vec<u8>,
 }
 
 impl GroupPrekeyBundle {
-    /// Personae root that authenticated this group recipient and pre-key.
-    /// A listed pre-key proves none: [`Self::listed_seat`] and a directory do.
     pub fn personae_root(&self) -> Result<[u8; 32], GroupSessionError> {
         self.verify_identity()
     }
@@ -292,7 +247,6 @@ impl GroupPrekeyBundle {
                 derived,
             });
         }
-        // A listed pre-key's root is the persona its writer signed for.
         let root = if listed {
             self.verify_seat()?
         } else {
@@ -428,18 +382,11 @@ type SessionDcgka = DcgkaState<
 >;
 type SessionDirect = DirectMessage<GroupRecipientId, GroupControlId, OrderedMembership>;
 
-/// Result of applying one authenticated, causally ordered control frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GroupSessionProcess {
-    /// Epochs learned from the addressed direct message, oldest first.
     pub installed_epochs: Vec<GroupSecretId>,
 }
 
-/// Durable state for one DCGKA group member.
-///
-/// Persist [`GroupSession::to_bytes`] through Personae's sealed-record store.
-/// The encoded state contains long-term private keys, ratchet state, and data
-/// epochs and must never be written to plaintext storage.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct GroupSession {
     version: u16,
@@ -482,8 +429,6 @@ pub enum GroupSessionError {
     MissingState,
     #[error("group session already has membership state")]
     GroupAlreadyCreated,
-    /// The frame carries a control-action tag retired with the message scheme
-    /// (2026-11-14). The tag stays reserved and is never reused.
     #[error("unsupported group control action {0}: retired with the message scheme")]
     RetiredControlAction(&'static str),
     #[error("local group recipient is not an active member")]
@@ -513,7 +458,6 @@ pub enum GroupSessionError {
     InvalidPersonaeSignature,
     #[error("group session has inconsistent pre-key identity bindings")]
     InvalidPrekeyBindings,
-    /// A listed pre-key proves no root; its persona comes from a directory.
     #[error("a listed pre-key names its persona through a directory, not an attestation")]
     ListedPrekey,
     #[error("listed pre-key is not signed by the writer it names")]

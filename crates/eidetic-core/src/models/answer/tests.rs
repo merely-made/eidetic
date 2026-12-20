@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::models::recall::{RecallSourceId, RecallSourceKind};
 #[test]
@@ -41,8 +38,6 @@ fn candidate_review_binds_all_decisions_to_status_and_links_without_claiming_tru
         assert!(failed.error.is_some(), "mutation {mutation}");
         assert!(failed.claims.is_empty());
     }
-    // The structural checker must not silently certify a false relevance
-    // decision: the model can still label an unrelated passage as relevant.
     let false_judgment = serde_json::json!({"claims":[{"review":{"candidates":[{"handle":7,"answers":false},{"handle":2,"answers":false},{"handle":9,"answers":true}],"agreement":"single"},"status":"supported","text":irrelevant.text,"evidence":[{"handle":9,"quote":irrelevant.text}]}]});
     let checked = check(&false_judgment);
     assert!(checked.error.is_none());

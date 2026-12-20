@@ -1,46 +1,15 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The capability algebra: Servitor's own, and the one Gemot authorizes with.
-//!
-//! A capability is a type with a coverage order. Strings exist at wire
-//! boundaries; authority decisions compare parsed values. The concrete
-//! [`Cap`] sum carries the three structural shapes currently used across Mere:
-//!
-//! - [`Cap::Power`] is closed and covers by equality.
-//! - [`Cap::Scope`] is a slash-separated node hierarchy.
-//! - [`Cap::Facet`] is a dot-separated facet-namespace hierarchy.
-//!
-//! Cross-kind coverage is always false. The same order answers coverage and
-//! attenuation, so every implementation must remain reflexive and transitive.
-
 use std::fmt;
 
-/// A capability with a coverage order.
-///
-/// Implementations must be reflexive and transitive. Use
-/// [`assert_capability_laws`] over representative values in each implementation's
-/// tests.
 pub trait Capability: Clone + fmt::Debug + Eq {
-    /// Whether holding `self` satisfies a need for `needed`.
     fn covers(&self, needed: &Self) -> bool;
 }
 
-/// Why a capability string failed to parse.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CapError {
-    /// A scope segment was empty (`a//b`, or a leading slash).
     EmptySegment,
-    /// A scope contained a relative segment (`.` or `..`).
     RelativeSegment,
-    /// A power name was empty.
     EmptyPower,
-    /// A facet namespace contained an empty interior segment (`web..viewer`).
     EmptyFacetSegment,
-    /// The wire form named a kind this build does not know.
     UnknownKind(String),
 }
 
@@ -58,14 +27,10 @@ impl fmt::Display for CapError {
 
 impl std::error::Error for CapError {}
 
-/// A hierarchical node scope, parsed once into validated slash-separated
-/// segments.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ScopePath(Vec<String>);
 
 impl ScopePath {
-    /// Parse a slash-separated scope. One trailing slash is accepted and
-    /// ignored; an interior empty segment is not.
     pub fn parse(raw: &str) -> Result<Self, CapError> {
         let trimmed = raw.strip_suffix('/').unwrap_or(raw);
         if trimmed.is_empty() {
@@ -84,17 +49,14 @@ impl ScopePath {
         Ok(Self(segments))
     }
 
-    /// The root scope, covering every node scope.
     pub fn root() -> Self {
         Self(Vec::new())
     }
 
-    /// The validated segments.
     pub fn segments(&self) -> &[String] {
         &self.0
     }
 
-    /// Whether this scope covers `other` by segment prefix.
     pub fn covers_scope(&self, other: &Self) -> bool {
         other.0.len() >= self.0.len() && other.0[..self.0.len()] == self.0[..]
     }
@@ -106,17 +68,10 @@ impl fmt::Display for ScopePath {
     }
 }
 
-/// A hierarchical facet namespace, parsed into dot-separated segments.
-///
-/// A trailing dot is the conventional namespace spelling, so `web` and
-/// `web.` are the same holding. `web` covers `web.viewer`; it does not cover
-/// `website.viewer` or any `denizen.*` facet.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FacetNamespace(Vec<String>);
 
 impl FacetNamespace {
-    /// Parse a dot-separated namespace or facet id. One trailing dot is
-    /// accepted and ignored; an interior empty segment is refused.
     pub fn parse(raw: &str) -> Result<Self, CapError> {
         let trimmed = raw.strip_suffix('.').unwrap_or(raw);
         if trimmed.is_empty() {
@@ -132,17 +87,14 @@ impl FacetNamespace {
         Ok(Self(segments))
     }
 
-    /// The root namespace, covering every facet namespace.
     pub fn root() -> Self {
         Self(Vec::new())
     }
 
-    /// The validated segments.
     pub fn segments(&self) -> &[String] {
         &self.0
     }
 
-    /// Whether this namespace covers `other` by dot-segment prefix.
     pub fn covers_namespace(&self, other: &Self) -> bool {
         other.0.len() >= self.0.len() && other.0[..self.0.len()] == self.0[..]
     }
@@ -154,19 +106,14 @@ impl fmt::Display for FacetNamespace {
     }
 }
 
-/// One structural capability.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Cap {
-    /// A named power. Coverage is equality.
     Power(String),
-    /// A hierarchical node scope. Coverage is slash-segment prefix.
     Scope(ScopePath),
-    /// A hierarchical facet namespace. Coverage is dot-segment prefix.
     Facet(FacetNamespace),
 }
 
 impl Cap {
-    /// Construct a named power.
     pub fn power(name: impl Into<String>) -> Result<Self, CapError> {
         let name = name.into();
         if name.is_empty() {
@@ -175,28 +122,22 @@ impl Cap {
         Ok(Self::Power(name))
     }
 
-    /// Construct a hierarchical node scope.
     pub fn scope(raw: &str) -> Result<Self, CapError> {
         ScopePath::parse(raw).map(Self::Scope)
     }
 
-    /// Construct a hierarchical facet namespace.
     pub fn facet(raw: &str) -> Result<Self, CapError> {
         FacetNamespace::parse(raw).map(Self::Facet)
     }
 
-    /// The root node scope.
     pub fn root_scope() -> Self {
         Self::Scope(ScopePath::root())
     }
 
-    /// The root facet namespace.
     pub fn root_facet() -> Self {
         Self::Facet(FacetNamespace::root())
     }
 
-    /// Parse `power:<name>`, `scope:<path>`, `facet:<namespace>`, or a legacy
-    /// bare scope. New writers always emit a tagged form.
     pub fn parse(raw: &str) -> Result<Self, CapError> {
         match raw.split_once(':') {
             Some(("power", name)) => Self::power(name),
@@ -207,7 +148,6 @@ impl Cap {
         }
     }
 
-    /// The canonical wire form, round-tripping through [`Cap::parse`].
     pub fn to_wire(&self) -> String {
         match self {
             Self::Power(name) => format!("power:{name}"),
@@ -234,26 +174,19 @@ impl fmt::Display for Cap {
     }
 }
 
-/// Access mode, ordered by authority: `Write` covers `Read`, and `Delegate`
-/// covers both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Mode {
-    /// May observe the covered area.
     Read,
-    /// May mutate the covered area.
     Write,
-    /// May grant covered capabilities to others.
     Delegate,
 }
 
 impl Mode {
-    /// Whether holding `self` satisfies `needed`.
     pub fn covers(self, needed: Self) -> bool {
         self >= needed
     }
 }
 
-/// Assert reflexivity and transitivity over a representative sample.
 pub fn assert_capability_laws<C: Capability>(sample: &[C]) {
     for a in sample {
         assert!(a.covers(a), "reflexivity: {a:?} must cover itself");

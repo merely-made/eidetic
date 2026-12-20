@@ -34,21 +34,13 @@ blake3 = "1.5"
 serde_json = "1.0"
 url = "2.5"
 uuid = { version = "1", features = ["serde"] }
-# The `mere.pack/2` header (declared-lens L1): RFC 8949 CBOR through the
-# family's one codec (engine split D209), SHA-256 beside
-# BLAKE3 (D22), RFC 3987 IRIs, SemVer 2.0.0 and SPDX expressions. oxiri 0.3,
-# the line Mere's Oxigraph fork (mark-ik/oxigraph, engine-split D155) holds.
 cbor-core = { version = "0.10", features = ["serde"] }
 sha2 = { version = "0.11.1", default-features = false }
 oxiri = "0.3.1"
 semver = "1.0.28"
 spdx = "0.13.6"
-# The pack envelope's COSE_Sign1 (RFC 9052, declared-lens D6) and its
-# base64url binding; `kid` is a did:key read by insigne.
 coset = { version = "0.4.2", optional = true }
 base64 = { version = "0.23.1", optional = true }
-# The authored form's compiler (declared-lens D13): TOML 1.0, off the run-time
-# path; a consumer takes it at build time.
 toml = { version = "1", optional = true }
 
 [dependencies.identity]
@@ -103,10 +95,6 @@ pack-authoring = [
 lineage = [
     "browsing",
 ]
-# The browsing-memory product half (engine-split D50). The substrate (schema,
-# typed payloads, retention, seal, manifest, codicil, pack, bundle, schema_def
-# and schema facets) is always compiled; a substrate-only consumer sets
-# `default-features = false`. Features that name another feature need it.
 product = [
     "browsing",
     "capture",
@@ -134,7 +122,6 @@ capture = [
     "records",
 ]
 content_store = []
-# Page text the person chose to keep, over PageTextStore (engine-split D71).
 kept_text = [
     "browsing",
 ]
@@ -148,12 +135,10 @@ image_content = []
 
 [dev-dependencies]
 pollster = "0.4"
-# Validates the `mere.pack/2` fixtures against the header's CDDL (RFC 8610).
 cddl = { version = "0.10.7", default-features = false, features = ["std", "cbor", "json", "ast-span", "ast-comments", "ast-parent", "additional-controls"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 tempfile = "3"
 chacha20poly1305 = "0.11"
-# Order-independence of the authored compiler (declared-lens §3.1).
 proptest = "1.11"
 
 [dev-dependencies.identity]

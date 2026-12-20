@@ -1,12 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
-/// A toy simulation whose epoch closes every `epoch_length` ticks.
 struct Metronome {
     tick: u64,
     epoch_length: u64,
@@ -40,8 +33,6 @@ impl Epochal for Metronome {
     }
 }
 
-/// A simulation whose epoch rule never closes — the `Gated` /
-/// `PlayerTriggered` case deep time's ceiling exists for.
 struct Stubborn {
     tick: u64,
 }
@@ -117,15 +108,11 @@ fn a_simulation_that_never_closes_an_epoch_is_refused_at_the_ceiling() {
 #[test]
 fn starting_mid_epoch_still_runs_exactly_the_requested_closures() {
     let mut world = Metronome::new(4);
-    // Two ticks in, mid-way through the first epoch: none closed yet.
     world.advance();
     world.advance();
 
     let handover = run(&mut world, DeepTime { epochs: 2 }, 100).unwrap();
 
-    // The partial epoch already underway does not count: two full closures
-    // are required from here, landing on tick 8 (the second boundary after
-    // tick 2), not tick 6.
     assert_eq!(handover.from_epoch, 0);
     assert_eq!(handover.to_epoch, 2);
     assert_eq!(handover.from_tick, 2);

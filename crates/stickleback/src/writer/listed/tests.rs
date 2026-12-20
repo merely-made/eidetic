@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::convert::Infallible;
 
 use identity::Ed25519Keypair;
@@ -44,8 +38,6 @@ fn listing(master: u8, devices: &[(&str, u8)]) -> PersonaDocument {
     document
 }
 
-/// Persona `master` with one device per `(tag, document key, labels)`, each
-/// label listing an author key, all signed at `created`.
 fn held(
     directory: &mut Directory,
     (master, created): (u8, &str),
@@ -93,7 +85,6 @@ fn operation(writer: u8, persona: Option<u8>) -> Operation<Ext> {
 #[test]
 fn a_writer_binds_to_the_persona_its_operation_names_and_no_other() {
     let mut directory = Directory::new();
-    // Before any document, the writer is not yet listed: it waits.
     assert_eq!(
         operation_writer(&directory, &operation(10, Some(1))),
         Err(WriterUnlisted::NotYet)
@@ -111,8 +102,6 @@ fn a_writer_binds_to_the_persona_its_operation_names_and_no_other() {
         assert_eq!((listed.tag.as_str(), listed.label.as_str()), (tag, "mesh"));
     }
 
-    // A writer the persona does not list waits; a header naming nobody
-    // binds to nobody.
     assert_eq!(
         operation_writer(&directory, &operation(30, Some(1))),
         Err(WriterUnlisted::NotYet)
@@ -122,8 +111,6 @@ fn a_writer_binds_to_the_persona_its_operation_names_and_no_other() {
         Err(WriterUnlisted::Unnamed)
     );
 
-    // Naming another persona than the one that lists the writer: the
-    // lister is not the one named, whether or not the named one is held.
     assert_eq!(
         operation_writer(&directory, &operation(10, Some(5))),
         Err(WriterUnlisted::ByAnother)
@@ -134,8 +121,6 @@ fn a_writer_binds_to_the_persona_its_operation_names_and_no_other() {
         Err(WriterUnlisted::ByAnother)
     );
 
-    // A second persona listing the same key does not take it from the
-    // first (D46): named, each still answers.
     held(
         &mut directory,
         (5, LATER),
@@ -161,8 +146,6 @@ fn a_writer_one_persona_lists_twice_binds_to_neither_place() {
     );
 }
 
-/// The two signed texts of persona `master` with one device: `tag`, its
-/// document key, and one author key under `label`.
 fn presented(master: u8, tag: &str, document_key: u8, label: &str, author: u8) -> (String, String) {
     let listing = listing(master, &[(tag, document_key)]);
     let persona = listing.clone().sign(CREATED, signer(&key(master)));
@@ -181,7 +164,6 @@ fn a_presentation_stands_only_for_its_own_author_and_persona() {
     assert_eq!(listed.master, public(1));
     assert_eq!((listed.tag.as_str(), listed.label.as_str()), (TAG_A, "mesh"));
 
-    // No persona named, another persona named, another author's operation.
     assert_eq!(
         presents(public(10), None, &persona, &device),
         Err(PresentationFault::Unnamed)
@@ -195,8 +177,6 @@ fn a_presentation_stands_only_for_its_own_author_and_persona() {
         Err(PresentationFault::AuthorUnlisted)
     );
 
-    // A device document of another persona does not stand under this one,
-    // and a document that is not one does not verify.
     let (_, other_device) = presented(5, TAG_A, 6, "mesh", 10);
     assert_eq!(
         presents(public(10), Some(public(1)), &persona, &other_device),

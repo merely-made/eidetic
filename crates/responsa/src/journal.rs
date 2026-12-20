@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The link journal: every association and lapse, rebuilt from git history as
-//! impresa records in a muniment journal. A local cache under
-//! `target/responsa/`, never committed; rebuilt when missing or when
-//! HEAD no longer descends from where it stopped.
-
 use crate::cite::Citer;
 use crate::git::Repo;
 use crate::scan::{self, KINDS};
@@ -20,13 +12,10 @@ type Triple = (String, String, String);
 
 #[derive(Default, Serialize, Deserialize)]
 struct State {
-    /// The last first-parent commit folded in.
     last: Option<String>,
     tick: u64,
-    /// Commits that changed the doctrine so far: a record's canon revision.
     revision: u64,
     per_file: BTreeMap<String, BTreeSet<Triple>>,
-    /// How many files assert each triple; rebuilt from `per_file` on load.
     #[serde(skip)]
     count: BTreeMap<Triple, u32>,
 }
@@ -47,7 +36,6 @@ pub struct Updated {
     pub total: usize,
 }
 
-/// Brings the journal up to HEAD and returns it.
 pub fn update(repo: &Repo, citer: &Citer) -> Result<(Journal<Record>, Updated), String> {
     let dir = repo.root.join("target").join("responsa");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -111,7 +99,6 @@ pub fn update(repo: &Repo, citer: &Citer) -> Result<(Journal<Record>, Updated), 
                 state.per_file.insert(path, new);
             }
         }
-        // A triple dropped in one file and added in another nets to nothing.
         let moved: BTreeSet<Triple> = added.intersection(&removed).cloned().collect();
         for (set, stance) in [(&removed, Stance::Lapse), (&added, Stance::Associate)] {
             for (subject, kind, object) in set.difference(&moved) {

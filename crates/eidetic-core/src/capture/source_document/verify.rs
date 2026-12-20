@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Admit only the exact locally addressed raw/annotation pair.
-
 use crate::capture::{CaptureError, SourceAnnotator, StoredSourceDocument};
 use crate::{ManifestId, PrivacyClass, ProvenanceOrigin, TypedPayload};
 
@@ -47,10 +39,6 @@ async fn checked_manifest(
     Ok(manifest)
 }
 
-/// [`verify_source_document_typed`] with the error rendered to a string.
-///
-/// # Errors
-/// The rendered refusal.
 pub async fn verify_source_document<A: SourceAnnotator>(
     store: &mut dyn crate::Store,
     annotator: &A,
@@ -61,14 +49,6 @@ pub async fn verify_source_document<A: SourceAnnotator>(
         .map_err(|error| error.to_string())
 }
 
-/// Admit only the exact locally addressed raw/annotation pair. Eidetic checks
-/// typed payload hashes and the annotator checks annotation facts; this binds
-/// the requested key to the manifest identity and the authoritative raw
-/// source. No fetcher can repair missing or damaged saved evidence here.
-///
-/// # Errors
-/// A [`CaptureError`] naming the first missing, mismatched or inconsistent
-/// part.
 pub async fn verify_source_document_typed<A: SourceAnnotator>(
     store: &mut dyn crate::Store,
     annotator: &A,
@@ -92,9 +72,6 @@ pub async fn verify_source_document_typed<A: SourceAnnotator>(
         || evidence.raw_manifest != Some(raw_id)
         || evidence.capture_hash != raw_manifest.content_hash
         || evidence.has_replay_manifest
-        // A raw blob is content addressed: identical bytes acquired from two
-        // URLs/times share it. Acquisition identity belongs to the annotation,
-        // not the mutable metadata of that shared raw manifest.
         || !matches!(raw_manifest.provenance.origin, ProvenanceOrigin::Imported { .. })
         || annotation_manifest.created_at != evidence.captured_at
         || annotation_manifest.provenance.generated_at != evidence.captured_at
@@ -109,9 +86,6 @@ pub async fn verify_source_document_typed<A: SourceAnnotator>(
     Ok(())
 }
 
-/// Verify a scoped acquisition pair after the owner checks historical access.
-/// Origin URL and observation time are facts asserted by the annotation, not
-/// mutable fields of the deduplicated raw blob's v2 manifest.
 pub async fn verify_scoped_source_document<A: SourceAnnotator>(
     store: &mut dyn crate::Store,
     sealer: &dyn crate::PayloadSealer,

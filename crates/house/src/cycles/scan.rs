@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The manifest scan: every `Cargo.toml` of a checkout, the workspace roots
-//! they make (each root is a node, D35), and the edges their git rows draw.
-
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -28,23 +22,18 @@ static REPO_URL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)github\.com[/:]merely-made/([A-Za-z0-9._-]+?)(?:\.git)?(?:[/#?]|\n?\z)").expect("pattern")
 });
 
-/// A git source URL's family repository name; `None` when it is external.
 pub fn repo_of_url(url: &str) -> Option<String> {
     REPO_URL.captures(url).map(|c| c[1].to_string())
 }
 
-/// One manifest: its path in the repository, parsed data and text.
 pub struct Manifest {
     pub rel: String,
     pub data: Toml,
     pub text: String,
 }
 
-/// A directory of a checkout, relative (`""` for the top), and its file names.
 pub type Walked = Vec<(String, Vec<String>)>;
 
-/// Every directory outside the skipped ones, top first, subdirectories sorted.
-/// Symbolic links are not followed.
 pub fn walk(root: &Path) -> Walked {
     let mut out = Vec::new();
     walk_into(root, "", &mut out);
@@ -77,28 +66,23 @@ fn skipped(rel: &str, name: &str) -> bool {
     SKIP_DIRS.contains(&name) || SKIP_PATHS.contains(&joined.as_str())
 }
 
-/// Whether a repository-relative file path lies inside a skipped directory.
 pub fn path_skipped(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     (1..parts.len()).any(|n| skipped(&parts[..n - 1].join("/"), parts[n - 1]))
 }
 
-/// The repository-relative path of `file` in a walked directory.
 pub fn join(rel: &str, file: &str) -> String {
     if rel.is_empty() { file.to_string() } else { format!("{rel}/{file}") }
 }
 
-/// The directory part of a relative path, as `os.path.dirname`.
 pub fn dirname(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(d, _)| d)
 }
 
-/// The file joined onto a checkout, one component at a time.
 pub fn on_disk(repo: &Path, rel: &str) -> std::path::PathBuf {
     rel.split('/').fold(repo.to_path_buf(), |p, c| p.join(c))
 }
 
-/// Reads and parses a TOML file, warning (and giving `None`) on failure.
 pub fn load(path: &Path) -> Option<Toml> {
     match text::read_sig(path).and_then(|t| tree::parse(&t)) {
         Ok(data) => Some(data),
@@ -109,7 +93,6 @@ pub fn load(path: &Path) -> Option<Toml> {
     }
 }
 
-/// The parsed manifests of a checkout, in walk order.
 pub fn manifests(repo: &Path, walked: &Walked) -> Vec<Manifest> {
     let mut out = Vec::new();
     for (rel, files) in walked {
@@ -128,9 +111,6 @@ pub fn manifests(repo: &Path, walked: &Walked) -> Vec<Manifest> {
     out
 }
 
-/// Workspace roots as nodes: a manifest belongs to the deepest `[workspace]`
-/// directory at or above it. The top root's node is the repository name; a
-/// nested root is `<repository>/<directory>`.
 pub struct Roots {
     dirs: HashMap<String, Vec<String>>,
     packages: HashMap<(String, String), String>,
@@ -157,7 +137,6 @@ impl Roots {
         roots
     }
 
-    /// The node of a directory of a repository.
     pub fn node(&self, name: &str, directory: &str) -> String {
         for root in self.dirs.get(name).into_iter().flatten() {
             if !root.is_empty() && (directory == root || directory.starts_with(&format!("{root}/"))) {
@@ -167,23 +146,19 @@ impl Roots {
         name.to_string()
     }
 
-    /// The node holding a package, or the repository when none declares it.
     pub fn of_package(&self, repo: &str, package: &str) -> String {
         self.packages.get(&(repo.to_string(), package.to_string())).cloned().unwrap_or_else(|| repo.to_string())
     }
 
-    /// The `[workspace]` directories of a repository, deepest first.
     pub fn workspace_dirs(&self, name: &str) -> &[String] {
         self.dirs.get(name).map_or(&[], Vec::as_slice)
     }
 }
 
-/// The repository of a node.
 pub fn repo_of_node(node: &str) -> &str {
     node.split_once('/').map_or(node, |(r, _)| r)
 }
 
-/// One cross-root manifest row.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Edge {
     pub from: String,
@@ -195,7 +170,6 @@ pub struct Edge {
     pub line: usize,
 }
 
-/// A dependency table: its kind, its name, and its rows.
 type DepTable<'a> = (&'static str, String, &'a [(String, Toml)]);
 
 fn dep_tables(data: &Toml) -> Vec<DepTable<'_>> {
@@ -215,9 +189,6 @@ fn dep_tables(data: &Toml) -> Vec<DepTable<'_>> {
     out
 }
 
-/// The edges of one repository's git rows: a row naming a family repository
-/// runs from the manifest's root to the root holding the named package.
-/// Path rows are not edges.
 pub fn manifest_edges(name: &str, manifests: &[Manifest], roots: &Roots) -> Vec<Edge> {
     let mut workspace_deps: HashMap<&str, &Toml> = HashMap::new();
     for m in manifests {
@@ -276,7 +247,6 @@ pub fn manifest_edges(name: &str, manifests: &[Manifest], roots: &Roots) -> Vec<
     edges
 }
 
-/// Best-effort 1-based line of a dependency row, for the report; 0 if none.
 pub fn line_of(text: &str, name: &str, table_hint: &str) -> usize {
     let (n, t) = (regex::escape(name), regex::escape(table_hint));
     let patterns = [

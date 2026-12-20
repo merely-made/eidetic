@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Codicil envelope — a schema-typed, immutable, time-bounded record.
-//!
-//! A [`Codicil`] wraps a schema-conformant payload with the integrity and
-//! classification metadata required to ship it across the gemot/murm
-//! federation tiers. Codicils are **immutable** by design: edits do not
-//! exist; refreshing produces a new codicil with a fresh content hash. See
-//! the eidetic design pass §7.1 for the conceptual model.
-
 use serde::{Deserialize, Serialize};
 
 use crate::schema::{
@@ -19,9 +5,6 @@ use crate::schema::{
 };
 use crate::{Error, Result};
 
-/// Declared temporal range of source data captured in a codicil. Inclusive
-/// at both ends. Codicils are snapshots, not subscriptions — `to` is the
-/// declared cutoff, not "now."
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TimeBounds {
     pub from: Timestamp,
@@ -29,8 +12,6 @@ pub struct TimeBounds {
 }
 
 impl TimeBounds {
-    /// A snapshot covering a single instant — useful for codicils that are
-    /// not derived from a temporal range (e.g. a model manifest).
     pub fn at(instant: Timestamp) -> Self {
         Self {
             from: instant,
@@ -38,46 +19,31 @@ impl TimeBounds {
         }
     }
 
-    /// `true` if `from <= to`.
     pub fn is_valid(&self) -> bool {
         self.from <= self.to
     }
 }
 
-/// Schema-typed, immutable, content-hashed snapshot. The portable payload
-/// the gemot/murm federation tiers exchange.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Codicil {
-    /// Schema reference — content-addressed pointer to a schema codicil
-    /// describing the payload's shape. Recursive: a schema codicil's
-    /// `schema` field points to a meta-schema (Phase 4 work).
     pub schema: SchemaRef,
-    /// Schematized data conforming to the declared schema.
     pub payload: Vec<u8>,
-    /// BLAKE3 hash of `payload`. Verifies integrity on load.
     pub content_hash: Hash,
-    /// Privacy axis — who is allowed to see this.
     pub privacy: PrivacyClass,
-    /// Provenance axis — where this came from.
     pub provenance: ProvenanceRecord,
-    /// Trust axis — how confident the local node is.
     pub trust: TrustEnvelope,
-    /// Declared temporal range of source data.
     pub bounds: TimeBounds,
-    /// Forward-compatibility version.
     #[serde(default = "Codicil::default_version")]
     pub envelope_version: u32,
 }
 
 impl Codicil {
-    /// Current envelope schema version. New codicils are stamped with this.
     pub const CURRENT_VERSION: u32 = 1;
 
     fn default_version() -> u32 {
         Self::CURRENT_VERSION
     }
 
-    /// Construct a codicil, computing the content hash from the payload.
     pub fn new(
         schema: SchemaRef,
         payload: Vec<u8>,
@@ -99,15 +65,10 @@ impl Codicil {
         }
     }
 
-    /// Stable identifier for this codicil — equals the BLAKE3 hash of the
-    /// payload (same shape as [`ManifestId`]).
     pub fn id(&self) -> ManifestId {
         ManifestId::from_hash(self.content_hash)
     }
 
-    /// Verify that `content_hash` matches `BLAKE3(payload)`. Use this on
-    /// every load to reject tampered or corrupted bytes before the payload
-    /// is interpreted.
     pub fn verify_integrity(&self) -> Result<()> {
         let actual = Hash::of(&self.payload);
         if actual != self.content_hash {
@@ -203,7 +164,6 @@ mod tests {
 
     #[test]
     fn legacy_engram_loads_with_default_version_when_field_missing() {
-        // Older serialized engrams (pre-versioning) did not have envelope_version.
         let payload = b"x".to_vec();
         let hash = Hash::of(&payload);
         let json = format!(

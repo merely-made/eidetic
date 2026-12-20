@@ -1,24 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Fjall LSM [`Backend`], available to native Muniment consumers with `fjall`.
-//!
-//! Persists opaque byte keys in a single Fjall keyspace partition, opened at
-//! a directory path the caller provides. The default partition remains
-//! `eidetic`, preserving existing retained content across the ownership move.
-//!
-//! ## Async-but-blocking
-//!
-//! Fjall is sync-blocking. `FjallStore` implements the async [`Backend`]
-//! trait by performing the blocking call inline and returning the
-//! ready future — this matches the design-pass commitment that native
-//! impls return ready futures (`?Send`-friendly, no real async work).
-//! For workloads where blocking the executor is unacceptable, wrap the
-//! call in `tokio::task::spawn_blocking` at the call site.
-
 use crate::error::StoreError;
 #[path = "fjall_bounded.rs"]
 mod bounded;
@@ -51,17 +30,8 @@ mod bounds_tests;
 
 
 
-/// Default partition name used by [`FjallStore::open`]. Callers that want
-/// to host multiple eidetic stores in one fjall keyspace use
-/// [`FjallStore::open_partition`] with distinct names.
 pub const DEFAULT_PARTITION: &str = "eidetic";
 
-/// Fjall-backed [`Backend`].
-///
-/// Holds a fjall [`Keyspace`] (the on-disk database) and a
-/// [`PartitionHandle`] (the column-family-shaped sub-store within it).
-/// Construct with [`FjallStore::open`] for the simple single-partition
-/// case.
 pub struct FjallStore {
     keyspace: Keyspace,
     partition: PartitionHandle,
@@ -69,15 +39,10 @@ pub struct FjallStore {
 }
 
 impl FjallStore {
-    /// Open (or create) a fjall keyspace at `path` and return a Store
-    /// over the default partition.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
         Self::open_partition(path, DEFAULT_PARTITION)
     }
 
-    /// Open (or create) a keyspace at `path` and return a Store over the
-    /// named partition. Useful when one fjall keyspace hosts multiple
-    /// logical stores (e.g. one per identity).
     pub fn open_partition(path: impl AsRef<Path>, partition: &str) -> Result<Self, StoreError> {
         let keyspace = Config::new(path)
             .open()
@@ -92,9 +57,6 @@ impl FjallStore {
         })
     }
 
-    /// Flush and synchronize the keyspace's journal, including prior writes.
-    ///
-    /// This blocks on storage I/O and returns any persistence error to the caller.
     pub fn sync_all(&self) -> Result<(), StoreError> {
         self.keyspace
             .persist(PersistMode::SyncAll)
@@ -139,10 +101,6 @@ impl Backend for FjallStore {
         Ok(keys)
     }
 
-    /// Idempotent, per muniment's contract: an absent key is not an error.
-    /// (Eidetic's old `delete_blob` returned "was it present?"; the one caller
-    /// that needs that — `delete_manifest`, for the age-out eviction count —
-    /// probes with `get` first.)
     async fn delete(&self, key: &str) -> Result<(), StoreError> {
         self.admit_key(key)?;
         self.partition
@@ -151,9 +109,6 @@ impl Backend for FjallStore {
         Ok(())
     }
 
-    /// Ordered range read, `[start, end)`. Fjall's LSM is key-ordered, so this
-    /// is a native range scan — the ordered read a journal needs to replay
-    /// a per-author range in `seq` order.
     async fn scan(&self, start: &str, end: &str) -> Result<Vec<String>, StoreError> {
         if let Some(owner) = &self.owner_limits {
             return self.scan_bounded(start, end, &crate::FjallReadLimits::unlimited(), &mut crate::FjallReadBudget::new(owner.read.clone())).map_err(Into::into);
@@ -169,11 +124,6 @@ impl Backend for FjallStore {
         Ok(keys)
     }
 
-    /// Fjall has no cross-key transaction on a single partition, so the batch
-    /// is applied in order. Muniment's contract allows this for backends
-    /// without transactions: the writes it batches are content-addressed or
-    /// idempotent, so a crash mid-batch leaves recoverable orphans, never a
-    /// torn read of a mutated key.
     async fn apply(&self, ops: &[WriteOp]) -> Result<(), StoreError> {
         for op in ops {
             match op {
@@ -387,7 +337,6 @@ mod tests {
             let store = FjallStore::open(path).expect("open child store");
             pollster::block_on(store.put("receipt", b"pending")).expect("write receipt");
             store.sync_all().expect("sync receipt");
-            // Skip Fjall's drop-time sync so the parent reopens after the explicit sync.
             std::process::exit(0);
         }
 

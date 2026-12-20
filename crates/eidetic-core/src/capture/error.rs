@@ -1,36 +1,16 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The capture error: a storage cause kept typed, a label chain kept readable.
-
 use muniment::error::StoreError;
 
-/// Why a capture, seal or verification step refused.
-///
-/// A storage failure stays a [`StoreError`] however many [`context`](Self::context)
-/// labels wrap it, so a host can still tell a limit refusal from a semantic
-/// one. `Display` renders `label: cause`, the shape Turnstone's stored tests
-/// and receipts already match on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CaptureError {
-    /// The backend refused or failed.
     Storage(StoreError),
-    /// A label over an inner cause.
     Context {
-        /// What the failed step was doing.
         label: String,
-        /// The refusal underneath.
         cause: Box<CaptureError>,
     },
-    /// A semantic refusal (identity, custody, provenance, encoding).
     Other(String),
 }
 
 impl CaptureError {
-    /// Wrap this error with the step that failed.
     #[must_use]
     pub fn context(self, label: &str) -> Self {
         Self::Context {
@@ -39,7 +19,6 @@ impl CaptureError {
         }
     }
 
-    /// The backend failure underneath, if there is one.
     #[must_use]
     pub fn storage_error(&self) -> Option<&StoreError> {
         match self {

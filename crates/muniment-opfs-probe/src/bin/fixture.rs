@@ -1,17 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Lane 5 portability fixture.
-//!
-//! `fixture write <dir>` creates `<dir>/portability.redb` through redb 4.2's
-//! own native file backend and writes `<dir>/portability.json`, the manifest
-//! a browser reopen must reproduce. `fixture verify <file> <manifest>
-//! [expected_generation]` opens a file that came back from the browser and
-//! checks it. Both print one JSON object and exit non-zero on failure.
-
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
     std::process::exit(native::main());
@@ -40,7 +26,6 @@ mod native {
         redb: String,
         shape: ChurnShape,
         generation: u64,
-        /// Digest of the muniment table after SmallSlots then OrderedLog.
         muniment_digest: String,
         muniment_keys: u64,
         file_len: u64,
@@ -125,15 +110,6 @@ mod native {
         let store = RedbBackend::from_database(db).map_err(|e| e.to_string())?;
         let (digest, keys) =
             pollster::block_on(workload::digest(&store)).map_err(|e| e.to_string())?;
-        // The digest is ALWAYS enforced. An earlier version skipped it
-        // whenever the caller expected a different generation than the
-        // manifest recorded — which is exactly the browser→native route this
-        // command exists for, so the content check was disabled on the only
-        // path that needed it. It is safe to enforce unconditionally because
-        // the digest covers the `muniment` table while the generation churn
-        // writes `probe_meta`/`probe_data`: extending generations cannot move
-        // it. If it ever does move, that is a real semantic divergence and
-        // this should fail.
         let digest_ok = digest == manifest.muniment_digest;
         let ok = integrity
             && check.ok

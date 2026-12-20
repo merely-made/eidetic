@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Kept page text over `MemoryBackend` standing in for IndexedDB (both are the
-//! `Backend` seam): the records are `PageTextStore`'s, bounded, idempotent per
-//! version. The goal-surface read-back cases stay in the Graphshell app.
-
 use crate::kept_text::*;
 use crate::{CaptureContent, Hash, PageTextStore, ResourceCaptureStore};
 use muniment::{Backend, MemoryBackend, StoreError, TransactFn, WriteOp};
@@ -67,7 +57,6 @@ fn records_are_page_text_stores_and_the_version_is_the_blake3_of_the_text() {
             (CANON, version.as_str(), 7)
         );
 
-        // The key layout is PageTextStore's and ResourceCaptureStore's, nothing else.
         assert_eq!(
             backend.list("blob/").await.unwrap(),
             vec![format!("blob/{version}")]
@@ -100,7 +89,6 @@ fn keeping_the_same_version_again_writes_nothing_and_a_new_version_adds_one() {
         let backend = MemoryBackend::new();
         record(&backend, vec![page(PAGE, BODY, 1)]).await;
         let before = backend.len();
-        // Loaded again later, and under another spelling of the address.
         let again = record(&backend, vec![page(CANON, BODY, 99)]).await;
         assert_eq!((again.kept, again.unchanged), (0, 1));
         assert_eq!(backend.len(), before);
@@ -110,7 +98,6 @@ fn keeping_the_same_version_again_writes_nothing_and_a_new_version_adds_one() {
             1
         );
 
-        // Redelivery of one delivery (a retry after a lost acknowledgement).
         let twice = record(&backend, vec![page(PAGE, BODY, 1), page(PAGE, BODY, 1)]).await;
         assert_eq!((twice.kept, twice.unchanged), (0, 2));
         assert_eq!(backend.len(), before);
@@ -145,7 +132,6 @@ fn size_is_bounded_by_the_policy_and_by_the_hard_cap() {
     let over = page(CANON, &"a".repeat(65), 1);
     assert_eq!(judge(&small, &at_bound), Ok(()));
     assert_eq!(judge(&small, &over), Err(KeptRefusal::TooLarge));
-    // Unset means the default bound; a larger ask is clamped to the hard cap.
     let default = policy();
     assert_eq!(
         judge(&default, &page(CANON, &"a".repeat(DEFAULT_KEPT_BYTES), 1)),
@@ -168,7 +154,6 @@ fn size_is_bounded_by_the_policy_and_by_the_hard_cap() {
         judge(&huge, &page(CANON, &"a".repeat(MAX_KEPT_BYTES + 1), 1)),
         Err(KeptRefusal::TooLarge)
     );
-    // Multi-byte text counts bytes, not characters.
     assert_eq!(
         judge(&small, &page(CANON, &"é".repeat(33), 1)),
         Err(KeptRefusal::TooLarge)
@@ -254,7 +239,6 @@ fn disabled_private_foreign_excluded_and_empty_pages_are_not_kept() {
     });
 }
 
-/// A store that cannot take writes, as IndexedDB reports a full quota.
 #[derive(Clone)]
 struct Full(MemoryBackend);
 

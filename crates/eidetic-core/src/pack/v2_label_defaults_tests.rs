@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Declared-lens D39: a vocabulary body's label defaults, the text a term
-//! that declares no labels takes. They round trip byte-identically, a body
-//! without them keeps its bytes, and strict decoding refuses an empty map, a
-//! defaults record with no map and a malformed language tag.
-
 use std::collections::BTreeMap;
 
 use cbor_core::Value;
@@ -81,7 +70,6 @@ fn each_label_defaults_rule_is_refused() {
     let mut tagged = fallback();
     tagged.short_labels = Some(BTreeMap::from([("en_GB".into(), "Predicate".into())]));
     assert_eq!(refuse(tagged), BodyError::LanguageTag("en_GB".into()));
-    // One map alone is a record.
     let mut v = vocabulary();
     v.label_defaults = Some(LabelDefaults {
         labels: en("Relation to"),

@@ -1,30 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Source intake and browser-data interchange for Eidetic.
-//!
-//! Portable models and parsers for ingesting another browser's bookmarks,
-//! history, and sessions into Mere. The unit of output is an
-//! [`ImportedPageSeed`] (a canonicalised URL + title), wrapped in a
-//! [`BrowserImportPayload`] (bookmark / history-visit / session-snapshot)
-//! and batched with a [`BrowserImportRun`] that records provenance (source
-//! browser family, mode, observation time).
-//!
-//! This module is the intake half only: it has no graph dependency and
-//! performs no mutation. A consumer maps each page seed onto a kernel
-//! address claim and seeds `node-lineage` from history visits / session
-//! navigation, but that mapping lives at the call site, not here.
-//!
-//! Bookmark file parsing covers the two interchange formats browsers
-//! export: Chrome/Chromium JSON (`Bookmarks` file) and the legacy
-//! Netscape bookmark HTML (`<DL>`/`<DT>`/`<H3>`/`<A>`), detected by
-//! [`detect_bookmark_file_format`]. The HTML path uses a small built-in
-//! tokenizer rather than a full HTML engine, since the export grammar is
-//! narrow and well-defined.
-
 use serde::{Deserialize, Serialize};
 
 pub mod encounters;
@@ -147,10 +120,6 @@ pub struct ImportedHistoryVisitItem {
     pub transition: Option<HistoryTransitionKind>,
     pub referring_url: Option<String>,
     pub session_context: Option<ExternalSessionContext>,
-    /// Foreground time on the page, when the source browser kept an
-    /// interaction timer (Firefox's `moz_places_metadata.total_view_time`).
-    /// Becomes `TraceEvent::dwell_ms`, which frecency's interaction bonus
-    /// reads. Defaulted, so older payloads still deserialize.
     #[serde(default)]
     pub view_time_ms: Option<u64>,
 }

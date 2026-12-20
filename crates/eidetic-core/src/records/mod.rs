@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. SPDX-License-Identifier: MPL-2.0
-//! Portable, explicit assertions and frozen structured-query inputs.
-//! Hosts own admission and journal observations; these records grant no access.
 use crate::models::recall::{PassageSelector, RecallSourceId};
 use crate::{Hash, ManifestId, SchemaRef, TypedPayload};
 use serde::{Deserialize, Serialize};
@@ -42,7 +37,6 @@ pub struct PropertyDefinitionV1 {
     pub cardinality: Cardinality,
     pub statuses: Vec<String>,
 }
-/// Decimal is an integer coefficient and decimal scale. No implicit conversion.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum PropertyValue {
     Text(String),
@@ -62,7 +56,6 @@ pub struct CivilDate {
     pub month: u8,
     pub day: u8,
 }
-/// An offset-qualified local time; no machine timezone is consulted.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct OffsetTimestamp {
     pub date: CivilDate,
@@ -71,7 +64,6 @@ pub struct OffsetTimestamp {
     pub second: u8,
     pub offset_minutes: i16,
 }
-/// Half-open interval in UTC seconds; absent interval means unknown valid time.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TimeInterval {
     pub start: i64,
@@ -191,13 +183,10 @@ pub struct RecordQuery {
 pub struct RecordSettings {
     pub max_sources: usize,
     pub max_records: usize,
-    /// Pair operations plus bytes inspected for pair identity and value comparisons.
     pub max_work: usize,
-    /// Cumulative schema bytes checked while validating assertions.
     pub max_validation_bytes: usize,
     pub max_rows: usize,
     pub max_input_bytes: usize,
-    /// Maximum serialized row bytes, including per-row separators.
     pub max_output_bytes: usize,
 }
 impl Default for RecordSettings {

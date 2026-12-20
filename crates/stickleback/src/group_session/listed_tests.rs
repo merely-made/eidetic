@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use identity::{Ed25519Keypair, InMemoryProvider};
 
 use super::*;
@@ -12,7 +6,6 @@ use crate::Writer;
 const GROUP: GroupSessionId = GroupSessionId([0x51; 32]);
 const PERSONA: [u8; 32] = [0x70; 32];
 
-/// A device's author key, signing as custody would.
 fn writer(seed: u8) -> Writer {
     let keypair = Ed25519Keypair::from_seed([seed; 32]);
     let public = keypair.public_key().to_bytes();
@@ -27,7 +20,6 @@ fn reread(bundle: &GroupPrekeyBundle) -> Result<GroupPrekeyBundle, GroupSessionE
 
 #[test]
 fn an_attested_pre_key_keeps_its_bytes() {
-    // The bundle as it was before a listed form existed.
     #[derive(Serialize)]
     struct Before {
         version: u16,
@@ -134,8 +126,6 @@ fn the_two_forms_do_not_mix() {
     let (_, attested) = GroupSession::new(GROUP, &identity).unwrap();
     let (_, listed) = GroupSession::new_listed(GROUP, &writer(0xd1)).unwrap();
 
-    // An attested pre-key with a persona or writer added would be a second
-    // encoding of one signed bundle.
     let mut named = attested.clone();
     named.persona = Some(PERSONA);
     let mut authored = attested.clone();
@@ -209,11 +199,9 @@ fn two_listed_devices_of_one_persona_and_an_attested_one_share_a_group() {
     assert_eq!(desk.open(&sealed).unwrap(), b"from the laptop");
     assert_eq!(guest.open(&sealed).unwrap(), b"from the laptop");
 
-    // One root, two seated devices: the single answer has none to give.
     assert_eq!(desk.recipient_for_root(PERSONA), None);
     assert_eq!(desk.recipients_for_root(PERSONA).len(), 2);
 
-    // A frame from a listed seat stands under its persona and no other root.
     let update = lap.update().unwrap();
     assert!(matches!(
         desk.process(

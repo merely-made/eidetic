@@ -1,35 +1,19 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Row passes (Eidetic's convergence plan D19). A workspace whose crates pick
-//! a dependency line through mutually exclusive features (`wgpu-28`,
-//! `wgpu-29`, `wgpu-30`) is checked member by member as each builds by
-//! default (its demos are separate hosts, each on its own wgpu), and once per
-//! row: only the members that offer the row, with every feature that does
-//! not turn on another row.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::json::{self, Json};
 
-/// One `cargo tree` selection and the label findings carry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pass {
     pub label: String,
-    /// Arguments in place of `--workspace --all-features`.
     pub args: Vec<String>,
 }
 
-/// The desktop targets every workspace is checked on (D23).
 pub const DESKTOP: [&str; 4] = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu"];
-/// Added for a workspace that builds for the web.
 pub const WASM: &str = "wasm32-unknown-unknown";
-/// Crates a member names directly when the workspace builds for the web.
 const WEB_CRATES: [&str; 3] = ["wasm-bindgen", "js-sys", "web-sys"];
 
-/// A target's name in a report.
 pub fn short(target: &str) -> &str {
     match target {
         "x86_64-pc-windows-msvc" => "windows",
@@ -41,11 +25,6 @@ pub fn short(target: &str) -> &str {
     }
 }
 
-/// The targets for a workspace, from `cargo metadata --no-deps` output: the
-/// desktop triples, and wasm32 when a member names a web crate directly.
-///
-/// # Errors
-/// Output that is not metadata JSON.
 pub fn targets(metadata: &str) -> Result<Vec<String>, String> {
     let parsed = json::parse(metadata)?;
     let ids: BTreeSet<&str> = match parsed.get("workspace_members") {
@@ -69,17 +48,12 @@ pub fn targets(metadata: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// The single pass when no rows are named.
 pub fn all_features() -> Vec<Pass> {
     vec![Pass { label: String::new(), args: vec!["--workspace".into(), "--all-features".into()] }]
 }
 
-/// A workspace member's features: name to the values it turns on.
 pub type Features = BTreeMap<String, Vec<String>>;
 
-/// Whether `feature` of a package with `features` turns on a row in `others`,
-/// directly or through its own features, here or in a dependency
-/// (`dep/row`, `dep?/row`).
 fn reaches(features: &Features, feature: &str, others: &BTreeSet<&str>) -> bool {
     let mut seen = BTreeSet::new();
     let mut stack = vec![feature.to_string()];
@@ -103,8 +77,6 @@ fn reaches(features: &Features, feature: &str, others: &BTreeSet<&str>) -> bool 
     false
 }
 
-/// The passes for `members` (name to features) and `rows`: each member's
-/// default build, then one per row.
 pub fn passes(members: &BTreeMap<String, Features>, rows: &[String]) -> Vec<Pass> {
     let mut out: Vec<Pass> =
         members.keys().map(|m| Pass { label: format!("{m}, default features"), args: vec!["-p".into(), m.clone()] }).collect();
@@ -127,11 +99,6 @@ pub fn passes(members: &BTreeMap<String, Features>, rows: &[String]) -> Vec<Pass
     out
 }
 
-/// The workspace members and their features, from `cargo metadata
-/// --no-deps` output.
-///
-/// # Errors
-/// Output that is not metadata JSON.
 pub fn members(metadata: &str) -> Result<BTreeMap<String, Features>, String> {
     let parsed = json::parse(metadata)?;
     let ids: BTreeSet<&str> = match parsed.get("workspace_members") {
@@ -160,10 +127,6 @@ pub fn members(metadata: &str) -> Result<BTreeMap<String, Features>, String> {
     Ok(out)
 }
 
-/// `cargo metadata --no-deps` for the workspace at `manifest`.
-///
-/// # Errors
-/// Cargo failing, with its first error line.
 pub fn metadata(manifest: &Path) -> Result<String, String> {
     let manifest = std::path::absolute(manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
     let dir = manifest.parent().unwrap_or(Path::new("."));

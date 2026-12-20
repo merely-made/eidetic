@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The few git calls the tool needs, with one `cat-file --batch` process for
-//! reading many blobs.
-
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -22,7 +16,6 @@ impl Repo {
         run(&self.root, args)
     }
 
-    /// Staged blobs: (path, blob id), from the index.
     pub fn index(&self) -> Result<Vec<(String, String)>, String> {
         let out = self.git(&["ls-files", "-s", "-z"])?;
         Ok(out
@@ -35,8 +28,6 @@ impl Repo {
             .collect())
     }
 
-    /// First-parent commits from the root to HEAD, oldest first, each with the
-    /// files it changed against its first parent: one `git log` call.
     pub fn first_parent(&self) -> Result<Vec<(String, Vec<String>)>, String> {
         let out = self.git(&[
             "log",
@@ -72,8 +63,6 @@ impl Repo {
     }
 }
 
-/// git quotes paths with unusual bytes; the repository has none it cares
-/// about, so a quoted path is only stripped of its quotes.
 fn unquote(p: &str) -> String {
     p.strip_prefix('"').and_then(|p| p.strip_suffix('"')).unwrap_or(p).to_string()
 }
@@ -86,7 +75,6 @@ fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// A running `git cat-file --batch`.
 pub struct Blobs {
     child: Child,
     stdin: ChildStdin,
@@ -94,8 +82,6 @@ pub struct Blobs {
 }
 
 impl Blobs {
-    /// The object named `spec` (a blob id or `rev:path`) as text, or None
-    /// when it does not exist.
     pub fn text(&mut self, spec: &str) -> Result<Option<String>, String> {
         writeln!(self.stdin, "{spec}").map_err(|e| e.to_string())?;
         self.stdin.flush().map_err(|e| e.to_string())?;

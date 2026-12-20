@@ -1,29 +1,18 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house resolved record | push | show`: what cargo resolved for a commit,
-//! kept as a git note under `refs/notes/resolved` since no Cargo.lock is
-//! tracked. A port of the family's `record-resolved.sh`.
-
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 use crate::notes;
 
-/// The notes ref, without `refs/notes/`.
 pub const REF: &str = "resolved";
-/// Set in `git push`'s environment so the pre-push hook does not recurse.
 pub const PUSHING: &str = "RESOLVED_NOTES_PUSH";
 
 const USAGE: &str = "usage: house resolved record | push | show <commit> [--write [--force]]";
 
-/// The `resolved` command line, without `resolved` itself.
 pub fn run(args: &[String]) -> ExitCode {
     match args.first().map(String::as_str) {
         Some("record") if args.len() == 1 => {
             record();
-            // Here and not in `record`, which the pre-push hook also calls.
             crate::checkouts::daily();
             ExitCode::SUCCESS
         }
@@ -57,11 +46,8 @@ fn git() -> Command {
     Command::new("git")
 }
 
-/// Git's repository variables. A hook runs with them naming its own
-/// repository, and a git call in another directory would follow them back.
 const REPO_ENV: [&str; 5] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"];
 
-/// Clears git's repository variables, for a call aimed at another directory.
 pub(crate) fn elsewhere(cmd: &mut Command) -> &mut Command {
     for var in REPO_ENV {
         cmd.env_remove(var);
@@ -69,7 +55,6 @@ pub(crate) fn elsewhere(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
-/// Runs git quietly; its stdout when it succeeded.
 pub(crate) fn git_out(args: &[&str], dir: Option<&Path>) -> Option<Vec<u8>> {
     let mut cmd = git();
     cmd.args(args).stdin(Stdio::null()).stderr(Stdio::null());
@@ -90,7 +75,6 @@ pub(crate) fn toplevel() -> Option<PathBuf> {
     Some(PathBuf::from(text.trim_end_matches(['\n', '\r'])))
 }
 
-/// Directory prefixes (empty for root, else `<dir>/`) of every tracked `Cargo.toml`.
 fn tracked_manifest_dirs(root: &Path) -> Vec<String> {
     let Some(out) = git_out(&["ls-files", "-z", "--", "Cargo.toml", "*/Cargo.toml"], Some(root)) else {
         return Vec::new();
@@ -105,7 +89,6 @@ fn tracked_manifest_dirs(root: &Path) -> Vec<String> {
     dirs
 }
 
-/// Whether `path` (relative to repo root, `/`-separated) can alter Cargo resolution.
 pub fn is_cargo_input(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     name == "Cargo.toml"
@@ -117,9 +100,7 @@ pub fn is_cargo_input(path: &str) -> bool {
         || path.contains("/.cargo/")
 }
 
-/// Whether `HEAD` has no single parent or changed any Cargo/Rust input since `HEAD~1`.
 fn cargo_inputs_changed(root: &Path) -> bool {
-    // Merge commits have `HEAD^2`: recompute rather than taking one parent's note.
     if git_out(&["rev-parse", "-q", "--verify", "HEAD^2"], Some(root)).is_some() {
         return true;
     }
@@ -132,7 +113,6 @@ fn cargo_inputs_changed(root: &Path) -> bool {
         .any(|p| std::str::from_utf8(p).map_or(true, is_cargo_input))
 }
 
-/// Whether `member_dir` (without trailing `/`) matches `pattern` under `ws_dir`.
 fn matches_member(ws_dir: &str, pattern: &str, member_dir: &str) -> bool {
     let full = format!("{ws_dir}{}", pattern.trim_end_matches('/'));
     if let Some(prefix) = full.strip_suffix("/*") {
@@ -143,7 +123,6 @@ fn matches_member(ws_dir: &str, pattern: &str, member_dir: &str) -> bool {
     }
 }
 
-/// Tracked manifest directories (`""` or `"sub/"`) that own their own `Cargo.lock`.
 pub fn workspace_roots(root: &Path, dirs: &[String]) -> Vec<String> {
     let mut parsed: Vec<(&str, toml::Table)> = Vec::new();
     for dir in dirs {
@@ -208,8 +187,6 @@ fn generate_missing_locks(root: &Path) {
     }
 }
 
-/// The lock beside every tracked `Cargo.toml` that has one on disk, sorted
-/// by path. Build output is never walked.
 pub fn collect(root: &Path) -> Vec<(String, Vec<u8>)> {
     tracked_manifest_dirs(root)
         .into_iter()
@@ -218,7 +195,6 @@ pub fn collect(root: &Path) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
-/// Attaches every lock to `HEAD`, replacing any note there. Never fails.
 pub fn record() {
     let Some(root) = toplevel() else { return };
     let note_ref = format!("--ref={REF}");
@@ -254,13 +230,11 @@ fn attach(root: &Path, note: &[u8]) -> bool {
     child.wait().is_ok_and(|s| s.success()) && wrote
 }
 
-/// Sends the notes beside the branch. Never blocks a push.
 pub fn push() {
     if std::env::var_os(PUSHING).is_some_and(|v| !v.is_empty()) {
         return;
     }
     let notes_ref = format!("--ref={REF}");
-    // A rebase gives a commit a new id and leaves its note behind.
     if !git_ok(&["notes", &notes_ref, "show", "HEAD"]) {
         record();
     }
@@ -278,7 +252,6 @@ pub fn push() {
                 eprintln!("house resolved push: could not merge {full} from {remote}: {e}");
             }
         }
-        // The first push to a remote finds no notes there yet.
         Err(e) if e.contains("couldn't find remote ref") => {}
         Err(e) => eprintln!("house resolved push: could not fetch {full} from {remote}: {e}"),
     }
@@ -287,7 +260,6 @@ pub fn push() {
     }
 }
 
-/// Fetches `refs/notes/resolved` from `origin` without prompting and merges with `-s ours`.
 fn fetch_notes_on_miss() {
     let full = format!("refs/notes/{REF}");
     let local_copy = format!("refs/notes/{REF}-remote");
@@ -322,8 +294,6 @@ fn fetch_notes_on_miss() {
     }
 }
 
-/// Runs git with stdout passed through; on failure, the first line of its
-/// stderr. `pushing` sets `RESOLVED_NOTES_PUSH=1` for the child.
 fn git_quiet(args: &[&str], pushing: bool) -> Result<(), String> {
     let mut cmd = git();
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::inherit()).stderr(Stdio::piped());
@@ -369,11 +339,6 @@ fn show(args: &[String]) -> Result<(), Failure> {
     write_locks(&root, &notes::split(&note), force).map_err(Failure::Message)
 }
 
-/// Writes each lock to its path under `root`. Nothing is written when any
-/// path is unsafe, or exists and `force` is off.
-///
-/// # Errors
-/// No locks, an unsafe or present path, or a failed write.
 pub fn write_locks(root: &Path, locks: &[(String, String)], force: bool) -> Result<(), String> {
     if locks.is_empty() {
         return Err("the note holds no locks".into());

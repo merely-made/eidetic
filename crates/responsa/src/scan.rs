@@ -1,21 +1,12 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Which files carry decisions or cite them, and what each one says: entries
-//! from the record and plans, citations from design docs and Rust comments.
-
 use crate::cite::{Citer, rust_comment};
 use crate::docs::{self, Entry};
 use crate::model::{self, Key, anchor_id, slug};
 use std::collections::BTreeSet;
 
-/// Whether `path` is the case record named `record`, wherever it lives (a
-/// file name, so the record's history reads the same across moves).
 pub fn is_record(path: &str, record: Option<&str>) -> bool {
     record.is_some_and(|r| path.ends_with(r)) && !path.contains("archive_docs/")
 }
 
-/// Files this tool writes; they cite everything, so they cite nothing.
 pub const GENERATED: &[&str] = &["case_register.md"];
 
 pub fn is_doc(path: &str) -> bool {
@@ -29,9 +20,6 @@ pub fn is_rust(path: &str) -> bool {
     path.ends_with(".rs") && !path.starts_with("vendor/") && !path.contains("/target/")
 }
 
-/// A plan moved into `archive_docs/`. Its decisions stay declared, marked
-/// archived, so a ruling that code still cites resolves to the one text that
-/// holds it; it cites nothing, being history.
 pub fn is_archived_plan(path: &str) -> bool {
     path.ends_with(".md")
         && path.contains("design_docs/")
@@ -43,11 +31,9 @@ pub fn relevant(path: &str) -> bool {
     is_doc(path) || is_rust(path) || is_archived_plan(path)
 }
 
-/// What one file says.
 #[derive(Default)]
 pub struct Facts {
     pub entries: Vec<Entry>,
-    /// Keys cited, with the 1-based line they are cited on.
     pub cites: Vec<(Key, usize)>,
 }
 
@@ -63,7 +49,6 @@ pub fn facts(path: &str, text: &str, citer: &Citer) -> Facts {
         f.entries = docs::plan_decisions(path, text, &k, citer);
         for e in &mut f.entries {
             e.archived = true;
-            // History is not linted: its links were checked when it was live.
             e.errors.clear();
         }
     }
@@ -81,8 +66,6 @@ pub fn facts(path: &str, text: &str, citer: &Citer) -> Facts {
     f
 }
 
-/// A file's facts as impresa triples (subject, kind, object), for the
-/// journal. Line numbers are left out: they move with every edit.
 pub fn triples(path: &str, f: &Facts) -> BTreeSet<(String, String, String)> {
     let mut out = BTreeSet::new();
     let file = format!("file:{path}");
@@ -113,7 +96,6 @@ pub fn triples(path: &str, f: &Facts) -> BTreeSet<(String, String, String)> {
     out
 }
 
-/// Every kind a triple can carry, for the impresa kind set.
 pub const KINDS: &[&str] = &[
     "link:cites",
     "link:declared-in",

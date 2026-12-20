@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Citations found in text: "ruling 975", "(rulings 258, 286)", "(742)",
-//! "rulings 971 to 974", "case 9", "sim-execution D5". Generated, never judged.
-
 use crate::model::Key;
 use regex::Regex;
 use std::collections::BTreeSet;
@@ -19,9 +13,6 @@ static BARE: LazyLock<Regex> = LazyLock::new(|| {
 static PLAN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([a-z][a-z0-9-]*) D(\d{1,3})\b").unwrap());
 static NUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+|\bto\b").unwrap());
 
-/// What a body of text cites, restricted to case numbers up to `max_case`
-/// and to plan keywords in `plans`. Ranges ("971 to 974") expand when short.
-/// `record` is the file name of the repository's case record, if it has one.
 pub struct Citer<'a> {
     pub max_case: u32,
     pub plans: &'a BTreeSet<String>,
@@ -72,7 +63,6 @@ impl Citer<'_> {
     }
 }
 
-/// The comment text of a Rust source line, if any.
 pub fn rust_comment(line: &str) -> Option<&str> {
     line.find("//").map(|i| &line[i + 2..])
 }

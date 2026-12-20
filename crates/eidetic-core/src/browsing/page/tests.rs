@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::browsing::{PageRef, TraceTransition};
 
@@ -25,15 +19,10 @@ fn corpus(events: Vec<TraceEvent>) -> Vec<BrowsingTrace> {
     vec![BrowsingTrace::from_events("p", events)]
 }
 
-/// A page body of realistic length — near-duplicate thresholds are only
-/// meaningful against one. A 64-bit simhash over a paragraph is noisy;
-/// over a page it is stable (see the constants' own note).
 const ARTICLE: &str = "The page table is a projection over the trace log rather than a          second authority. Every traversal the browser records lands in the log exactly          once, and the table is folded from it whenever a reader needs one. Because the          fold is pure and clockless, the same corpus and the same reference time always          produce the same table, which is what makes it safe to throw away and mint again.          Identity is the interesting part. A URL is an address, not a page: tracking          parameters, mirrors, protocol upgrades and trailing slashes all give the same          content several names, and a reader who keys by address sees one page five times.          Keying by content instead means hashing the extracted main text, which gives exact          identity for free, and hashing its word shingles, which gives a near signature that          survives a small edit. The two together answer both questions a recall surface          asks: have I seen exactly this, and have I seen something very like it. The          threshold between them is a tuning decision and belongs in configuration, because          the right answer depends on how long the pages are and how tolerant the surface          wants to be about boilerplate.";
 
-/// An unrelated page of the same length — the negative control.
 const OTHER_ARTICLE: &str = "Analytic ephemerides are judged against numerical          integration, not against each other. A series expansion evaluates in microseconds          and carries no state, which is why a small program can carry one; the integration          it approximates needs a kernel of many megabytes and a reader for it. The          comparison that matters is angular: where does the analytic position of a body fall          relative to the integrated one, over what span of centuries, and at what error. For          the inner planets the agreement holds to well under a milliarcsecond across the          modern era, which is far finer than any use a calendar or a sky chart makes of it.          The outer bodies drift further and faster, and the historical fits diverge outside          the interval they were fitted over. None of this is visible from a single instant          of agreement, which is the trap: two ephemerides that match today may disagree by          an arcminute a thousand years out, so the parity claim has to name its span before          it means anything at all.";
 
-/// Tracking parameters and a fragment are not identity: one page.
 #[test]
 fn tracking_params_and_fragment_collapse_to_one_record() {
     let traces = corpus(vec![
@@ -60,7 +49,6 @@ fn tracking_params_and_fragment_collapse_to_one_record() {
     );
 }
 
-/// Same text, two unrelated addresses: one record, both URLs.
 #[test]
 fn identical_text_under_different_urls_collapses() {
     let traces = corpus(vec![
@@ -77,8 +65,6 @@ fn identical_text_under_different_urls_collapses() {
     assert_eq!(record.last_seen_ms, 20);
 }
 
-/// A few words changed is the same page at the default threshold and a
-/// different one under exact identity.
 #[test]
 fn near_duplicate_text_collapses_at_the_default_threshold() {
     let edited = ARTICLE
@@ -117,7 +103,6 @@ fn near_duplicate_text_collapses_at_the_default_threshold() {
     assert_eq!(strict.len(), 2, "exact identity keeps the edit apart");
 }
 
-/// Unrelated bodies stay unrelated: the near hash must not be a merge-all.
 #[test]
 fn unrelated_text_stays_apart() {
     let traces = corpus(vec![
@@ -139,7 +124,6 @@ fn unrelated_text_stays_apart() {
     );
 }
 
-/// The fallback is a visible fact about the record, not a silent one.
 #[test]
 fn url_fallback_source_is_visible() {
     let traces = corpus(vec![
@@ -168,7 +152,6 @@ fn url_fallback_source_is_visible() {
     }
 }
 
-/// Frecency over the page table sums the visits the URL key split.
 #[test]
 fn frecency_by_fingerprint_sums_the_collapsed_urls() {
     let traces = corpus(vec![
@@ -198,8 +181,6 @@ fn frecency_by_fingerprint_sums_the_collapsed_urls() {
         (scores[&split.fingerprint] - 3.0 * config.weights.link_click).abs() < 1e-9,
         "three visits to one page, one score"
     );
-    // And the lookup the caller uses to get there: keyed by the address
-    // as visited, so the fold canonicalizes nothing.
     assert_eq!(
         table.by_address.get("https://split.example/x#top").copied(),
         Some(split.fingerprint)

@@ -1,5 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
 use super::*;
 use crate::{KindSetLimits, KindSetSpec};
 
@@ -22,9 +20,6 @@ fn entry(
     }
 }
 
-/// Four records over four ticks: one subject with two objects, one object
-/// with two subjects, and a god who is somebody else's object, so both
-/// directions and the crossing between them have something to answer with.
 fn spec() -> ImpresaSpec {
     ImpresaSpec {
         version: SCHEMA_VERSION,
@@ -67,7 +62,6 @@ fn spec() -> ImpresaSpec {
     }
 }
 
-/// The seeded six plus a pack's own kind, which is how a world grows one.
 fn packed() -> KindSet {
     let mut kinds = KindSet::seeded().spec().kinds.clone();
     kinds.push("pack:betrothed".into());
@@ -97,7 +91,6 @@ fn the_seeded_set_carries_the_six_ruled_kinds() {
     }
     assert_eq!(kinds.spec().kinds, ruled, "authored order is kept");
     assert!(!kinds.contains("pack:betrothed"));
-    // Closed by name, so a near miss is a miss.
     assert!(!kinds.contains("claim"));
     assert!(!kinds.contains("impresa:claimed"));
 }
@@ -111,8 +104,6 @@ fn a_pack_extends_the_set_the_way_the_canon_is_extended() {
         "the seeded six survive the extension"
     );
     assert_eq!(kinds.spec().kinds.len(), 7);
-    // A set is a value: extending it produces another one and leaves the
-    // seeded set exactly as it was.
     assert!(!KindSet::seeded().contains("pack:betrothed"));
 }
 
@@ -150,8 +141,6 @@ fn a_malformed_kind_set_refuses_at_new_and_through_serde() {
     let mut limited = base.clone();
     limited.limits.kinds = 5;
     assert!(KindSet::new(limited).is_err());
-    // Deserialization goes through the same door, so a hand-written file
-    // cannot admit what `new` refuses.
     let mut stray = serde_json::to_value(&base).unwrap();
     stray["extra"] = true.into();
     assert!(serde_json::from_value::<KindSet>(stray).is_err());
@@ -166,8 +155,6 @@ fn a_record_naming_an_unconfigured_kind_is_refused_by_name() {
         why.contains("unknown association kind: pack:betrothed"),
         "{why}"
     );
-    // The same record is admitted by the world that configured the kind: an
-    // unknown kind is a mapping question at the boundary, not a bad record.
     assert!(Impresa::new(spec, &packed()).is_ok());
 }
 
@@ -214,8 +201,6 @@ fn a_cause_receipt_must_be_present_and_bounded() {
     long.entries[0].cause = "e".repeat(DEFAULT_MAX_CAUSE_BYTES + 1);
     let why = Impresa::new(long, &kinds).unwrap_err();
     assert!(why.contains("cause receipt must contain 1..512"), "{why}");
-    // Nothing is inferred from a name, so a record with no cited event is
-    // refused rather than stored as an unsourced association.
     let mut absent = spec();
     absent.entries[0].cause.clear();
     assert!(Impresa::new(absent, &kinds).is_err());
@@ -231,8 +216,6 @@ fn ticks_must_not_decrease_but_may_repeat() {
     backwards.entries[2].tick = 1;
     let why = Impresa::new(backwards, &kinds).unwrap_err();
     assert!(why.contains("ticks must not decrease: 1 after 2"), "{why}");
-    // Two associations accepted in one settlement share a tick; record order
-    // still says which is later.
     let mut together = spec();
     together.entries[1].tick = 1;
     assert!(Impresa::new(together, &kinds).is_ok());
@@ -273,13 +256,10 @@ fn stance_is_the_latest_record_for_that_triple_and_only_that_triple() {
         impresa.stance("god:aldis", "glyph:0", "impresa:embody"),
         Some(Stance::Lapse)
     );
-    // The kind carries the relation, so lapsing one says nothing about
-    // another on the same pair.
     assert_eq!(
         impresa.stance("god:aldis", "glyph:0", "impresa:invoke"),
         Some(Stance::Associate)
     );
-    // Direction is carried too: the vole defeated the god, not the reverse.
     assert_eq!(
         impresa.stance("critter:vole", "god:aldis", "impresa:defeat"),
         Some(Stance::Associate)
@@ -329,7 +309,6 @@ fn a_lapse_and_a_re_association_are_both_pointable_with_their_causes() {
         impresa.stance("faction:wardens", "glyph:0", "impresa:claim"),
         Some(Stance::Associate)
     );
-    // Never recorded is not the same fact as lapsed, and reads as neither.
     assert_eq!(
         impresa.stance("god:aldis", "glyph:0", "impresa:claim"),
         None
@@ -363,8 +342,6 @@ fn associations_and_about_read_the_same_records_from_either_end() {
             .collect::<Vec<_>>(),
         ["god:aldis", "faction:wardens"]
     );
-    // Every record reachable from the subject end is the same record reached
-    // from the object end; the inverse is a projection, never a second copy.
     for record in impresa.associations("god:aldis") {
         assert!(
             impresa
@@ -372,8 +349,6 @@ fn associations_and_about_read_the_same_records_from_either_end() {
                 .any(|r| std::ptr::eq(r, record))
         );
     }
-    // A subject in one record is an object in another, which is what makes
-    // "what is associated with me" answerable for anything pointable.
     assert_eq!(
         impresa
             .about("god:aldis")
@@ -381,7 +356,6 @@ fn associations_and_about_read_the_same_records_from_either_end() {
             .collect::<Vec<_>>(),
         ["critter:vole"]
     );
-    // An unrecorded end is an empty answer, never a panic and never a guess.
     assert_eq!(impresa.associations("place:spire").count(), 0);
     assert_eq!(impresa.about("nobody:here").count(), 0);
 }
@@ -399,7 +373,6 @@ fn a_full_impresa_round_trips_json_and_re_serializes_byte_identically() {
         "the file a product wrote is the file it reads back"
     );
     assert_eq!(read.spec(), &spec());
-    // The wire spelling is the ruling's, not Rust's.
     assert!(json.contains("\"stance\": \"associate\""), "{json}");
     assert!(impresa.to_json_with_limit(1).is_err());
     assert!(Impresa::from_json_with_limit(&json, &kinds, json.len() - 1).is_err());
@@ -416,9 +389,6 @@ fn a_stray_field_or_a_future_version_refuses_at_the_serde_door() {
     let mut version = spec();
     version.version = SCHEMA_VERSION + 1;
     assert!(Impresa::new(version, &KindSet::seeded()).is_err());
-    // Shape is checked by serde alone; the kind set is a world's
-    // configuration and arrives only at `new`, so `from_json` is the door a
-    // product reads through.
     let mut unconfigured = spec();
     unconfigured.entries[0].kind = "pack:betrothed".into();
     let json = serde_json::to_string(&unconfigured).unwrap();
@@ -431,9 +401,6 @@ fn a_stray_field_or_a_future_version_refuses_at_the_serde_door() {
     assert!(serde_json::from_str::<Impresa>(&json).is_err());
 }
 
-/// The counterpart of the sibling's `ExpressionTable::covers(&Canon)`: what a
-/// caller who took the serde door rather than `from_json` uses to finish the
-/// check the kind set could not reach.
 #[test]
 fn covers_finishes_the_check_the_serde_door_cannot() {
     let mut unconfigured = spec();
@@ -449,7 +416,6 @@ fn covers_finishes_the_check_the_serde_door_cannot() {
         .covers(&packed())
         .expect("the pack's own set configures it");
 
-    // A wholly seeded impresa is covered by the seeded set.
     Impresa::new(spec(), &KindSet::seeded())
         .expect("a seeded impresa")
         .covers(&KindSet::seeded())

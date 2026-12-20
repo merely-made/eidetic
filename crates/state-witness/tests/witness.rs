@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The keyed witness, its fold and its divergence report (F120 to F124,
-//! F127, F128).
-
 use state_witness::{
     Divergence, Error, Witness, divergences, first_divergence, hash_bytes, hash_value, label,
 };
@@ -69,7 +60,6 @@ fn insert_refuses_duplicates_nuls_and_unencodable_values() {
         w.insert("a\0b", &1u8),
         Err(Error::NulInLabel("a\0b".into()))
     );
-    // A sequence of unknown length, which postcard cannot encode.
     struct Unsized;
     impl serde::Serialize for Unsized {
         fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -98,7 +88,6 @@ fn the_digest_is_balaurs_fold() {
     }
     assert_eq!(w.digest(), hash_bytes(&bytes));
     assert_eq!(Witness::new().digest(), hash_bytes(b""));
-    // The fold covers labels: same values under another label differ.
     let mut renamed = Witness::new();
     renamed.insert("site:3", &7u64).unwrap();
     renamed.insert("clock", &(3u64, 4u64)).unwrap();
@@ -145,12 +134,10 @@ fn a_label_on_one_side_diverges_at_its_place_in_either_direction() {
         (back.label.as_str(), back.left.is_some(), back.right),
         ("site:5", true, None)
     );
-    // Earliest in natural order wins: an extra site:3 left beats site:5 right.
     let c = sites(&[1, 2, 3, 9, 10], None);
     assert_eq!(first_divergence(&c, &b).unwrap().label, "site:3");
     let all: Vec<String> = divergences(&c, &b).map(|d| d.label).collect();
     assert_eq!(all, ["site:3", "site:5"]);
-    // A trailing label on one side is still reported.
     let short = sites(&[1, 2], None);
     assert_eq!(first_divergence(&short, &a).unwrap().label, "site:9");
 }

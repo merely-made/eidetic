@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Durable local protection derived from staging and admitted retention acts.
-//!
-//! Request and claim IDs come from the host. This local ledger protects the
-//! custody bytes; the owning causal log remains the authority over who may
-//! release a claim and should replay its accepted acts upon recovery.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc;
 
@@ -26,12 +14,10 @@ use crate::{
 
 const QUOTA_ERROR: &str = "Retention stored quota exceeded";
 
-/// The native save may still complete when this specific refusal is returned.
 pub fn is_quota_exhausted(error: &Error) -> bool {
     error.message == QUOTA_ERROR
 }
 
-/// Durable pending closure, protected until acknowledgement or abandonment.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct StagedBundle {
     pub scope: CustodyScope,
@@ -41,7 +27,6 @@ pub struct StagedBundle {
     copies: BTreeSet<String>,
 }
 
-/// Attribution belongs to the act, not the root or storage receipt.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct RetentionClaim {
     pub event: Hash,
@@ -113,10 +98,6 @@ pub(super) async fn transact<T: Send + 'static>(
         .map_err(|_| Error::new("Retention transaction did not run"))?
 }
 
-/// Verify a complete offline closure and install a lease under a request ID.
-/// The transaction rechecks the verified local copies against deletion or
-/// replacement, and checks quota against the actual distinct stored copies.
-/// A compatible request can be retried without allocating another claim.
 #[allow(clippy::too_many_arguments)]
 pub async fn stage_bundle(
     store: &mut dyn CustodyStore,
@@ -211,7 +192,6 @@ pub async fn stage_bundle(
     .await
 }
 
-/// Recover owner-local stage metadata without claiming the signed act happened.
 pub async fn load_stage(
     store: &dyn CustodyStore,
     scope: CustodyScope,
@@ -229,8 +209,6 @@ pub async fn load_stage(
     Ok(None)
 }
 
-/// Install one independent claim and acknowledge its lease in one transaction.
-/// Call only after the owning, authorized causal operation is durable.
 pub async fn acknowledge_stage(
     store: &dyn CustodyStore,
     scope: CustodyScope,
@@ -265,8 +243,6 @@ pub async fn acknowledge_stage(
     .await
 }
 
-/// Cancel an unadmitted stage. The caller reconciles the durable operation log
-/// first; a previously acknowledged stage cannot be abandoned.
 pub async fn abandon_stage(
     store: &dyn CustodyStore,
     scope: CustodyScope,
@@ -291,10 +267,6 @@ pub async fn abandon_stage(
     .await
 }
 
-/// Fold a causal release of a specific claim. Concurrent authorized releases
-/// commute and are both preserved. The caller supplies the authorized claimant
-/// and release operation ID from its log; editing or reading a root is not
-/// evidence of that authority.
 pub async fn release_claim(
     store: &dyn CustodyStore,
     scope: CustodyScope,
@@ -406,8 +378,6 @@ fn protect(
     Ok(())
 }
 
-/// Actual on-disk body bytes charged to live stages and claims, including
-/// sealing overhead. Multiple compatible manifest IDs may share a copy.
 pub async fn charged_bytes(store: &dyn CustodyStore, scope: CustodyScope) -> Result<u64> {
     transact(store, move |reader| {
         let (active, _) = references(reader, scope)?;
@@ -416,15 +386,6 @@ pub async fn charged_bytes(store: &dyn CustodyStore, scope: CustodyScope) -> Res
     .await
 }
 
-/// Physical sealing bindings protected by a pending stage, an active claim,
-/// or an externally held manifest, in one consistent store snapshot. When
-/// several copies of held content exist, every seal counts, including the
-/// older one until the owner verifies and retires that physical copy.
-///
-/// The caller supplies every member of externally held closures and keeps
-/// its single-writer guard through any key retirement decision. This snapshot
-/// does not inspect application authority, causal or offline recovery holds,
-/// and does not establish that any epoch is decryptable or safe to forget.
 pub async fn held_seals(
     store: &dyn CustodyStore,
     scope: CustodyScope,
@@ -448,11 +409,6 @@ pub async fn held_seals(
     .await
 }
 
-/// Reclaim only physical copies whose ledger dependencies have all ended.
-/// The owner must pass the complete externally protected manifest set under
-/// the same lock as its other consumers (working bases, imports, transfer
-/// leases, caches that promise pinning). Unknown roots are not deletable.
-/// Manifests and release tombstones remain, so recorded history survives.
 pub async fn collect_released(
     store: &dyn CustodyStore,
     scope: CustodyScope,
@@ -461,9 +417,6 @@ pub async fn collect_released(
     collect(store, scope, protected, false).await
 }
 
-/// Reclaim unclaimed copies, including bodies left before a manifest write or
-/// after a quota refusal. In addition to supplying every external hold, the
-/// owning writer must exclude concurrent scoped deposits until this completes.
 pub async fn collect_unclaimed(
     store: &dyn CustodyStore,
     scope: CustodyScope,

@@ -1,29 +1,10 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
-/// Inherent twins of the id-keyed [`OperationStore`] methods.
-///
-/// Those methods key by operation hash, never by log id, yet their trait
-/// signatures still carry the `L` type parameter, so a bare `store.get_operation(id)`
-/// can't infer `L`. These same-name inherent methods shadow the trait ones for
-/// direct calls (inherent resolution wins), so callers and the trait impl below
-/// both reach them without pinning a log-id type.
 impl<B, E> MunimentStore<B, E>
 where
     B: Backend,
     E: Extensions,
 {
-    /// Atomically associate an author's log with a topic and insert one operation.
-    ///
-    /// The topic association, log entry, and hash pointer reach the backend in
-    /// one [`Backend::apply`] batch. Domain stores should prefer this helper over
-    /// manually composing [`TopicStore::associate`] and
-    /// [`OperationStore::insert_operation`].
     pub async fn insert_indexed_operation<L: LogId>(
         &self,
         topic: &Topic,
@@ -36,12 +17,6 @@ where
         Ok(inserted)
     }
 
-    /// Atomically index several admitted operations and caller-supplied trailing
-    /// writes.
-    ///
-    /// The processor performs policy and continuity checks first. This method
-    /// rechecks that every operation is still absent, then submits all topic,
-    /// log, pointer, staging-cleanup, and receipt writes in one backend batch.
     pub(crate) async fn apply_indexed_operation_batch<L: LogId>(
         &self,
         operations: &[IndexedOperation<'_, E, L>],
@@ -86,9 +61,6 @@ where
         self.backend.apply(&writes).await
     }
 
-    /// Plan the removal of one log's entries below `entry`'s sequence number:
-    /// those already durable, and those an earlier entry of this same batch
-    /// planned but has not written yet.
     pub(super) async fn plan_prune_writes<L: LogId>(
         &self,
         plan: &mut BatchPlan<E>,
@@ -109,13 +81,6 @@ where
         Ok(pruned_entries)
     }
 
-    /// Plan the erasure of one operation's payload, keeping its signed header.
-    ///
-    /// This reads through the batch's own pending writes before the backend, so
-    /// an operation this batch is still assembling is erased in place rather
-    /// than read back stale. That overlay is why the single-operation path in
-    /// [`Self::insert_indexed_operation_with_effects`] uses this same overlay,
-    /// so pruning and erasure compose with identical last-write semantics.
     pub(super) async fn plan_payload_erasure(
         &self,
         plan: &mut BatchPlan<E>,
@@ -163,7 +128,6 @@ where
         Ok(erased)
     }
 
-    /// Atomically index one operation and optionally remove its preceding log.
     pub(crate) async fn insert_indexed_operation_with_prune<L: LogId>(
         &self,
         topic: &Topic,
@@ -183,8 +147,6 @@ where
         Ok((inserted, pruned))
     }
 
-    /// Atomically index one operation, remove an authorized prefix, and erase
-    /// authorized payloads while retaining their signed headers.
     pub(crate) async fn insert_indexed_operation_with_effects<L: LogId>(
         &self,
         topic: &Topic,
@@ -254,7 +216,6 @@ where
         Ok((writes, pruned))
     }
 
-    /// Resolve an operation id to its `log/...` key via the `op/<hash>` pointer.
     pub(super) async fn log_key_for(&self, id: &Hash) -> Result<Option<String>, StoreError> {
         match self.backend.get(&op_ptr(id)).await? {
             Some(bytes) => Ok(Some(String::from_utf8(bytes).map_err(codec)?)),
@@ -262,7 +223,6 @@ where
         }
     }
 
-    /// Fetch an operation by id.
     pub async fn get_operation(&self, id: &Hash) -> Result<Option<Operation<E>>, StoreError> {
         let Some(log_key) = self.log_key_for(id).await? else {
             return Ok(None);
@@ -273,12 +233,10 @@ where
         }
     }
 
-    /// Whether an operation id is present.
     pub async fn has_operation(&self, id: &Hash) -> Result<bool, StoreError> {
         Ok(self.backend.get(&op_ptr(id)).await?.is_some())
     }
 
-    /// Delete an operation and its log entry.
     pub async fn delete_operation(&self, id: &Hash) -> Result<bool, StoreError> {
         let ptr = op_ptr(id);
         let Some(log_key) = self.log_key_for(id).await? else {
@@ -302,7 +260,6 @@ where
         Ok(true)
     }
 
-    /// Drop an operation's payload, keeping its header (and so its log entry).
     pub async fn delete_operation_payload(&self, id: &Hash) -> Result<bool, StoreError> {
         let Some(log_key) = self.log_key_for(id).await? else {
             return Ok(false);
@@ -325,7 +282,6 @@ where
         Ok(true)
     }
 
-    /// Read a payload chunk-set retained until its signed header arrives.
     pub(crate) async fn pending_payload(
         &self,
         payload_hash: &Hash,
@@ -333,11 +289,6 @@ where
         self.backend.get(&pending_payload_key(payload_hash)).await
     }
 
-    /// Prepare writes that attach verified bytes to every eligible retained
-    /// header naming this payload hash.
-    ///
-    /// Retention erasure removes the `payload-ref` key, so a later chunk cannot
-    /// resurrect an intentionally erased body.
     pub(crate) async fn payload_attachment_writes(
         &self,
         payload_hash: &Hash,
@@ -349,11 +300,6 @@ where
         self.attachment_writes(payload_hash, bytes).await
     }
 
-    /// As [`Self::payload_attachment_writes`], for bytes that were hashed
-    /// against `payload_hash` when they were assembled.
-    ///
-    /// Drop import walks multi-megabyte chunk-sets; hashing each one a second
-    /// time here bought nothing that [`VerifiedBytes`] does not already state.
     pub(crate) async fn verified_payload_attachment_writes(
         &self,
         payload_hash: &Hash,
@@ -397,10 +343,6 @@ where
         Ok((writes, attached))
     }
 
-    /// Attach verified payload bytes to eligible retained headers atomically.
-    ///
-    /// A removed payload-reference key is the retention barrier: this returns
-    /// zero instead of recreating a body that policy has erased.
     pub(crate) async fn attach_payload(
         &self,
         payload_hash: &Hash,
@@ -413,11 +355,6 @@ where
         Ok(attached)
     }
 
-    /// Prepare one verified content-addressed blob write for an import batch.
-    ///
-    /// The digest check happened where the chunk-set was assembled, which is
-    /// what [`VerifiedBytes`] records; the bytes then move straight into the
-    /// write instead of being hashed and copied again.
     pub(crate) fn imported_blob_write(blob_hash: [u8; 32], bytes: VerifiedBytes) -> WriteOp {
         WriteOp::Put {
             key: format!("blob/{}", hex::encode(blob_hash)),
@@ -425,7 +362,6 @@ where
         }
     }
 
-    /// Store content-addressed bytes in the shared muniment backend.
     pub async fn put_blob(&self, bytes: &[u8]) -> Result<BlobRef, StoreError> {
         let reference = BlobRef::blake3(bytes);
         let digest = hex::encode(reference.digest.as_32().map_err(codec)?);
@@ -433,7 +369,6 @@ where
         Ok(reference)
     }
 
-    /// Fetch content-addressed bytes after checking the typed reference.
     pub async fn get_blob(&self, reference: &BlobRef) -> Result<Option<Vec<u8>>, StoreError> {
         if reference.digest.alg != DigestAlg::Blake3 {
             return Err(codec("muniment blobs require a BLAKE3 reference"));
@@ -447,10 +382,6 @@ where
         }
     }
 
-    /// Collect blobs absent from the domain-supplied retained reference set.
-    ///
-    /// Replication owns the atomic delete mechanics. The domain remains
-    /// responsible for tracing every live-state and checkpoint reference.
     pub async fn collect_unreferenced_blobs<'a>(
         &self,
         retained: impl IntoIterator<Item = &'a BlobRef>,
@@ -479,12 +410,10 @@ where
         })
     }
 
-    /// The number of distinct operations stored (one `op/<hash>` pointer each).
     pub async fn operation_count(&self) -> Result<usize, StoreError> {
         Ok(self.backend.list("op/").await?.len())
     }
 
-    /// Whether the store holds no operations.
     pub async fn is_empty(&self) -> Result<bool, StoreError> {
         Ok(self.operation_count().await? == 0)
     }

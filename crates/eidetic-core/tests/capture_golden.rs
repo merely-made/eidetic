@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The promoted capture core reads, and re-writes byte-for-byte, what
-//! Turnstone's native capture wrote. See `fixtures/capture_golden/README.md`.
-
 mod support;
 
 use eidetic::MemoryBackend;
@@ -27,9 +18,6 @@ fn request_and_stored() -> (CaptureRequest, StoredSourceDocument) {
 fn request_and_identity_shapes_round_trip_the_stored_json() {
     let (request, stored) = request_and_stored();
     let meta = fixture_json("sealed_meta.json");
-    // Stored shapes re-serialize to the same JSON values (key order is
-    // irrelevant to serde_json::Value equality; the bytes are checked below
-    // through the receipt envelope).
     assert_eq!(serde_json::to_value(&request).unwrap(), meta["request"]);
     assert_eq!(serde_json::to_value(&stored).unwrap(), meta["stored"]);
     assert_eq!(request.source, Some(SourceIdentity::of(&golden_document())));
@@ -53,7 +41,6 @@ fn sealed_deposit_reads_and_recovers_from_stored_bytes() {
                 stored: Some(stored.clone()),
             }]
         );
-        // Recovery with no live document re-verifies the stored pair.
         assert_eq!(
             sealed::capture_request(&mut store, &sealer, &annotator, &request, None)
                 .await
@@ -73,7 +60,6 @@ fn sealed_deposit_reads_and_recovers_from_stored_bytes() {
             "acknowledging a saved receipt writes nothing"
         );
 
-        // A changed request is refused, and a locked custody refuses the lot.
         let mut changed = request.clone();
         changed.url = "https://other.example/".into();
         assert!(
@@ -155,7 +141,6 @@ fn source_document_verifies_and_rewrites_byte_identically() {
         capture::verify_source_document_typed(&mut stored_store, &annotator, &stored)
             .await
             .unwrap();
-        // Re-capturing over the stored bytes is idempotent.
         let before = dump(&stored_store).await;
         let again =
             capture::capture_source_document_in(&mut stored_store, &annotator, &golden_document())
@@ -164,7 +149,6 @@ fn source_document_verifies_and_rewrites_byte_identically() {
         assert_eq!(again, stored);
         assert_eq!(dump(&stored_store).await, before);
 
-        // A fresh capture writes what Turnstone wrote.
         let mut fresh = MemoryBackend::new();
         let wrote = capture::capture_source_document_in(&mut fresh, &annotator, &golden_document())
             .await
@@ -191,7 +175,6 @@ fn structured_sealed_records_read_and_rewrite_identically() {
             .await
             .unwrap();
         assert_eq!((got, def), (record.clone(), definition.clone()));
-        // A byte ceiling below the stored size refuses before reading.
         let tiny = capture::load_record_bounded(&mut loaded, &sealer, record_id, 16, usize::MAX)
             .await
             .unwrap_err();
@@ -211,10 +194,6 @@ fn structured_sealed_records_read_and_rewrite_identically() {
                 .unwrap(),
             record_id
         );
-        // Every stored key is rewritten byte-for-byte. Eidetic has since added
-        // record schemas that `bootstrap_record_schemas` also seeds (the
-        // suggestion lane), so the fresh store may hold extra schema artifacts;
-        // it must hold nothing else extra.
         let fresh_dump = dump(&fresh.inner).await;
         let golden = fixture_kv("structured.kv.json");
         for (key, value) in &golden {
@@ -258,13 +237,11 @@ fn browsing_and_page_text_records_read_and_rewrite_identically() {
             texts.get("https://fixture.example/a"),
             Some("Alpha page text alpha beta.")
         );
-        // Fragments canonicalize away: the second record is keyed by its page.
         assert_eq!(
             texts.get("https://fixture.example/b"),
             Some("Beta page text.")
         );
 
-        // Key layouts.
         let keys: Vec<&str> = kv.iter().map(|(k, _)| k.as_str()).collect();
         for prefix in [
             "blob/",
@@ -276,7 +253,6 @@ fn browsing_and_page_text_records_read_and_rewrite_identically() {
             assert!(keys.iter().any(|k| k.starts_with(prefix)), "{prefix}");
         }
 
-        // Re-write with the same calls.
         let mut fresh = MemoryBackend::new();
         eidetic::bootstrap_browsing_schema(&mut fresh)
             .await

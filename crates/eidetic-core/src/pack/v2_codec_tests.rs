@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Declared-lens §3.1 metrics for the `mere.pack/2` header: byte-identity round
-//! trips, one refusal per RFC 8949 §4.2.1 requirement and per D5 rule, the
-//! field checks of §3.2's table, and known-answer digests under both functions.
-
 use std::collections::BTreeMap;
 
 use cbor_core::{DecodeOptions, Value};
@@ -81,7 +71,6 @@ fn hex(bytes: &[u8]) -> String {
 
 type Pairs = Vec<(Value<'static>, Value<'static>)>;
 
-/// Map entries written in the order given, sorted or not, unique or not.
 fn raw(pairs: &Pairs) -> Vec<u8> {
     let n = u8::try_from(pairs.len()).ok().filter(|n| *n < 24).unwrap();
     let mut out = vec![0xa0 + n];
@@ -92,8 +81,6 @@ fn raw(pairs: &Pairs) -> Vec<u8> {
     out
 }
 
-/// The fixture's top-level entries in wire order, read item by item, to
-/// tamper with.
 fn fixture_map() -> Pairs {
     let bytes = fixture().to_canonical().unwrap();
     assert!((0xa0..0xb8).contains(&bytes[0]), "a short map head");
@@ -133,7 +120,6 @@ fn a_header_round_trips_byte_identical() {
         bytes,
         "re-encoded bytes are equal"
     );
-    // Sets come back sorted; everything else as written.
     assert_eq!(
         decoded.credit, header.credit,
         "credit keeps the author's order"
@@ -179,7 +165,6 @@ fn set_order_does_not_change_the_bytes() {
     let mut grown = fixture();
     grown.provides = more.clone();
     let expected = grown.to_canonical().unwrap();
-    // Every permutation of the four provides, and every set reversed.
     let mut count = 0;
     permute(&mut more, 0, &mut |order| {
         let mut h = grown.clone();
@@ -208,8 +193,6 @@ fn permute<T: Clone>(items: &mut [T], k: usize, f: &mut impl FnMut(&[T])) {
     }
 }
 
-// ---- RFC 8949 §4.2.1 and D5 refusals, on a two-field probe -----------------
-
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Probe {
@@ -226,7 +209,6 @@ fn unhex(s: &str) -> Vec<u8> {
 
 #[test]
 fn probe_controls() {
-    // Positive control: the hand-written canonical bytes decode and re-encode.
     let canonical = unhex("a2616101626262816178");
     let probe: Probe = from_canonical(&canonical).unwrap();
     assert_eq!(
@@ -272,7 +254,6 @@ fn each_deterministic_encoding_rule_is_refused() {
         ("float", "a26161f93c00626262816178", |e| {
             matches!(e, Malformed(_))
         }),
-        // cbor-core's strict decoder refuses a repeated key (D209).
         ("duplicate key", "a3616101616101626262816178", |e| {
             *e == NotCanonical
         }),
@@ -295,7 +276,6 @@ fn each_deterministic_encoding_rule_is_refused() {
 fn the_encoder_refuses_what_the_profile_excludes() {
     let map = |k: Value<'static>, v: Value<'static>| Value::map([(k, v)]);
     let text = |s: &str| Value::from(s.to_string());
-    // Positive control: a plain text-keyed map encodes.
     assert_eq!(
         to_canonical(&map(text("a"), text("x"))),
         Ok(vec![0xa1, 0x61, 0x61, 0x61, 0x78])
@@ -304,7 +284,6 @@ fn the_encoder_refuses_what_the_profile_excludes() {
         to_canonical(&map(text("a"), Value::from(1.0))),
         Err(CanonicalError::Float)
     );
-    // serde carries no tags, so the one a value can reach is a bignum's.
     assert_eq!(
         to_canonical(&BTreeMap::from([("a", u128::MAX)])),
         Err(CanonicalError::Tag)
@@ -317,11 +296,7 @@ fn the_encoder_refuses_what_the_profile_excludes() {
         to_canonical(&map(Value::from(1), text("x"))),
         Err(CanonicalError::NonTextKey)
     );
-    // A repeated key cannot be built: a cbor-core map holds each key once,
-    // and the decoder refuses one on the wire (the rule table above).
 }
-
-// ---- the same refusals on a real header -------------------------------------
 
 #[test]
 fn header_level_refusals() {
@@ -471,11 +446,8 @@ fn field_refusals() {
     );
 }
 
-// ---- digests and pins -------------------------------------------------------
-
 #[test]
 fn digest_instrument_controls() {
-    // FIPS 180-2 B.1 and the BLAKE3 reference empty-input digest.
     assert_eq!(
         Hash::digest(HashFn::Sha256, b"abc").to_hex(),
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -513,18 +485,13 @@ fn known_answer_pack_digests() {
         !blake3.matches(&other.to_canonical().unwrap()),
         "another document"
     );
-    // The pin round-trips through the codec with its digest as a byte string.
     let pin_bytes = to_canonical(&sha256).unwrap();
     assert_eq!(from_canonical::<Pin>(&pin_bytes).unwrap(), sha256);
 }
 
-// Re-recorded 2026-11-13 when the fixture's vocabulary body became typed (L2);
-// the SHA-256 was cross-checked with Python's hashlib over the same bytes.
 const FIXTURE_LEN: usize = 898;
 const FIXTURE_BLAKE3: &str = "b57c9f8e24f8407275f6f74222cf232ef6fd75db6c71913e9c0ea80bd149c378";
 const FIXTURE_SHA256: &str = "144887bf0b85915c2aa5378d1a21786446b446649042fe09f3a164f7c5e346e7";
-
-// ---- the CDDL is the schema the encoder writes --------------------------------
 
 fn cddl_accepts(schema: &str, bytes: &[u8]) -> bool {
     cddl::validate_cbor_from_slice(schema, bytes, None).is_ok()
@@ -549,7 +516,6 @@ fn the_canonical_bytes_validate_against_the_cddl() {
         cddl_accepts(&pin_root, &to_canonical(&pin).unwrap()),
         "a pin"
     );
-    // Negative controls: the validator refuses what the schema excludes.
     let mut wrong_format = fixture_map();
     *entry(&mut wrong_format, "format") = Value::from("mere.pack/3");
     assert!(!cddl_accepts(PACK2_CDDL, &raw(&wrong_format)));

@@ -1,7 +1,6 @@
 [package]
 rust-version = "1.97.1"
 name = "chartulary"
-# Above 0.3.1 so consumers' `version = "0.3.1"` lower bounds still hold.
 version = "0.3.2"
 edition = "2024"
 description = "Transitional re-export of periplus, hodograph, quadstore and fieldbook under chartulary's old paths. Git-only; never published; removed when no consumer names it (portolan plan P4)."

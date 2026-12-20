@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The sealed request receipt: an integrity-bound envelope per capture request.
-
 use super::RECEIPT_PREFIX;
 use crate::PayloadSealer;
 use crate::capture::{CaptureError, DepositReceipt};
@@ -89,11 +81,6 @@ pub(crate) async fn read_receipt(
     Ok(Some(held.receipt))
 }
 
-/// Every sealed request receipt, in key order.
-///
-/// # Errors
-/// A [`CaptureError`] when the inventory or any receipt cannot be read or
-/// unsealed (a locked custody refuses the whole listing).
 pub async fn receipts(
     store: &mut dyn crate::Store,
     sealer: &dyn PayloadSealer,

@@ -1,21 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Shared replicated-space mechanics for signed peer domains.
-//!
-//! This crate owns muniment-backed operation storage, policy-before-insert
-//! processing, causal history, group encryption and retention. Domains keep
-//! their grammar, addressing, authorization and deterministic materialization.
-//! Murm's `murm-sync` crate owns live peer joining, receive drains and addresses.
-//!
-//! A domain supplies an [`OperationPolicy`] and, where it prunes history, a
-//! [`CheckpointAuthority`]. Stickleback never infers authority from transport
-//! access or visible membership: it supplies the erasure mechanics and calls
-//! the domain's gate.
-//!
 #![doc(html_root_url = "https://docs.rs/stickleback/0.4.0")]
 
 mod authority;
@@ -83,7 +65,6 @@ pub use object_stream::{
     MAX_OBJECT_STREAM_BYTES, MAX_OBJECT_STREAM_TIMEOUT, ObjectStreamError, ObjectStreamLimits,
     read_object, write_object,
 };
-/// Signed operation vocabulary shared with domain and network callers.
 pub use p2panda_core::Operation;
 pub use p2panda_encryption::data_scheme::GroupSecretId;
 pub use processor::{
@@ -105,8 +86,6 @@ pub use writer::{
     ListedWriter, PresentationFault, WriterUnlisted, listed_writer, operation_writer, presents,
 };
 
-/// Crate version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Lifecycle stage marker.
 pub const STAGE: &str = "pre-alpha";

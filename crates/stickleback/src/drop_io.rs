@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Operation export and staged native-drop import.
-//!
-//! The codec verifies the entire carrier before this module decodes operations.
-//! Import then preflights every operation for structural and domain admission,
-//! stages the verified records by semantic drop id, and commits operations,
-//! authorized retention effects, stage cleanup, and a receipt in one batch.
-
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
@@ -33,7 +20,6 @@ use crate::{
     DropReceipt, MunimentStore, OperationPolicy, OperationProcessor, ProcessError, ReceiptPeer,
 };
 
-/// Settings-controlled operation export selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DropExportProfile {
     pub include_operation_bodies: bool,
@@ -47,10 +33,6 @@ impl Default for DropExportProfile {
     }
 }
 
-/// Domain-owned decision for one retained operation.
-///
-/// The domain maps its privacy classes and profile settings into this small
-/// carrier-neutral vocabulary. Higher priorities are selected first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DropExportDecision {
     Omit,
@@ -58,7 +40,6 @@ pub enum DropExportDecision {
     Full { priority: u32 },
 }
 
-/// Privacy and priority authority for one export.
 pub trait DropExportSelector<E: Extensions> {
     fn select(&self, operation: &Operation<E>) -> DropExportDecision;
 }
@@ -73,10 +54,6 @@ impl<E: Extensions> DropExportSelector<E> for DropExportProfile {
     }
 }
 
-/// Settings-controlled semantic record budget.
-///
-/// This counts canonical record bytes. Carrier framing and protection overhead
-/// remain subject to [`DropLimits`] and the selected transport's own limit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DropExportBudget {
     pub max_selected_record_bytes: Option<u64>,
@@ -96,7 +73,6 @@ pub struct DropFileExportReport {
     pub selection: DropExportStats,
 }
 
-/// Per-drop operation import counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DropImportReport {
     pub drop_id: DropId,
@@ -107,7 +83,6 @@ pub struct DropImportReport {
     pub receipt_hit: bool,
 }
 
-/// One verified drop corpus left staged after a continuity or storage failure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StagedDrop {
     pub drop_id: DropId,
@@ -116,8 +91,6 @@ pub struct StagedDrop {
 
 static NEXT_EXPORT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
-// Keep the local marker schema stable. The semantic DropId remains in its key;
-// the portable peer statement adds that id only when it leaves this device.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct StoredDropReceipt {
     operation_records: u64,
@@ -162,7 +135,6 @@ struct AssembledContent {
     blobs: BTreeMap<[u8; 32], VerifiedBytes>,
 }
 
-/// Encode one p2panda operation as a native-drop record.
 pub fn operation_record<E: Extensions>(operation: &Operation<E>, include_body: bool) -> DropRecord {
     DropRecord::Operation {
         header: operation.header.encode(),
@@ -172,7 +144,6 @@ pub fn operation_record<E: Extensions>(operation: &Operation<E>, include_body: b
     }
 }
 
-/// Decode one operation record while retaining header-only carriage.
 pub fn decode_operation_record<E: Extensions>(
     record: &DropRecord,
 ) -> Result<Option<Operation<E>>, DropIoError> {
@@ -198,8 +169,6 @@ pub fn decode_operation_record<E: Extensions>(
     }))
 }
 
-/// Select every operation under one topic using the domain's configured body
-/// policy. Retained-frontier filtering has already happened in the store.
 pub async fn export_topic_operations<B, E, L>(
     store: &MunimentStore<B, E>,
     topic: &Topic,
@@ -220,8 +189,6 @@ where
     Ok(records)
 }
 
-/// Apply domain privacy and priority decisions, then fit selected records into
-/// the configured semantic byte budget.
 pub async fn export_topic_operations_selected<B, E, L, S>(
     store: &MunimentStore<B, E>,
     topic: &Topic,
@@ -284,8 +251,6 @@ where
     Ok((records, stats))
 }
 
-/// Verify a complete plaintext drop, preflight every operation, then apply the
-/// corpus through the same processor used by local authoring and LogSync.
 pub async fn import_plain_drop<B, E, P, R>(
     reader: R,
     limits: DropLimits,
@@ -301,7 +266,6 @@ where
     import_drop_records(read.id, records, processor).await
 }
 
-/// Import a plaintext/public drop file through the shared operation processor.
 pub async fn import_plain_drop_file<B, E, P>(
     path: impl AsRef<Path>,
     limits: DropLimits,
@@ -316,7 +280,6 @@ where
     import_plain_drop(BufReader::new(file), limits, processor).await
 }
 
-/// Protected counterpart of [`import_plain_drop`].
 pub async fn import_protected_drop<B, E, P, R, D>(
     reader: R,
     limits: DropLimits,
@@ -334,7 +297,6 @@ where
     import_drop_records(read.id, records, processor).await
 }
 
-/// Import a protected drop file through its suite and the shared processor.
 pub async fn import_protected_drop_file<B, E, P, D>(
     path: impl AsRef<Path>,
     limits: DropLimits,
@@ -351,9 +313,6 @@ where
     import_protected_drop(BufReader::new(file), limits, processor, protector).await
 }
 
-/// Import already integrity-verified native-drop records through the shared
-/// processor. Aggregate domains use this after admitting their own critical
-/// evidence records in dependency order.
 pub async fn import_drop_records<B, E, P>(
     drop_id: DropId,
     records: Vec<DropRecord>,
@@ -419,8 +378,6 @@ where
         }
     }
 
-    // Authorization and structural validity are all-or-nothing and happen
-    // before durable staging.
     for operation in &operations {
         processor.preflight(operation)?;
     }
@@ -432,9 +389,6 @@ where
             key: pending_payload_key(&payload_hash),
         });
     }
-    // Both maps are consumed here rather than borrowed: the assembled bytes have
-    // no further reader, so a retained payload moves into its pending write and a
-    // blob moves into its store write instead of being copied one last time.
     for (digest, bytes) in content.payloads {
         let payload_hash = Hash::from_bytes(digest);
         let (writes, attached) = processor

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Finding the family's checkouts: the directories under a family directory,
-//! or shallow clones of every `merely-made` repository.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -22,13 +16,10 @@ fn git_text(args: &[&str], dir: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&out).trim().to_string())
 }
 
-/// A checkout's `HEAD`.
 pub fn head(dir: &Path) -> Option<String> {
     git_text(&["rev-parse", "HEAD"], dir)
 }
 
-/// The family name of a checkout: its origin's `merely-made` name, else its
-/// directory name; `None` for an origin elsewhere.
 fn identify(dir: &Path) -> Option<String> {
     match git_text(&["config", "--get", "remote.origin.url"], dir).filter(|o| !o.is_empty()) {
         Some(origin) => scan::repo_of_url(&origin),
@@ -36,10 +27,6 @@ fn identify(dir: &Path) -> Option<String> {
     }
 }
 
-/// The checkouts directly under `family_dir`, by family name.
-///
-/// # Errors
-/// Two checkouts of one repository.
 pub fn local(family_dir: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
     let mut children: Vec<PathBuf> =
         std::fs::read_dir(family_dir).map_err(|e| format!("{}: {e}", py_path(family_dir)))?.flatten().map(|e| e.path()).collect();
@@ -63,14 +50,6 @@ pub fn local(family_dir: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
     Ok(repos)
 }
 
-/// Shallow-clones every unarchived `merely-made` repository (or those in
-/// `only`) into `workdir`, with its resolved notes when the remote has them.
-///
-/// # Errors
-/// `gh repo list` failing or printing something other than the listing.
-///
-/// # Panics
-/// A clone worker panicking while it holds the results lock.
 pub fn remote(workdir: &Path, only: &BTreeSet<String>) -> Result<BTreeMap<String, PathBuf>, String> {
     let listing = Command::new("gh")
         .args(["repo", "list", ORG, "--limit", "300", "--no-archived", "--json", "name"])
@@ -128,7 +107,6 @@ fn clone(workdir: &Path, name: &str) -> std::io::Result<Output> {
         .stdin(Stdio::null())
         .output()?;
     if out.status.success() {
-        // A clone carries no notes; a remote without any is not an error.
         let notes = format!("refs/notes/{REF}:refs/notes/{REF}");
         let mut cmd = Command::new("git");
         let _ = elsewhere(&mut cmd)

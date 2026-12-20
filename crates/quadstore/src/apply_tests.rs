@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `QuadIndex::apply` against `QuadIndex::build` over the same final rows.
-
 use std::collections::HashSet;
 
 use super::tests::{ABSENT, NAMED, Pattern, Rng, bind, dataset, id};
@@ -13,8 +5,6 @@ use super::{Quad, QuadIndex, QuadMeta, TermId, View};
 
 type Row = (Quad, QuadMeta);
 
-/// The rows `apply` should leave: removals dropped, asserts added, then each
-/// withdrawal turns its held row (if any) into the withdrawn one.
 fn model(rows: &mut HashSet<Row>, asserted: &[Row], withdrawn: &[Row], removed: &[Row]) {
     for row in removed {
         rows.remove(row);
@@ -33,8 +23,6 @@ fn pattern(index: &QuadIndex, (s, p, o, g): Pattern, view: View) -> Vec<Row> {
         .collect()
 }
 
-/// Every bound shape over every probe, both views, in yield order; then the
-/// graph listings and the row count.
 fn assert_same(incremental: &QuadIndex, rows: &HashSet<Row>, probes: &[Quad], context: &str) {
     let oracle = QuadIndex::build(rows.iter().copied());
     for view in [View::Live, View::History] {
@@ -68,7 +56,6 @@ fn assert_same(incremental: &QuadIndex, rows: &HashSet<Row>, probes: &[Quad], co
     }
 }
 
-/// A row over a small id space, so asserts repeat and withdrawals hit.
 fn small_row(rng: &mut Rng) -> Row {
     let graph = match rng.next(4) {
         0 => TermId::DEFAULT_GRAPH,
@@ -109,8 +96,6 @@ fn small_probes() -> Vec<Quad> {
     probes
 }
 
-/// Random batches of asserts and withdrawals, from an empty index and from a
-/// built one, checked against a rebuild after every batch.
 #[test]
 fn random_edit_sequences_match_a_rebuild() {
     let probes = small_probes();
@@ -131,7 +116,6 @@ fn random_edit_sequences_match_a_rebuild() {
             let asserted: Vec<Row> = (0..rng.next(5)).map(|_| small_row(&mut rng)).collect();
             let mut withdrawn: Vec<Row> = (0..rng.next(4)).map(|_| small_row(&mut rng)).collect();
             let mut removed: Vec<Row> = (0..rng.next(3)).map(|_| small_row(&mut rng)).collect();
-            // Most withdrawals and removals name a row that is there.
             let present: Vec<Row> = rows.iter().copied().collect();
             if !present.is_empty() {
                 for _ in 0..rng.next(4) {
@@ -148,8 +132,6 @@ fn random_edit_sequences_match_a_rebuild() {
     }
 }
 
-/// The P1 dataset with duplicates and a withdrawn-only graph, edited in place
-/// and read through the sixteen shapes as the P1 tests read it.
 #[test]
 fn a_large_index_edited_in_place_matches_a_rebuild() {
     let start = dataset(3_000, 40);
@@ -190,7 +172,6 @@ fn withdrawing_onto_an_existing_withdrawn_row_drops_the_duplicate() {
     let seen: Vec<_> = index.pattern(None, None, None, None, View::History).collect();
     assert_eq!(seen, [(&quad, &gone)]);
 
-    // A withdrawn-only named graph leaves the live listing and stays in history.
     let graph = id(NAMED[0]);
     let named = Quad { graph, ..quad };
     index.apply([(named, QuadMeta::HELD)], [], []);
@@ -209,7 +190,6 @@ fn removing_rows_tombstones_them_until_a_rebuild() {
     };
     let b = Quad { object: id(4), ..a };
     let mut index = QuadIndex::build([(a, QuadMeta::HELD), (b, QuadMeta::HELD)]);
-    // An absent row, or one differing only in `held`, removes nothing.
     let gone = QuadMeta {
         held: false,
         ..QuadMeta::HELD
@@ -225,7 +205,6 @@ fn removing_rows_tombstones_them_until_a_rebuild() {
     assert!(!index.contains_graph(graph, View::History));
     assert_eq!(index.pattern(None, None, None, None, View::History).count(), 0);
 
-    // Removed then asserted again in one batch: present.
     index.apply([(a, QuadMeta::HELD)], [], [(a, QuadMeta::HELD)]);
     assert_eq!((index.len(), index.tombstones()), (1, 2));
     assert_eq!(index.pattern(Some(id(1)), None, None, None, View::Live).count(), 1);

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl Inner {
@@ -43,7 +37,6 @@ impl Inner {
     }
 
     pub(super) fn recover(&self) -> Result<(), StoreError> {
-        // Staged but never renamed into place: its batch was never begun.
         remove_if_present(&self.root.join(REDO_STAGING_FILE))?;
         let redo = self.root.join(REDO_FILE);
         let bytes = match fs::read(&redo) {
@@ -84,13 +77,11 @@ impl Inner {
         }
     }
 
-    /// Every key beginning with `prefix`, in no particular order.
     pub(super) fn keys(
         &self,
         logs: &mut LogCache,
         prefix: &str,
     ) -> Result<Vec<String>, StoreError> {
-        // Walk only below the deepest directory the prefix spells out.
         let dir = prefix.rfind('/').map_or("", |at| &prefix[..at]);
         let mut keys = Vec::new();
         if dir
@@ -121,7 +112,6 @@ impl Inner {
         for entry in fs::read_dir(dir).map_err(|error| io_error(dir, error))? {
             let entry = entry.map_err(|error| io_error(dir, error))?;
             let name = entry.file_name();
-            // A name that is not UTF-8, or that the store reserves, is no key.
             let Some(name) = name.to_str() else { continue };
             if name.starts_with(RESERVED) {
                 continue;
@@ -155,8 +145,6 @@ impl Inner {
         Ok(())
     }
 
-    /// Refuse a path whose place on disk is taken: an ancestor that is a file,
-    /// or the path itself a directory.
     pub(super) fn check_placeable(&self, path: &Path) -> Result<(), StoreError> {
         let taken = |path: &Path| {
             StoreError::Backend(format!(
@@ -180,8 +168,6 @@ impl Inner {
         Ok(())
     }
 
-    /// Work out a batch's effect on every file it touches, refusing it before
-    /// anything is written if any part is invalid.
     pub(super) fn effects(
         &self,
         logs: &mut LogCache,
@@ -264,7 +250,6 @@ impl Inner {
             .filter(|(seq, _)| **seq >= len)
             .filter_map(|(seq, value)| Some((*seq, value.as_ref()?)))
             .collect();
-        // Everything from `keep` on must go, and nothing may follow it.
         if removed != len - keep || (keep < len && !appended.is_empty()) {
             return Err(hole());
         }
@@ -403,7 +388,6 @@ impl Inner {
         Ok(())
     }
 
-    /// Apply `ops` all together. Called with the write lock held.
     pub(super) fn apply(&self, state: &mut State, ops: &[WriteOp]) -> Result<(), StoreError> {
         let effects = self.effects(&mut state.logs, ops)?;
         if !effects.needs_redo() {
@@ -430,9 +414,6 @@ impl Inner {
     }
 }
 
-/// The first planned path strictly inside `path`. Paths order by component, so
-/// a path's descendants sort together right after it (`x`, `x/y`, `x.z`) and
-/// the first key past it answers, instead of a scan of every planned path.
 fn first_inside<'a, V>(map: &'a BTreeMap<PathBuf, V>, path: &Path) -> Option<&'a PathBuf> {
     use std::ops::Bound::{Excluded, Unbounded};
     map.range::<Path, _>((Excluded(path), Unbounded))

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::BTreeMap;
 
 use super::{
@@ -68,10 +62,6 @@ struct Peer {
     cursor: Option<ObjectDigest>,
 }
 
-/// Bounded peer metadata. IDs must already be authenticated and separately
-/// authorized by the caller for inventory access. The caller supplies monotonic
-/// time and may forget a peer on session/incarnation change. No discovery or
-/// membership authority is inferred here.
 pub struct PeerInventories {
     namespace: Namespace,
     max_peers: usize,
@@ -118,8 +108,6 @@ impl PeerInventories {
         Ok(())
     }
 
-    /// Accept one bounded decoded message. A failed page leaves prior peer state
-    /// intact. Duplicated pages are idempotent; mixed snapshots cannot complete.
     pub fn observe(
         &mut self,
         peer: PeerId,
@@ -207,9 +195,6 @@ impl PeerInventories {
         Ok(observation)
     }
 
-    /// Advisory offers only. The caller rechecks retained availability/expiry,
-    /// reserves ingress/session capacity, retrieves the exact bytes, and verifies
-    /// their digest at completion before invoking its existing admission owner.
     pub fn offers(
         &mut self,
         inventory: &Inventory,

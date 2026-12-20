@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The upstream's `[patch.crates-io]` table: finding its checkout by git URL,
-//! reading its root manifest at `origin/<branch>`, and choosing the rows.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -11,7 +5,6 @@ use crate::cycles::tree::{self, Toml};
 use crate::resolved::{elsewhere, git_out};
 use crate::text::py_path;
 
-/// One patch row: the crate and its string fields, in the upstream's order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     pub name: String,
@@ -19,19 +12,16 @@ pub struct Row {
 }
 
 impl Row {
-    /// The row's `git` URL.
     pub fn git(&self) -> &str {
         self.fields.iter().find(|(k, _)| k == "git").map_or("", |(_, v)| v.as_str())
     }
 
-    /// The row as one TOML line, without a line ending.
     pub fn line(&self) -> String {
         let body: Vec<String> = self.fields.iter().map(|(k, v)| format!("{k} = {}", basic(v))).collect();
         format!("{} = {{ {} }}", self.name, body.join(", "))
     }
 }
 
-/// A TOML basic string.
 pub fn basic(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
@@ -46,10 +36,8 @@ pub fn basic(s: &str) -> String {
     out
 }
 
-/// Which upstream rows a consumer carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Rule {
-    /// Rows whose `git` URL starts with this prefix: the fork owner's.
     ForkPrefix(String),
 }
 
@@ -61,11 +49,6 @@ impl Rule {
     }
 }
 
-/// The rows of a manifest's `[patch.crates-io]` that `rule` carries.
-///
-/// # Errors
-/// Text that is not TOML, or a carried row that is not a table of strings
-/// with a `git` URL, or that names `rev` or `tag`: rows follow branches.
 pub fn select(manifest: &str, rule: &Rule) -> Result<Vec<Row>, String> {
     let data = tree::parse(manifest)?;
     let Some(table) = data.get("patch").and_then(|p| p.get("crates-io")).and_then(Toml::as_table) else {
@@ -98,8 +81,6 @@ pub fn select(manifest: &str, rule: &Rule) -> Result<Vec<Row>, String> {
     Ok(rows)
 }
 
-/// A git URL reduced to `host/owner/name`, lowercased, so the https, ssh and
-/// scp forms and a trailing `.git` or `/` compare equal.
 pub fn normalize(url: &str) -> String {
     let mut u = url.trim().to_lowercase();
     if let Some(rest) = u.strip_prefix("git+") {
@@ -119,8 +100,6 @@ pub fn normalize(url: &str) -> String {
     u.strip_suffix(".git").unwrap_or(u).trim_end_matches('/').to_string()
 }
 
-/// The family directory when none is named: the parent of the main working
-/// tree, so a linked worktree finds the same siblings as its main checkout.
 pub fn default_family_dir() -> Option<PathBuf> {
     let common = git_out(&["rev-parse", "--path-format=absolute", "--git-common-dir"], None)?;
     let common = PathBuf::from(String::from_utf8(common).ok()?.trim_end_matches(['\n', '\r']));
@@ -132,10 +111,6 @@ pub fn default_family_dir() -> Option<PathBuf> {
     main.parent().map(Path::to_path_buf)
 }
 
-/// The one checkout directly under `family_dir` whose origin is `url`.
-///
-/// # Errors
-/// An unreadable directory, no such checkout, or two.
 pub fn find(family_dir: &Path, url: &str) -> Result<PathBuf, String> {
     let want = normalize(url);
     let mut found: Vec<PathBuf> = Vec::new();
@@ -156,20 +131,12 @@ pub fn find(family_dir: &Path, url: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// The root `Cargo.toml` of `checkout` at `rev`.
-///
-/// # Errors
-/// The revision or the file is missing, or the text is not UTF-8.
 pub fn manifest_at(checkout: &Path, rev: &str) -> Result<String, String> {
     let out = git_out(&["show", &format!("{rev}:Cargo.toml")], Some(checkout))
         .ok_or_else(|| format!("{}: no Cargo.toml at {rev}; fetch it", py_path(checkout)))?;
     String::from_utf8(out).map_err(|e| format!("{}: Cargo.toml at {rev}: {e}", py_path(checkout)))
 }
 
-/// The upstream's root manifest from a shallow clone of `branch`, in `dir`.
-///
-/// # Errors
-/// The clone failing.
 pub fn remote(url: &str, branch: &str, dir: &Path) -> Result<String, String> {
     let mut cmd = Command::new("git");
     let out = elsewhere(&mut cmd)

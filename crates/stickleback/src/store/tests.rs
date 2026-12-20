@@ -1,18 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use muniment::MemoryBackend;
 use p2panda_core::{AnyOperation, Body, Header, Operation, SigningKey};
 
 type Ext = ();
 
-/// Compile-time proof the adapter meets `LogSync`'s store bound: the two sync
-/// traits it reconciles against, plus `Clone + Send + 'static` over a real
-/// backend. If any part regresses, this stops compiling.
 fn _log_sync_ready<S>()
 where
     S: LogStore<AnyOperation, VerifyingKey, u64, u32, Hash>
@@ -28,7 +19,6 @@ fn _assert_ready() {
     _log_sync_ready::<MunimentStore<MemoryBackend, Ext>>();
 }
 
-/// A signed operation for one author's log at `seq`, chained onto `backlink`.
 fn make_op(sk: &SigningKey, seq: u32, backlink: Option<Hash>, payload: &[u8]) -> Operation<Ext> {
     let body = Body::from_bytes(payload);
     let header = Header::<Ext>::builder()
@@ -71,7 +61,6 @@ fn round_trips_and_orders_a_log() {
         let op0 = make_op(&sk, 0, None, b"zero");
         let op1 = make_op(&sk, 1, Some(op0.hash), b"one");
 
-        // Insert-or-ignore: the first insert takes, the repeat is a no-op.
         assert!(
             store
                 .insert_operation_tx(&op0.hash, &op0, &log_id)
@@ -91,14 +80,12 @@ fn round_trips_and_orders_a_log() {
                 .unwrap()
         );
 
-        // OperationStore: fetch by id round-trips header and body.
         let got = store.get_operation(&op0.hash).await.unwrap().unwrap();
         assert_eq!(got.hash, op0.hash);
         assert_eq!(got.body.unwrap().to_bytes(), b"zero");
         assert!(store.has_operation(&op1.hash).await.unwrap());
         assert!(!store.has_operation(&Hash::digest(b"absent")).await.unwrap());
 
-        // LogStore: latest is the highest seq; entries return in seq order.
         let latest = store
             .get_latest_entry(&author, &log_id)
             .await
@@ -114,7 +101,6 @@ fn round_trips_and_orders_a_log() {
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].0.hash, op0.hash);
         assert_eq!(entries[1].0.hash, op1.hash);
-        // The second tuple element is the encoded header.
         assert_eq!(entries[0].1, op0.header.encode());
 
         let heights = <MunimentStore<MemoryBackend, Ext> as LogStore<
@@ -141,7 +127,6 @@ fn round_trips_and_orders_a_log() {
         .unwrap();
         assert_eq!(count, 2);
 
-        // Range: after seq 0 leaves only op1.
         let tail = store
             .get_log_entries(&author, &log_id, Some(0), None)
             .await
@@ -188,7 +173,6 @@ fn prunes_below_a_sequence() {
             store.insert_operation_tx(&op.hash, op, &log_id).await.unwrap();
         }
 
-        // Prune below seq 2: op0 and op1 go, op2 stays.
         let pruned = <MunimentStore<MemoryBackend, Ext> as LogStore<
             Operation<Ext>,
             VerifyingKey,

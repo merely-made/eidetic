@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Content-addressed immutable blobs.
-//!
-//! A blob is stored under the blake3 hash of its bytes, so identical content is
-//! stored once and every reference is by hash. This is the strophe-media,
-//! eidetic-codicil pattern: immutable chunks that never change in place. A new
-//! version is new bytes with a new hash, never a mutation of the old.
-
 use serde::{Deserialize, Serialize};
 
 use crate::backend::Backend;
@@ -18,35 +5,26 @@ use crate::error::StoreError;
 
 const BLOB_PREFIX: &str = "blob/";
 
-/// A blake3 content hash. Stable: the same bytes always hash the same, on every
-/// platform.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Hash([u8; 32]);
 
 impl Hash {
-    /// Hash `bytes`.
     pub fn of(bytes: &[u8]) -> Self {
         Self(*blake3::hash(bytes).as_bytes())
     }
 
-    /// Adopt 32 bytes that are already a blake3 hash — a content address that
-    /// arrived from elsewhere (a signed manifest, a peer's index) rather than
-    /// from hashing local bytes.
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(bytes)
     }
 
-    /// The 32 raw hash bytes.
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
 
-    /// The lowercase hex form (64 chars).
     pub fn to_hex(&self) -> String {
         blake3::Hash::from_bytes(self.0).to_hex().to_string()
     }
 
-    /// Parse a hex form back into a hash, or `None` if it is not 64 hex chars.
     pub fn from_hex(s: &str) -> Option<Self> {
         blake3::Hash::from_hex(s).ok().map(|h| Self(*h.as_bytes()))
     }
@@ -64,36 +42,29 @@ impl std::fmt::Display for Hash {
     }
 }
 
-/// Content-addressed immutable blob storage over a [`Backend`].
 pub struct BlobStore<B> {
     backend: B,
 }
 
 impl<B: Backend> BlobStore<B> {
-    /// Wrap a backend.
     pub fn new(backend: B) -> Self {
         Self { backend }
     }
 
-    /// The backend this store writes through.
     pub fn backend(&self) -> &B {
         &self.backend
     }
 
-    /// Store `bytes`, returning their content hash. Idempotent: the same bytes
-    /// yield the same hash and an identical write.
     pub async fn put(&self, bytes: &[u8]) -> Result<Hash, StoreError> {
         let hash = Hash::of(bytes);
         self.backend.put(&key(&hash), bytes).await?;
         Ok(hash)
     }
 
-    /// Fetch the bytes for `hash`, or `None` if absent.
     pub async fn get(&self, hash: &Hash) -> Result<Option<Vec<u8>>, StoreError> {
         self.backend.get(&key(hash)).await
     }
 
-    /// Whether a blob for `hash` is present.
     pub async fn has(&self, hash: &Hash) -> Result<bool, StoreError> {
         Ok(self.backend.get(&key(hash)).await?.is_some())
     }

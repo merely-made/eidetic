@@ -1,57 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! stemma — an owner-scoped lineage model: the descent of entries through
-//! branching visits.
-//!
-//! A stemma (as in *stemma codicum*, the family tree of manuscript copies) is a
-//! record of descent. This crate is that record for a graph's content: which
-//! things were engaged, in what order, branching where history diverged, shared
-//! across the cursors that walked them. It is periplus's lineage layer (until
-//! 2026-11-12, `chartulary::stemma`), a projection over the edit spine and never
-//! a second store.
-//!
-//! - [`Entry`](EntryRecord) is the deduplicated content-identity layer; many
-//!   visits can resolve to one entry.
-//! - [`Visit`](VisitRecord) is a concrete, persisted occurrence with a parent and
-//!   zero or more children: the branching unit.
-//! - [`Owner`](OwnerRecord) is a cursor-bearing actor (a view, a session) that
-//!   tracks an origin and a current visit and owns a set of visits.
-//! - [`EdgeView`] is a derived projection over visit parentage.
-//!
-//! One structural authority: **visits own the tree; edges are projected from
-//! visits, never stored separately.** The model is generic over the entry key
-//! `K`, the entry payload `E`, the owner identity `O`, and the per-visit context
-//! `X`. The one browser-flavored remnant of its origin is [`TransitionKind`],
-//! whose variants name navigation events; generalizing it (to a type parameter or
-//! a neutral vocabulary) is the open naming decision for this crate.
-//!
-//! ## Temporal-integrity contract (R0 invariant)
-//!
-//! Three invariants, embodied by the types and named so they hold as the model
-//! grows. Per the substrate plan these become the contract of the whole graph
-//! spine, not lineage's alone:
-//!
-//! 1. **Temporal-integrity** — a [`VisitRecord`] is an append-only occurrence;
-//!    the past is never rewritten. Diverging (going back, then forward to a
-//!    different child) *branches*, spawning new visits; it does not edit prior
-//!    ones.
-//! 2. **Replay-isolation** — deriving a projection or replaying lineage *reads*
-//!    visits; it never mutates the tree. Re-deriving a past view is a pure read.
-//! 3. **Shared-projection** — [`EdgeView`] (and any derived view) is a projection
-//!    over the single visit authority, never a second store.
-//!
-//! ## Credit
-//!
-//! The Entry / Visit / Owner data model is adapted from Atlas Engineer's
-//! [`history-tree`](https://github.com/atlas-engineer/history-tree) (Common Lisp,
-//! BSD-3-Clause), written for the Nyxt browser. This is an independent Rust
-//! reimplementation against the same abstract data model; no `history-tree`
-//! source was translated. The conceptual debt is real and acknowledged.
-
 use serde::{Deserialize, Serialize};
 use slotmap::{SlotMap, new_key_type};
 use std::collections::{HashMap, HashSet};
@@ -115,26 +61,6 @@ pub enum EntryPrivacy {
     Serialize,
     Deserialize,
 )]
-/// How an owner *moved* to a visit: navigation vocabulary.
-///
-/// Generalizing this is the module doc's declared open decision. Two findings
-/// from 2026-07-26, weighing woodshed's practice history against this crate:
-///
-/// 1. **If it is generalized, make it a type parameter**, the first option the
-///    module doc lists — not an open `Open { kind: String }` tail. A parameter
-///    keeps `Copy`, `Hash`, and the rkyv derives per instantiation, which
-///    `AggregatedEntryEdgeView`'s `HashMap<TransitionKind, u64>` key and the
-///    `visit.inbound.map(|r| r.kind)` reads all rely on; a `String` variant
-///    costs every one of them. Mere's consumers would instantiate the browser
-///    vocabulary and read exactly as they do now.
-/// 2. **An app's engagement kinds are not a reason to do it.** These variants
-///    answer "how did you get here", and `eidetic-core` maps them one-to-one
-///    onto a browsing `TraceTransition`. Woodshed's previewed / staged /
-///    rehearsed / completed answer "what did you do with it", which is a
-///    different question — and the slot for it already exists: the generic
-///    per-visit `context: X` on [`VisitRecord`], typed, aggregated over
-///    [`Stemma::edge_views`] when the built-in per-kind counts do not fit. So
-///    that consumer pull does not reach this enum.
 pub enum TransitionKind {
     LinkClick,
     UrlTyped,

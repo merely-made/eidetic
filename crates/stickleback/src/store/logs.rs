@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl<B, E, L> LogStore<Operation<E>, VerifyingKey, L, u32, Hash> for MunimentStore<B, E>
@@ -141,9 +135,6 @@ where
     }
 }
 
-/// Any-operation view required by p2panda-net 0.7.3's LogSync. The typed
-/// implementation above remains for domain readers that need their extension
-/// type; both views decode the same stored header/body bytes.
 impl<B, E, L> LogStore<AnyOperation, VerifyingKey, L, u32, Hash> for MunimentStore<B, E>
 where
     B: Backend + Clone + Send + 'static,

@@ -1,12 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! A TOML document with its tables in document order, as `tomllib` gives it.
-//! The `toml` crate sorts keys; its spans give the order back.
-
 use toml::de::{DeTable, DeValue};
 
-/// A TOML value; a table is its entries in document order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Toml {
     Str(String),
@@ -18,10 +11,6 @@ pub enum Toml {
     Table(Vec<(String, Toml)>),
 }
 
-/// Parses a document.
-///
-/// # Errors
-/// Text that is not TOML.
 pub fn parse(text: &str) -> Result<Toml, String> {
     let doc = DeTable::parse(text).map_err(|e| e.to_string().trim_end().to_string())?;
     Ok(table(doc.get_ref()))
@@ -47,7 +36,6 @@ fn value(v: &DeValue<'_>) -> Toml {
 }
 
 impl Toml {
-    /// A table entry.
     pub fn get(&self, key: &str) -> Option<&Toml> {
         self.as_table()?.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
@@ -64,7 +52,6 @@ impl Toml {
         if let Toml::Str(s) = self { Some(s) } else { None }
     }
 
-    /// Python's truth value.
     pub fn truthy(&self) -> bool {
         match self {
             Toml::Str(s) => !s.is_empty(),
@@ -77,7 +64,6 @@ impl Toml {
         }
     }
 
-    /// Python's `str(value)`.
     pub fn py_str(&self) -> String {
         match self {
             Toml::Str(s) | Toml::Datetime(s) => s.clone(),
@@ -85,7 +71,6 @@ impl Toml {
         }
     }
 
-    /// Python's `repr(value)`, for messages that print a whole entry.
     pub fn py_repr(&self) -> String {
         match self {
             Toml::Str(s) => repr_str(s),

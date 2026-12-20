@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Times `QuadIndex::apply` against `QuadIndex::build` on a chain-shaped
-//! dataset (8 rows per node). Release only: `cargo run --release -p
-//! quadstore --example quads_apply [nodes]` (default 100,000 = 800k rows).
-
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
@@ -31,7 +21,6 @@ impl Ids {
     }
 }
 
-/// Node `k`'s id; predicates and graphs sit above the nodes.
 fn node(k: u32) -> TermId {
     id(1 + k)
 }
@@ -44,8 +33,6 @@ fn graph(nodes: u32, k: u32) -> TermId {
     id(nodes + 1 + PREDICATES + k % GRAPHS)
 }
 
-/// One statement from `from` to `to` and its reifier rows: eight rows, the
-/// shape one asserted statement projects to.
 fn statement(nodes: u32, ids: &mut Ids, from: u32, to: u32) -> Vec<(Quad, QuadMeta)> {
     let g = graph(nodes, from);
     let mut rows = vec![(
@@ -136,7 +123,6 @@ fn main() {
     }
     println!("withdraw one statement (8 rows flipped): median {:.4} ms", median(withdraws));
 
-    // Mere's withdrawal shape: the held rows are removed and history rows arrive.
     let mut mixed = Vec::new();
     for _ in 0..101 {
         let held = next_edit(&mut ids);

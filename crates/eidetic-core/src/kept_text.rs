@@ -1,22 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Page text the person chose to keep, recorded into Eidetic's page-text store.
-//!
-//! The extension's optional "Keep page text" control extracts readable text
-//! from pages the person loads, bounds it, and queues it beside the visit
-//! queue; the writer view hands each delivery here. Records are exactly
-//! `eidetic::PageTextStore`'s: the text blob at `blob/<blake3 of text>`, the
-//! current-address slot at `page-text/<blake3 of the canonical URL>`, and the
-//! version reference at `resource-capture/<resource id>/page-text/<blake3>`
-//! (`ResourceCaptureStore`). The version *is* the BLAKE3 of the text, so
-//! re-keeping an unchanged page writes nothing and a changed page adds a
-//! version. Nothing here fetches a destination; the text arrives from the page
-//! the person already loaded.
-
 use std::collections::BTreeSet;
 
 use crate::PageTextStore;
@@ -24,14 +5,10 @@ use muniment::Backend;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-/// The most text one page may keep, whatever the extension asked for.
 pub const MAX_KEPT_BYTES: usize = 256 * 1024;
-/// The extension's default per-page bound.
 pub const DEFAULT_KEPT_BYTES: usize = 128 * 1024;
-/// Pages accepted from one delivery; the extension sends fewer.
 pub const MAX_PAGES_PER_DELIVERY: usize = 32;
 
-/// The person's keep-text settings as the extension last saved them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeepTextPolicy {
@@ -42,7 +19,6 @@ pub struct KeepTextPolicy {
     pub excluded_origins: BTreeSet<String>,
 }
 
-/// One loaded page's extracted text.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeptPage {
@@ -53,7 +29,6 @@ pub struct KeptPage {
     pub private: bool,
 }
 
-/// A delivery of kept pages with the policy they were queued under.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeptBatch {
@@ -61,7 +36,6 @@ pub struct KeptBatch {
     pub pages: Vec<KeptPage>,
 }
 
-/// Why a page's text was not kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeptRefusal {
     Disabled,
@@ -73,8 +47,6 @@ pub enum KeptRefusal {
     Excess,
 }
 
-/// What a delivery did. `error` is a store failure (quota included): the
-/// pages stay queued and a retry is safe because recording is idempotent.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeptSummary {
     pub active: bool,
@@ -84,55 +56,34 @@ pub struct KeptSummary {
     pub error: Option<String>,
 }
 
-/// Keeping page text natively: the resident's two owner-checked intents on a
-/// mere's attached graph session. The store belongs to the reservoir, so the
-/// native capture never opens it; it sends the text it extracted and the
-/// resident writes it through [`record_kept_pages`] if the mere's own setting
-/// is on and its custody allows (`pandect::RetainedText`).
 pub const KEEP_PAGES_INTENT: &str = "retained.keep/v1";
-/// Change the mere's "Keep page text" setting. Off until a person turns it on.
 pub const KEEP_SETTING_INTENT: &str = "retained.setting/v1";
 
-/// The payload of [`KEEP_PAGES_INTENT`]. The resident stamps its own clock.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeepPagesV1 {
     pub pages: Vec<KeptPage>,
-    /// How each page was acquired, when it was fetched natively on a person's
-    /// request. The extension's pages arrive without one.
     #[serde(default)]
     pub fetches: Vec<FetchRecordV1>,
 }
 
-/// The record of one explicit fetch: the typed address, what answered, and
-/// what was kept of it. One address, fetched once, on the person's action;
-/// no link is followed.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FetchRecordV1 {
-    /// The address the person typed.
     pub requested: String,
-    /// The address after redirects, which is the page's identity.
     pub final_url: String,
-    /// Milliseconds since the epoch when the viewer fetched it.
     pub fetched_at_ms: u64,
-    /// The HTTP status of the answer that was kept (a non-success answer is
-    /// refused before any record exists).
     pub status: u16,
     pub content_type: Option<String>,
-    /// Bytes of HTML read.
     pub html_bytes: u64,
-    /// Bytes of text kept, and their BLAKE3 hex (the version).
     pub text_bytes: u64,
     pub text_version: String,
 }
 
-/// The version of a kept text: its BLAKE3 hex.
 pub fn text_version(text: &str) -> String {
     crate::Hash::of(text.as_bytes()).to_hex()
 }
 
-/// Where fetch records live in the retained store: by final address, then time.
 pub fn fetch_record_key(final_url: &str, fetched_at_ms: u64) -> String {
     format!(
         "retained-text/fetch/v1/{}/{fetched_at_ms}",
@@ -140,7 +91,6 @@ pub fn fetch_record_key(final_url: &str, fetched_at_ms: u64) -> String {
     )
 }
 
-/// The payload of [`KEEP_SETTING_INTENT`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeepSettingV1 {
@@ -152,7 +102,6 @@ pub struct KeepSettingV1 {
 }
 
 impl KeptRefusal {
-    /// What to tell the person.
     pub fn reason(self) -> &'static str {
         match self {
             Self::Disabled => "Keep page text is off for this mere.",
@@ -166,7 +115,6 @@ impl KeptRefusal {
     }
 }
 
-/// Whether `page` may be kept under `policy`.
 pub fn judge(policy: &KeepTextPolicy, page: &KeptPage) -> Result<(), KeptRefusal> {
     if !policy.enabled {
         return Err(KeptRefusal::Disabled);
@@ -197,8 +145,6 @@ pub fn judge(policy: &KeepTextPolicy, page: &KeptPage) -> Result<(), KeptRefusal
     Ok(())
 }
 
-/// Record a delivery into `PageTextStore` over `backend`. A store error stops
-/// the delivery and is reported in the summary; earlier pages stay recorded.
 pub async fn record_kept_pages<B: Backend + Clone>(backend: &B, batch: &KeptBatch) -> KeptSummary {
     let mut summary = KeptSummary {
         active: batch.policy.enabled,
@@ -236,7 +182,6 @@ pub async fn record_kept_pages<B: Backend + Clone>(backend: &B, batch: &KeptBatc
     summary
 }
 
-/// Forget the kept text for `url`, with the history for it.
 pub async fn forget_kept_text<B: Backend + Clone>(backend: &B, url: &str) -> Result<(), String> {
     PageTextStore::new(backend.clone())
         .forget(url)

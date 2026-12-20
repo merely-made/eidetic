@@ -30,8 +30,6 @@ features = [
     "serde",
 ]
 
-# Field and coupling ids (from numen, Mere engine-split D49): random ids are
-# native-only; wasm hosts mint ids from a host-supplied UUID.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies.uuid]
 version = "1"
 features = [

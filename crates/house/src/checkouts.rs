@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house checkouts prune`: cargo's git checkouts last written over 48 hours
-//! ago are deleted, except the three newest of each repository (long-runs
-//! D19). With no locks every family commit a build resolves leaves a full
-//! copy, and cargo's own collection waits months. The post-commit
-//! `house resolved record` starts the same prune in the background at most
-//! once a day (D23).
-//!
-//! A copy is `<cargo home>/git/checkouts/<repo>-<hash>/<rev>`, dated by its
-//! directory's last write, which is cargo writing `.cargo-ok` when the
-//! checkout completes. A deleted copy is checked out again from `git/db` by
-//! the next build that names it.
-
 use std::fs::OpenOptions;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -23,46 +8,29 @@ use crate::args::Options;
 
 const USAGE: &str = "usage: house checkouts prune [--cargo-home DIR] [--dry-run]";
 
-/// Copies kept per repository whatever their age.
 pub const KEEP: usize = 3;
-/// Copies last written longer ago than this go.
 pub const MAX_AGE: Duration = Duration::from_secs(48 * 3600);
-/// The daily prune runs when its stamp is older than this.
 pub const DAILY: Duration = Duration::from_secs(24 * 3600);
-/// In the cargo home: last written when a daily prune was claimed.
 pub const STAMP: &str = ".house-checkouts-pruned";
-/// In the cargo home: held while a claim reads and writes the stamp.
 pub const LOCK: &str = ".house-checkouts-pruned.lock";
-/// In the cargo home: the last daily prune's report.
 pub const LOG: &str = ".house-checkouts-pruned.log";
-/// A claim holds the lock for microseconds; an older lock is a crash's.
 const STALE_LOCK: Duration = Duration::from_secs(600);
-/// Cargo's mark of a complete checkout.
 const READY: &str = ".cargo-ok";
 
-/// One checkout copy and when it was last written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Checkout {
-    /// The copy's directory.
     pub path: PathBuf,
-    /// Its directory's last write.
     pub written: SystemTime,
 }
 
-/// What a prune found and did.
 #[derive(Debug, Default)]
 pub struct Report {
-    /// Repositories under `git/checkouts`.
     pub repos: usize,
-    /// Copies across them.
     pub copies: usize,
-    /// Copies deleted, or that would be in a dry run.
     pub removed: Vec<PathBuf>,
-    /// Copies that could not be deleted, with why.
     pub failed: Vec<(PathBuf, String)>,
 }
 
-/// The `checkouts` command line, without `checkouts` itself.
 pub fn run(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("prune") {
         eprintln!("{USAGE}");
@@ -100,7 +68,6 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
-/// One line saying what a prune did.
 pub fn summary(home: &Path, report: &Report, dry: bool) -> String {
     let verb = if dry { "would delete" } else { "deleted" };
     let mut line = format!(
@@ -116,7 +83,6 @@ pub fn summary(home: &Path, report: &Report, dry: bool) -> String {
     line
 }
 
-/// `CARGO_HOME`, else `.cargo` in the user's home directory.
 pub fn cargo_home() -> Option<PathBuf> {
     if let Some(home) = std::env::var_os("CARGO_HOME").filter(|h| !h.is_empty()) {
         return Some(PathBuf::from(home));
@@ -125,17 +91,11 @@ pub fn cargo_home() -> Option<PathBuf> {
     std::env::var_os(user).filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join(".cargo"))
 }
 
-/// Which of one repository's copies go: of those past the `KEEP` newest,
-/// the ones written before `cutoff`.
 pub fn victims(mut copies: Vec<Checkout>, cutoff: SystemTime) -> Vec<Checkout> {
     copies.sort_by(|a, b| b.written.cmp(&a.written).then_with(|| a.path.cmp(&b.path)));
     copies.into_iter().skip(KEEP).filter(|c| c.written < cutoff).collect()
 }
 
-/// Every repository's copies under `home`, each repository's in path order.
-///
-/// # Errors
-/// `git/checkouts` exists but cannot be read.
 pub fn scan(home: &Path) -> std::io::Result<Vec<Vec<Checkout>>> {
     let root = home.join("git").join("checkouts");
     let mut repos = Vec::new();
@@ -163,10 +123,6 @@ fn dirs(entries: std::fs::ReadDir) -> impl Iterator<Item = PathBuf> {
     entries.filter_map(Result::ok).filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path())
 }
 
-/// Deletes, or with `dry` only lists, the copies D19's rule takes as of `now`.
-///
-/// # Errors
-/// `git/checkouts` exists but cannot be read.
 pub fn prune(home: &Path, now: SystemTime, dry: bool) -> std::io::Result<Report> {
     let cutoff = now.checked_sub(MAX_AGE).unwrap_or(SystemTime::UNIX_EPOCH);
     let repos = scan(home)?;
@@ -187,8 +143,6 @@ pub fn prune(home: &Path, now: SystemTime, dry: bool) -> std::io::Result<Report>
     Ok(report)
 }
 
-/// Removes cargo's ready mark first, so a copy left half deleted reads to
-/// cargo as not checked out and is made again.
 fn remove(copy: &Path) -> std::io::Result<()> {
     match std::fs::remove_file(copy.join(READY)) {
         Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
@@ -197,15 +151,6 @@ fn remove(copy: &Path) -> std::io::Result<()> {
     std::fs::remove_dir_all(copy)
 }
 
-/// Whether this process takes today's prune: true when the stamp is older
-/// than `DAILY` or absent, and then the stamp is rewritten before returning.
-/// The stamp is read and written only while holding the lock, created with
-/// `create_new`, so of any number of concurrent callers at most one wins. A
-/// caller that finds the lock held skips; a lock older than ten minutes is
-/// removed, and that caller skips too.
-///
-/// # Errors
-/// The lock or stamp could not be created or written.
 pub fn claim(home: &Path, now: SystemTime) -> std::io::Result<bool> {
     let stamp = home.join(STAMP);
     if fresh(&stamp, now, DAILY) {
@@ -214,7 +159,6 @@ pub fn claim(home: &Path, now: SystemTime) -> std::io::Result<bool> {
     let lock = home.join(LOCK);
     match OpenOptions::new().write(true).create_new(true).open(&lock) {
         Ok(_) => {}
-        // Windows refuses a lock still being deleted with access denied.
         Err(e) if matches!(e.kind(), ErrorKind::AlreadyExists | ErrorKind::PermissionDenied) => {
             if !fresh(&lock, now, STALE_LOCK) {
                 let _ = std::fs::remove_file(&lock);
@@ -229,16 +173,10 @@ pub fn claim(home: &Path, now: SystemTime) -> std::io::Result<bool> {
     wrote.map(|()| won)
 }
 
-/// Whether `path` exists and was written less than `age` before `now`. A
-/// write dated after `now` counts as fresh.
 fn fresh(path: &Path, now: SystemTime, age: Duration) -> bool {
     std::fs::metadata(path).and_then(|m| m.modified()).is_ok_and(|w| now.duration_since(w).map_or(true, |d| d < age))
 }
 
-/// The daily prune `house resolved record` starts. The hook does not wait for
-/// it: deleting a day's copies can take minutes. It runs as `house checkouts
-/// prune` in the background, its report in `LOG`. Never fails: an error is
-/// one line on stderr, and a commit's hook goes on.
 pub fn daily() {
     let Some(home) = cargo_home() else { return };
     if !home.join("git").join("checkouts").is_dir() {
@@ -264,7 +202,6 @@ fn start_prune(home: &Path) -> std::io::Result<()> {
     let home = std::path::absolute(home)?;
     let log = std::fs::File::create(home.join(LOG))?;
     let mut cmd = Command::new(std::env::current_exe()?);
-    // Run from the cargo home, so the repository's directory stays free.
     cmd.args(["checkouts", "prune", "--cargo-home"]).arg(&home).current_dir(&home);
     crate::background::start(&mut cmd, log)
 }
@@ -291,9 +228,7 @@ mod tests {
     fn the_three_newest_stay_and_only_older_than_48_hours_go() {
         let now = SystemTime::now();
         let cutoff = now - MAX_AGE;
-        // Five old copies: the three newest stay even though they are old.
         assert_eq!(names(&victims(copies(&[100, 90, 80, 70, 60], now), cutoff)), ["090", "100"]);
-        // Past the three newest, a copy younger than 48 hours stays.
         assert_eq!(names(&victims(copies(&[1, 2, 3, 47, 49, 200], now), cutoff)), ["049", "200"]);
         assert!(victims(copies(&[300, 400, 500], now), cutoff).is_empty());
         assert!(victims(copies(&[1, 5, 10, 20, 30, 40], now), cutoff).is_empty());
@@ -348,8 +283,6 @@ mod tests {
                     .collect();
                 handles.into_iter().map(|h| h.join().unwrap()).filter(|w| *w).count()
             });
-            // The first to take the lock finds the stamp stale and wins;
-            // everyone after finds the lock held or the stamp fresh.
             assert_eq!(wins, 1, "round {round}");
             std::fs::remove_dir_all(&dir).unwrap();
         }

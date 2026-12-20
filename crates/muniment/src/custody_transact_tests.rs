@@ -1,25 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Positive-control tests for [`Backend::transact`](crate::Backend::transact),
-//! S10's custody-lifecycle ruling. `Backend::apply` commits a batch
-//! atomically but has no read half, so a caller that reads first (is any
-//! reference to this blob still live?) and applies second (delete it) leaves
-//! a gap a competing claim, transfer, or collection can land in. `transact`
-//! closes that gap: the read and the write it decides on share one
-//! transaction.
-//!
-//! Ported from the actual-backend custody probe
-//! (`design_docs/mere_docs/testing/receipts/2026-09-08_stack_pillar_probes/custody-backend/2026-09-08_custody_backend_receipt.md`,
-//! `src/lib.rs`), which ran the same shapes against real Muniment/redb through
-//! a research adapter that serialized commands itself. These versions run
-//! directly against `Backend::transact`, no adapter, and turn the probe's
-//! negative control into a passing positive control: the collection recheck
-//! and the delete now share one transaction instead of being two calls with a
-//! gap between them.
 #![cfg(test)]
 
 use crate::backend::{Backend, MemoryBackend, TransactionReader, WriteOp};
@@ -35,18 +13,14 @@ fn ref_key(owner: &str) -> String {
 
 const REF_PREFIX: &str = "probe/ref/";
 
-/// A collection proposal built inside `transact`, rechecking the reference
-/// prefix at commit time, refuses to delete once a competing claim has
-/// landed — even one written before this transaction started.
 async fn collection_refuses_a_claim_that_landed_before_the_transaction<B: Backend + Sync>(backend: B) {
     backend.put(&blob_key(), b"bytes").await.unwrap();
-    // The competing claim lands first, before `transact` is ever called.
     backend.put(&ref_key("new-owner"), b"1").await.unwrap();
 
     backend
         .transact(Box::new(|reader: &dyn TransactionReader| {
             if !reader.list(REF_PREFIX).unwrap().is_empty() {
-                return vec![]; // a live reference exists: refuse
+                return vec![];
             }
             vec![WriteOp::Delete { key: blob_key() }]
         }))
@@ -60,12 +34,8 @@ async fn collection_refuses_a_claim_that_landed_before_the_transaction<B: Backen
     assert!(backend.get(&ref_key("new-owner")).await.unwrap().is_some());
 }
 
-/// The crucial scenario: a collection with no live references commits inside
-/// `transact`, and a claim that lands *after* that commit sees the blob gone
-/// and so cannot write a dangling reference to it.
 async fn claim_after_commit_sees_the_blob_gone_with_no_dangling_reference<B: Backend + Sync>(backend: B) {
     backend.put(&blob_key(), b"bytes").await.unwrap();
-    // No live references: the transaction commits the collection.
     backend
         .transact(Box::new(|reader: &dyn TransactionReader| {
             if !reader.list(REF_PREFIX).unwrap().is_empty() {
@@ -76,8 +46,6 @@ async fn claim_after_commit_sees_the_blob_gone_with_no_dangling_reference<B: Bac
         .await
         .unwrap();
 
-    // A late claim, exactly like the probe's `Custody::claim`, checks the blob
-    // is present before writing its reference.
     let blob_present = backend.get(&blob_key()).await.unwrap().is_some();
     assert!(!blob_present, "collection committed: the blob is gone");
     if blob_present {
@@ -89,20 +57,10 @@ async fn claim_after_commit_sees_the_blob_gone_with_no_dangling_reference<B: Bac
     );
 }
 
-/// The probe's original negative control, kept as a documenting regression: a
-/// precomputed delete batch applied through `apply` alone (no `transact`)
-/// still does not recheck a competing claim that landed after the read that
-/// produced the batch. `apply` remains insufficient on its own; only
-/// `transact` closes the gap, which is why claims, transfers, and collection
-/// must all go through it.
 async fn negative_control_apply_alone_does_not_recheck_a_new_owner<B: Backend + Sync>(backend: B) {
     backend.put(&blob_key(), b"bytes").await.unwrap();
-    // The batch is computed from a stale read: no live reference observed.
     let proposed = vec![WriteOp::Delete { key: blob_key() }];
-    // A claim lands after that read but before the batch applies.
     backend.put(&ref_key("new-owner"), b"1").await.unwrap();
-    // `apply` commits the stale batch wholesale: it has no read half to
-    // recheck against.
     backend.apply(&proposed).await.unwrap();
 
     assert!(
@@ -216,9 +174,6 @@ mod directory_backend {
     }
 }
 
-/// A `Backend` that does not override `transact`, so it falls back to the
-/// default body — the refusal every external implementor gets for free until
-/// it adds a real one.
 struct NoTransact(MemoryBackend);
 
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]

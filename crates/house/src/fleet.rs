@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house fleet`: installs `house` locally (handling Windows self-rename) and
-//! updates every reachable SSH host in `~/.ssh/config` from a git bundle of
-//! `eidetic`'s committed `HEAD`.
-
 pub mod ssh;
 
 #[cfg(test)]
@@ -43,7 +36,6 @@ struct Row {
     failed: bool,
 }
 
-/// The `fleet` command line, without `fleet` itself.
 pub fn run(args: &[String]) -> ExitCode {
     let cfg = match parse_config(args) {
         Ok(c) => c,
@@ -138,8 +130,6 @@ fn target_revision(root: &Path, dry_run: bool) -> Result<(String, String), Strin
     Ok((sha, ver))
 }
 
-/// Renames an existing Windows `house.exe` to `house.old.exe` so `cargo install`
-/// can write a new binary even while `house.exe` is the running process.
 pub(crate) fn prepare_windows_exe_slot(exe: &Path) -> Result<Option<PathBuf>, String> {
     if !exe.exists() {
         return Ok(None);
@@ -346,8 +336,6 @@ fn copy_from_donor(cfg: &Config, donor_route: &str, target: &Target, recipient_r
     }
 }
 
-/// No fleet is described on this machine: no host was named, no `--ssh-config`
-/// was passed, and the default config file is absent.
 fn no_fleet_here(hosts: &[String], ssh_config_given: bool, ssh_config: &Path) -> bool {
     hosts.is_empty() && !ssh_config_given && !ssh_config.exists()
 }

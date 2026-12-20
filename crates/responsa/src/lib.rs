@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Decisions as linked structure (`DOC_POLICY.md`, core §11; built under
-//! isocosm's `design_docs/2026-10-20_decision_links_plan.md`). Reads a
-//! repository's case record, plans' keyed decisions, doctrine, fields lines
-//! and citations; writes the manifest and register; keeps the link journal;
-//! answers lookups; checks the budget, links into sibling repositories and
-//! anchors against rust-analyzer's index.
-
 pub mod across;
 pub mod anchors;
 pub mod budget;
@@ -27,17 +17,14 @@ use std::collections::BTreeSet;
 
 pub const MANIFEST: &str = "design_docs/decisions.toml";
 pub const DOCTRINE: &str = "design_docs/doctrine.md";
-/// Per-repository settings; absent, a repository has no case record.
 pub const CONFIG: &str = "design_docs/decisions_config.toml";
 
 #[derive(Default, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// The case record's file name, matched wherever it lives.
     pub record: Option<String>,
 }
 
-/// Everything relevant in the index, read once.
 pub struct Snapshot {
     pub files: Vec<(String, String)>,
     pub max_case: u32,
@@ -67,8 +54,6 @@ impl Snapshot {
             .flat_map(|(_, t)| docs::case_numbers(t))
             .max()
             .unwrap_or(0);
-        // Archived plans' keywords too, so a citation of an archived ruling
-        // resolves rather than reading as prose.
         let plans = files
             .iter()
             .filter_map(|(p, _)| model::plan_keyword(p).filter(|_| scan::is_doc(p) || scan::is_archived_plan(p)))
@@ -87,7 +72,6 @@ impl Snapshot {
         manifest::Manifest::build(&facts)
     }
 
-    /// The doctrine's area headings, in order.
     pub fn areas(&self) -> Vec<String> {
         self.files
             .iter()

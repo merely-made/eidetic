@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Pure source-edit proposals. Hosts retain the only editor buffer and decide
-//! whether to apply an application, record undo, validate a format, or save.
-//!
-//! A host assigns a fresh instance on open and advances its source revision on
-//! every text change, including undo/redo. Reusing a stamp for changed source
-//! violates the host contract; exact source matching supplies a second guard.
-//! Stamps and receipts describe local observations, not durable identities,
-//! authority, hashes, or proof that the host applied or persisted anything.
-
 use serde::{Deserialize, Serialize};
 use std::{fmt, sync::Arc};
 
@@ -27,7 +12,6 @@ pub struct SourceStamp {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TextEdit {
-    /// UTF-8 byte offsets in the base source, never in intermediate text.
     pub start: usize,
     pub end: usize,
     pub text: String,
@@ -48,16 +32,12 @@ pub struct EditReceipt {
     pub ranges: Vec<ChangedRange>,
 }
 
-/// A validated candidate, not evidence of mutation. Publish `receipt.result`
-/// only after the host has accepted `text` through its existing edit boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Application {
     pub text: String,
     pub receipt: EditReceipt,
 }
 
-/// One immutable captured source observation. Clones and proposals share the
-/// retained base bytes; this is not a mutable editor or a second save authority.
 #[derive(Clone, Debug)]
 pub struct SourceSnapshot {
     stamp: SourceStamp,
@@ -77,7 +57,6 @@ impl SourceSnapshot {
     pub fn source(&self) -> &str {
         &self.source
     }
-    /// Recheck a captured observation without making or applying an edit.
     pub fn check(&self, current: &SourceStamp, source: &str) -> Result<(), EditError> {
         if current.document != self.stamp.document || current.instance != self.stamp.instance {
             return Err(EditError::WrongDocument);
@@ -95,9 +74,6 @@ impl SourceSnapshot {
     }
 }
 
-/// An immutable proposal retaining its exact base source. It is deliberately
-/// not deserializable: untrusted edits must pass `prepare`, not restore a preview
-/// or receipt supplied by a caller. It does not own a mutable document buffer.
 #[derive(Clone, Debug)]
 pub struct Proposal {
     base: SourceSnapshot,
@@ -133,8 +109,6 @@ impl fmt::Display for EditError {
 impl std::error::Error for EditError {}
 
 impl Proposal {
-    /// Validate, sort and preview a batch without changing the source or stamp.
-    /// Ambiguous same-position insertions are refused, as are overlapping edits.
     pub fn prepare(
         base: SourceStamp,
         source: &str,
@@ -192,8 +166,6 @@ impl Proposal {
     pub fn base(&self) -> &SourceStamp {
         self.base.stamp()
     }
-    /// Sorted base-coordinate edits, not a sequential mutation program. A host
-    /// replaying them must use descending offsets or simultaneous semantics.
     pub fn edits(&self) -> &[TextEdit] {
         &self.edits
     }
@@ -201,11 +173,6 @@ impl Proposal {
         &self.preview
     }
 
-    /// Check a proposal against the host's current observation. This still does
-    /// not mutate anything; the host must serialize this check with its edit.
-    /// Apply the entire candidate as one undoable transaction or refuse without
-    /// changing source, source stamp or undo state. Hosts lacking batch undo
-    /// must refuse multi-range proposals rather than partially replaying them.
     pub fn application(
         &self,
         current: &SourceStamp,

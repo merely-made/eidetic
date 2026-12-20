@@ -1,36 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The group-key lane: a signed, causally ordered carrier for
-//! [`GroupSessionDispatch`] frames beside a [`GroupSession`].
-//!
-//! [`GroupSession::process`] requires the domain to authenticate and causally
-//! order every control frame. This lane is that domain. Each record carries one
-//! dispatch (the control frame plus its addressed direct frames) and a Personae
-//! attestation for the writer key that signed it, verified through
-//! [`stable_writer_subject`] under a group-scoped salt. The verified root is the
-//! `authenticated_author_root` handed to `process`.
-//!
-//! Admission bounds the signed record size, the parent fan-out and the number
-//! of direct frames, and decodes every frame through its versioned codec. A
-//! record that arrives ahead of its author's previous record is parked until
-//! that predecessor lands, then inserted.
-//!
-//! [`GroupKeyLane::drain_ready`] applies stored frames in causal order. A frame
-//! behind its author's session sequence is superseded; one ahead of it, or from
-//! an author whose pre-key is not registered yet, stays pending together with
-//! its causal descendants. Every settled frame gets a durable mark, written only
-//! after the host has persisted the session, so a reopen neither reprocesses
-//! frames nor loses a transition to a crash.
-//!
-//! The sync protocol id is `lane_id(GROUP_KEY_LANE, group)`. The sync topic,
-//! [`group_key_sync_topic`], is derived from the group id rather than equal to
-//! it, because hosts commonly reuse one 32-byte id (a Moot id, say) as the
-//! group id and as other lanes' topic.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
@@ -54,26 +21,15 @@ use crate::{
     SigningRefusal, Writer, stable_writer_subject, validate_causal_metadata,
 };
 
-/// A session the lane can drain frames into. [`GroupSession`] (the durable
-/// data scheme) is the one implementation since the message scheme's removal
-/// on 2026-11-14.
 pub trait GroupKeySession: Sized {
     fn group(&self) -> GroupSessionId;
     fn member(&self) -> GroupRecipientId;
-    /// Apply one authenticated, causally ordered frame.
-    ///
-    /// # Errors
-    /// The session's own refusal; it leaves the session unchanged.
     fn process_frame(
         &mut self,
         authenticated_author_root: [u8; 32],
         control: &GroupControlFrame,
         direct: Option<&GroupDirectFrame>,
     ) -> Result<GroupSessionProcess, GroupSessionError>;
-    /// A working copy, for transactional draining.
-    ///
-    /// # Errors
-    /// The state could not be re-encoded.
     fn try_clone(&self) -> Result<Self, GroupSessionError>;
 }
 
@@ -97,7 +53,6 @@ impl GroupKeySession for GroupSession {
     }
 }
 
-/// This lane's kind. The protocol id is `lane_id(GROUP_KEY_LANE, group.0)`.
 pub const GROUP_KEY_LANE: &str = "stickleback/group-key/v1";
 
 const GROUP_KEY_LOG: u64 = 0;
@@ -105,22 +60,16 @@ const GROUP_KEY_RECORD_VERSION: u16 = 1;
 const GROUP_KEY_WRITER_DOMAIN: &[u8] = b"stickleback/group-key-writer/v1/";
 const GROUP_KEY_TOPIC_DOMAIN: &[u8] = b"stickleback/group-key-topic/v1/";
 
-/// Signed header extensions of one group-key record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroupKeyExt {
     pub group: [u8; 32],
-    /// Exact observed frontier when the record was authored.
     pub parents: Vec<[u8; 32]>,
 }
 
-/// Admission bounds for group-key records.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GroupKeyLimits {
-    /// Parent fan-out and signed record size.
     pub causal: CausalLimits,
-    /// Direct frames one dispatch may address.
     pub max_direct_frames: usize,
-    /// Records parked ahead of their predecessor, across all authors.
     pub max_parked: usize,
 }
 
@@ -137,18 +86,13 @@ impl Default for GroupKeyLimits {
     }
 }
 
-/// What [`GroupKeyLane::accept`] did with one record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupKeyAdmission {
-    /// Stored, plus any parked successors it released.
     Inserted { released: u64 },
-    /// Already stored.
     Duplicate,
-    /// Authenticated but ahead of its author's previous record; held aside.
     Parked,
 }
 
-/// One frame applied through [`GroupSession::process`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppliedGroupFrame {
     pub operation: [u8; 32],
@@ -156,24 +100,16 @@ pub struct AppliedGroupFrame {
     pub process: GroupSessionProcess,
 }
 
-/// One frame the session refused; it stays settled and is not retried.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RefusedGroupFrame {
     pub operation: [u8; 32],
     pub reason: String,
 }
 
-/// Outcome of one [`GroupKeyLane::drain_ready`] pass. Settled frames from
-/// earlier passes appear in none of these.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GroupKeyDrain {
-    /// Applied, in causal order.
     pub applied: Vec<AppliedGroupFrame>,
-    /// Already reflected in the session: authored locally, or behind its
-    /// author's sequence (a welcome that arrived by invitation, say).
     pub superseded: Vec<[u8; 32]>,
-    /// Not yet applicable: missing causal history, parked, ahead of its
-    /// author's sequence, or from an author with no registered pre-key.
     pub pending: Vec<[u8; 32]>,
     pub refused: Vec<RefusedGroupFrame>,
 }
@@ -213,8 +149,6 @@ pub enum GroupKeyLaneError {
     Persist(String),
 }
 
-/// Signed body: one dispatch through the frames' own codecs, plus the writer's
-/// Personae attestation.
 #[derive(Debug, Serialize, Deserialize)]
 struct GroupKeyRecord {
     version: u16,
@@ -224,7 +158,6 @@ struct GroupKeyRecord {
     author_attestation: DerivedKeyAttestation,
 }
 
-/// Durable mark for a frame no later drain revisits.
 #[derive(Serialize)]
 enum SettledFrame {
     Applied,
@@ -236,7 +169,6 @@ fn group_key_writer_salt(group: GroupSessionId) -> Vec<u8> {
     [GROUP_KEY_WRITER_DOMAIN, &group.0].concat()
 }
 
-/// This group's key-lane LogSync topic, which a dialer tags as an overlay.
 pub fn group_key_sync_topic(group: GroupSessionId) -> [u8; 32] {
     *blake3::hash(&[GROUP_KEY_TOPIC_DOMAIN, &group.0].concat()).as_bytes()
 }
@@ -287,8 +219,6 @@ impl OperationPolicy<GroupKeyExt> for GroupKeyPolicy {
     }
 }
 
-/// Verify a record's author and frames; return the author's stable root and
-/// the dispatch it carries.
 fn open_record(
     operation: &Operation<GroupKeyExt>,
     group: GroupSessionId,
@@ -370,8 +300,6 @@ fn causal_entries(operations: &[Operation<GroupKeyExt>]) -> Vec<CausalEntry<u64>
         .collect()
 }
 
-/// Admit one record, parking it when its author's predecessor is missing and
-/// releasing parked successors once it lands.
 async fn accept_operation<B: Backend>(
     processor: &OperationProcessor<B, GroupKeyExt, GroupKeyPolicy>,
     operation: &Operation<GroupKeyExt>,
@@ -385,7 +313,6 @@ async fn accept_operation<B: Backend>(
         }
         Ok(_) => return Ok(GroupKeyAdmission::Duplicate),
         Err(ProcessError::MissingPredecessor { .. }) => {}
-        // A gap past the retained head parks; a fork at the next slot does not.
         Err(ProcessError::Backlink(detail)) => {
             let latest = store.get_latest_entry(&author, &GROUP_KEY_LOG).await?;
             if !latest.is_some_and(|previous| {
@@ -442,7 +369,6 @@ async fn release_parked<B: Backend>(
             Err(_) => false,
         };
         if !inserted {
-            // A parked record that no longer extends the log is discarded.
             store.backend().apply(&[unpark]).await?;
             break;
         }
@@ -451,7 +377,6 @@ async fn release_parked<B: Backend>(
     Ok(released)
 }
 
-/// One member's replica of a group's key lane.
 pub struct GroupKeyLane<B: Backend + Clone> {
     store: MunimentStore<B, GroupKeyExt>,
     group: GroupSessionId,
@@ -461,17 +386,12 @@ pub struct GroupKeyLane<B: Backend + Clone> {
     limits: GroupKeyLimits,
 }
 
-/// Admission capability for a group-key lane, without its signing material.
-///
-/// A network task can clone this receiver and feed arrivals through the same
-/// policy-before-insert and parking path as [`GroupKeyLane::accept`].
 #[derive(Clone)]
 pub struct GroupKeyReceiver<B: Backend + Clone> {
     processor: OperationProcessor<B, GroupKeyExt, GroupKeyPolicy>,
 }
 
 impl<B: Backend + Clone> GroupKeyReceiver<B> {
-    /// Authenticate, validate and store one received group-key operation.
     pub async fn accept(
         &self,
         operation: &Operation<GroupKeyExt>,

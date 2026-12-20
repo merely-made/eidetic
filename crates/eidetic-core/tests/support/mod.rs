@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Shared by the capture integration tests: Turnstone's fixture sealer, the
-//! golden-fixture reader, and a stand-in for Fleece's annotation record.
 #![allow(dead_code)]
 
 use eidetic::capture::{AcquisitionEvidence, CaptureError, FetchedDocument, SourceAnnotator};
@@ -15,7 +7,6 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Turnstone's own test sealer: XOR over the cleartext behind the hash hex.
 pub struct FixtureSealer(pub AtomicBool);
 
 impl FixtureSealer {
@@ -73,12 +64,10 @@ pub fn fixture_path(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// The fixture meta file as JSON.
 pub fn fixture_json(name: &str) -> Value {
     serde_json::from_slice(&std::fs::read(fixture_path(name)).unwrap()).unwrap()
 }
 
-/// A `*.kv.json` dump as sorted `(key, bytes)` pairs.
 pub fn fixture_kv(name: &str) -> Vec<(String, Vec<u8>)> {
     let entries: Vec<Value> =
         serde_json::from_slice(&std::fs::read(fixture_path(name)).unwrap()).unwrap();
@@ -100,7 +89,6 @@ pub async fn load_into(store: &dyn Store, kv: &[(String, Vec<u8>)]) {
     }
 }
 
-/// Every key and value in a store, sorted by key.
 pub async fn dump(store: &dyn Store) -> Vec<(String, Vec<u8>)> {
     let mut keys = store.list("").await.unwrap();
     keys.sort();
@@ -112,7 +100,6 @@ pub async fn dump(store: &dyn Store) -> Vec<(String, Vec<u8>)> {
     out
 }
 
-/// The golden document the sealed and unsealed captures were taken from.
 pub fn golden_document() -> FetchedDocument {
     let meta = fixture_json("sealed_meta.json");
     let doc = &meta["document"];
@@ -130,9 +117,6 @@ pub fn manifest_id(value: &str) -> ManifestId {
     serde_json::from_value(Value::String(value.to_owned())).unwrap()
 }
 
-/// The annotation bytes exactly as stored, standing in for Fleece's
-/// `FleeceAnnotationRecord`, which Eidetic cannot name. Serialization is the
-/// stored bytes, so a record read from a fixture re-encodes to itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Annotation(pub Vec<u8>);
 
@@ -168,9 +152,6 @@ impl Annotation {
     }
 }
 
-/// Reads and builds Fleece-shaped annotations over `serde_json`. For the golden
-/// document it returns the fixture's exact bytes; for any other document it
-/// builds a record of the same shape.
 pub struct JsonAnnotator {
     golden: Annotation,
     schema_kv: Vec<(String, Vec<u8>)>,
@@ -207,7 +188,6 @@ impl Default for JsonAnnotator {
 }
 
 fn text_of(body: &str) -> String {
-    // Enough of a projection for tests: the text between tags.
     let mut out = String::new();
     let mut in_tag = false;
     for c in body.chars() {
@@ -358,9 +338,6 @@ impl SourceAnnotator for JsonAnnotator {
     }
 }
 
-/// Backend wrapper: counts writes and can fail immediately before, or after,
-/// one real write (the latter models a write that committed before its
-/// acknowledgement was lost). Also supplies the bounded-read seam.
 pub struct FaultStore<B> {
     pub inner: B,
     pub writes: std::sync::atomic::AtomicUsize,
@@ -440,7 +417,6 @@ impl<B: eidetic::Backend + Send + Sync> eidetic::capture::BoundedRead for FaultS
     }
 }
 
-/// Counts unseals, so a test can show a refusal came before custody was asked.
 pub struct CountingSealer<S> {
     pub inner: S,
     pub unseals: std::sync::atomic::AtomicUsize,
@@ -477,7 +453,6 @@ impl<S: PayloadSealer> PayloadSealer for CountingSealer<S> {
     }
 }
 
-/// Refuses reads and listings like a store whose read budget is spent.
 pub struct BudgetSpent<B> {
     pub inner: B,
     pub refuse_get: AtomicBool,

@@ -1,36 +1,19 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Deep time: giving a generated world a past by running its own simulation
-//! before anyone steps in, so the history a player has to overcome is made
-//! the same way a played one is. This module drives; it never simulates.
-
 use std::error::Error;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-/// A product's simulation, advanced one tick at a time with no other hand on
-/// it. Deep time only ever calls these three methods.
 pub trait Epochal {
-    /// One tick of the world's own rules.
     fn advance(&mut self);
-    /// How many epochs have closed so far.
     fn epochs(&self) -> u64;
-    /// How many ticks have run so far.
     fn tick(&self) -> u64;
 }
 
-/// A span of epochs to run before anyone steps in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeepTime {
     pub epochs: u32,
 }
 
-/// Where a run of deep time started and where it landed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Handover {
     pub span: DeepTime,
@@ -40,10 +23,6 @@ pub struct Handover {
     pub to_tick: u64,
 }
 
-/// Deep time's only failure: the world stopped closing epochs.
-///
-/// Some epoch rules (gated on a player action, for instance) may never close
-/// on their own, so a tick ceiling is mandatory rather than advisory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeepTimeError {
     Stalled { ticks: u64, epochs_closed: u64 },
@@ -65,10 +44,6 @@ impl fmt::Display for DeepTimeError {
 
 impl Error for DeepTimeError {}
 
-/// Runs `world` until `span.epochs` more epochs have closed than stood when
-/// it started, stopping immediately after the advance that closes the last
-/// one, so the world stands on that boundary. A zero span advances nothing.
-/// Refuses with [`DeepTimeError::Stalled`] rather than spin past `max_ticks`.
 pub fn run<S: Epochal>(
     world: &mut S,
     span: DeepTime,

@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Capturing, verifying and acknowledging one sealed request.
-
 use super::receipt::{key, put_receipt, read_receipt};
 use super::{SEALED_TAG, load, parse_id, save};
 use crate::PayloadSealer;
@@ -15,7 +7,6 @@ use crate::capture::{
 };
 use crate::models::OpaqueBlob;
 
-/// Oversized custody input is refused before extraction or any write.
 const MAX_CUSTODY_PAYLOAD: usize = 512 * 1024;
 
 fn check_document<A: SourceAnnotator>(
@@ -31,9 +22,6 @@ fn check_document<A: SourceAnnotator>(
     annotator.annotate(document)
 }
 
-/// The live document when it matches the request's source; otherwise, only
-/// once a receipt exists, the document rebuilt from the sealed raw and body
-/// artifacts a prior attempt left.
 async fn resolve_document<'a>(
     store: &mut dyn crate::Store,
     sealer: &dyn PayloadSealer,
@@ -63,18 +51,6 @@ async fn resolve_document<'a>(
     }
 }
 
-/// Capture one request's source into the sealed namespace, or recover and
-/// re-verify the capture a prior (possibly interrupted) attempt left.
-///
-/// Write order is the recovery contract: pending receipt, raw bytes, decoded
-/// body, annotation, verify, completed receipt. Every step is idempotent at
-/// its content address, so a retry after a failure at any single write
-/// converges on the same stored identities.
-///
-/// # Errors
-/// A [`CaptureError`] on a conflicting request, a live source that does not
-/// match the request, custody refusal, oversized input, a role collision, or
-/// a store failure.
 pub async fn capture_request<A: SourceAnnotator>(
     store: &mut dyn crate::Store,
     sealer: &dyn PayloadSealer,
@@ -164,11 +140,6 @@ pub async fn capture_request<A: SourceAnnotator>(
     Ok(stored)
 }
 
-/// Verify a stored sealed capture against its request: raw identity, the
-/// annotation's acquisition evidence, and that both payloads unseal.
-///
-/// # Errors
-/// A [`CaptureError`] naming the first mismatch or custody refusal.
 pub async fn verify<A: SourceAnnotator>(
     store: &mut dyn crate::Store,
     sealer: &dyn PayloadSealer,
@@ -214,11 +185,6 @@ pub async fn verify<A: SourceAnnotator>(
     Ok(())
 }
 
-/// Mark a verified deposit as saved by the host. Idempotent.
-///
-/// # Errors
-/// A [`CaptureError`] when the receipt is missing, belongs to a different
-/// request, the deposit is incomplete, or verification fails.
 pub async fn acknowledge<A: SourceAnnotator>(
     store: &mut dyn crate::Store,
     sealer: &dyn PayloadSealer,

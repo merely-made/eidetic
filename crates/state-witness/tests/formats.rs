@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The stored forms: serde JSON (F125, F126, F131) and framed postcard
-//! (F125).
-
 use state_witness::{Entry, FrameError, Trace, Witness, hash_value};
 
 const WITNESS_MAGIC: [u8; 8] = *b"MEREWTN\0";
@@ -41,7 +32,6 @@ fn the_json_shape_is_pinned() {
             d("site:10")
         )
     );
-    // Digests are u64 numbers (F126), past 2^53 included.
     assert!(w.entries().iter().any(|e| e.digest > 1 << 53));
     assert_eq!(serde_json::from_str::<Witness>(&json).unwrap(), w);
     let t = trace();
@@ -134,7 +124,6 @@ fn wrong_magic_and_newer_versions_are_refused() {
             expected: 1
         })
     );
-    // An unframed payload is not taken as a record either.
     let bare = postcard::to_allocvec(&witness()).unwrap();
     assert!(matches!(
         Witness::from_framed(&bare),
@@ -142,11 +131,6 @@ fn wrong_magic_and_newer_versions_are_refused() {
     ));
 }
 
-/// framing's rule: a record's leading payload bytes must not spell its magic.
-/// The closest a witness gets is 77 entries (`M`) whose first label has 69
-/// bytes (`E`) and begins `REWTN`; the eighth byte would have to be a NUL,
-/// which no label holds. A trace needs 77 ticks, tick 69, 82 entries and a
-/// 69-byte label beginning `TRC`, and stops at the same NUL.
 #[test]
 fn payloads_cannot_spell_their_magic() {
     let mut w = Witness::new();

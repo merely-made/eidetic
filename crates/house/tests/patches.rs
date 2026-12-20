@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house patches` against a synthetic upstream, fork and consumer: local
-//! git repositories, path crates and an empty vendored registry, no network.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -78,9 +72,6 @@ fn upstream_manifest(t: &Tree, branch: &str) -> String {
     format!("[workspace]\n\n[patch.crates-io]\n{rows}family = {{ git = \"https://example.invalid/family.git\" }}\n")
 }
 
-/// A fork with three crates on `work` and `next`, an upstream naming them,
-/// its checkout under `family/`, and a consumer beside it whose root uses
-/// `fa` and whose nested `web` workspace uses `fb`.
 fn setup(t: &Tree) -> (String, String, PathBuf) {
     let fork = t.0.join("forks/fork");
     t.write("forks/fork/Cargo.toml", "[workspace]\nmembers = [\"fa\", \"fb\", \"fc\"]\n");
@@ -139,7 +130,6 @@ fn write_check_and_every_drift() {
     assert!(web.starts_with(&before_web), "the CRLF file keeps its bytes and gains a table");
     assert!(String::from_utf8_lossy(&out.stdout).contains("not in the graph: fb, fc"));
 
-    // Idempotent.
     assert!(house(&t, &consumer, &write).status.success());
     assert_eq!(t.read("family/consumer/Cargo.toml"), root);
 
@@ -148,14 +138,12 @@ fn write_check_and_every_drift() {
     let ok = house(&t, &consumer, &check);
     assert!(ok.status.success(), "{}", stderr(&ok));
 
-    // From a linked worktree, with no family directory named.
     git(&consumer, &["commit", "-q", "-m", "c"]);
     let wt = t.0.join("wt");
     git(&consumer, &["worktree", "add", "-q", wt.to_str().unwrap()]);
     let from_wt = house(&t, &wt, &["patches", "--check"]);
     assert!(from_wt.status.success(), "{}", stderr(&from_wt));
 
-    // Inside a git hook, where git exports the consumer's own repository.
     let git_dir = String::from_utf8(git(&consumer, &["rev-parse", "--absolute-git-dir"]).stdout).unwrap();
     let git_dir = PathBuf::from(git_dir.trim());
     let hooked = Command::new(env!("CARGO_BIN_EXE_house"))
@@ -169,7 +157,6 @@ fn write_check_and_every_drift() {
         .unwrap();
     assert!(hooked.status.success(), "{}", stderr(&hooked));
 
-    // A row edited by hand.
     t.write("family/consumer/Cargo.toml", &root.replace("branch = \"work\"", "branch = \"wurk\""));
     let bad = house(&t, &consumer, &check);
     assert_eq!(bad.status.code(), Some(1));
@@ -177,7 +164,6 @@ fn write_check_and_every_drift() {
     assert!(stderr(&bad).contains("Cargo.toml: rows differ") && stderr(&bad).contains("changed fa"));
     t.write("family/consumer/Cargo.toml", &root);
 
-    // The upstream moves its rows to another branch.
     t.write("src-up/Cargo.toml", &upstream_manifest(&t, "next"));
     git(&t.0.join("src-up"), &["commit", "-q", "-am", "next"]);
     git(&t.0.join("family/up"), &["fetch", "-q"]);
@@ -188,13 +174,11 @@ fn write_check_and_every_drift() {
     assert!(t.read("family/consumer/Cargo.toml").contains("branch = \"next\""));
     assert!(house(&t, &consumer, &check).status.success());
 
-    // A crate leaves the graph.
     t.write("family/consumer/a/Cargo.toml", &package("a", ""));
     let left = house(&t, &consumer, &check);
     assert_eq!(left.status.code(), Some(1));
     assert!(stderr(&left).contains("extra fa"), "{}", stderr(&left));
 
-    // A hand-written row for a carried crate is refused.
     t.write("family/consumer/a/Cargo.toml", &package("a", "fa = \"0.5\"\n"));
     let hand = t.read("family/consumer/Cargo.toml").replace("# hand\n", "# hand\nfc = { path = \"x\" }\n");
     t.write("family/consumer/Cargo.toml", &hand);

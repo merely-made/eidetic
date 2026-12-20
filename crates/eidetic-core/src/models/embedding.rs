@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Compatibility evidence for a rebuildable embedding projection. Numeric
-//! shape alone is not an embedding space. Hosts supply exact source revisions;
-//! providers describe the algorithm and bytes they actually loaded.
 use super::recall::RecallSourceId;
 use crate::{Hash, ManifestId, SchemaRef, TypedPayload};
 use serde::{Deserialize, Serialize};
@@ -17,8 +11,6 @@ pub enum EmbeddingMetric {
     DotProduct,
 }
 
-/// Versioned algorithm/transform plus all settings and artifact digests that
-/// affect its output. A deterministic algorithm may have no external artifacts.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EmbeddingComponentV1 {
@@ -79,8 +71,6 @@ pub struct EmbeddingSourceRevisionV1 {
     pub text_hash: Hash,
 }
 
-/// Sources are sorted by owner identity, unique, and bind the complete retained
-/// text before chunking. Empty corpora are legitimate empty projections.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EmbeddingCorpusV1 {

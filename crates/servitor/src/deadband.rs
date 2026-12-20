@@ -1,26 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Deadband at the actuation boundary.
-//!
-//! A cascade budget bounds how deep one drain may run. It cannot see a slow
-//! loop that settles, wakes again later, and writes forever. A deadband bounds
-//! that second failure mode before another attributed commit reaches the
-//! journal.
-//!
-//! The policy is declared by a behavior, not inferred from arbitrary graph
-//! edits. The behavior supplies one signed scalar output in its own stable
-//! units, and [`DeadbandTable`] compares it with the last output that was
-//! actually accepted. The host supplies the time. Servitor therefore invents
-//! neither a fake distance between edit batches nor a wall clock that a replay
-//! cannot reproduce.
-
 use crate::Subject;
 
-/// A behavior's two-dimensional actuation deadband.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Deadband {
     minimum_change: u64,
@@ -28,8 +7,6 @@ pub struct Deadband {
 }
 
 impl Deadband {
-    /// Declare a real deadband. Both dimensions must be positive: zero in
-    /// either position would advertise a bound that does not exist.
     pub fn new(minimum_change: u64, minimum_interval_ms: u64) -> Result<Self, DeadbandError> {
         if minimum_change == 0 {
             return Err(DeadbandError::ZeroMinimumChange);
@@ -43,23 +20,18 @@ impl Deadband {
         })
     }
 
-    /// Smallest accepted absolute change from the last accepted output.
     pub fn minimum_change(self) -> u64 {
         self.minimum_change
     }
 
-    /// Smallest accepted elapsed interval from the last accepted actuation.
     pub fn minimum_interval_ms(self) -> u64 {
         self.minimum_interval_ms
     }
 }
 
-/// An invalid declaration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeadbandError {
-    /// The change dimension would be absent.
     ZeroMinimumChange,
-    /// The frequency dimension would be absent.
     ZeroMinimumInterval,
 }
 
@@ -74,49 +46,34 @@ impl std::fmt::Display for DeadbandError {
 
 impl std::error::Error for DeadbandError {}
 
-/// One proposed output, with time injected by the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Actuation {
-    /// The behavior's output in its own declared, stable units.
     pub output: i64,
-    /// The host-supplied instant in milliseconds.
     pub at_ms: u64,
 }
 
 impl Actuation {
-    /// Pair an output with its replayable host instant.
     pub fn new(output: i64, at_ms: u64) -> Self {
         Self { output, at_ms }
     }
 }
 
-/// The failed change dimension of a refusal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChangeRefusal {
-    /// What the declaration requires.
     pub minimum: u64,
-    /// The absolute change from the last accepted output.
     pub actual: u64,
 }
 
-/// The failed frequency dimension of a refusal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IntervalRefusal {
-    /// What the declaration requires.
     pub minimum_ms: u64,
-    /// Time since the last accepted actuation. Zero when the host clock moved
-    /// backwards, which fails closed rather than wrapping.
     pub elapsed_ms: u64,
 }
 
-/// A named behavior actuation that the deadband refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeadbandRefusal {
-    /// Which behavior was refused.
     pub subject: Subject,
-    /// Present when the proposed output moved too little.
     pub change: Option<ChangeRefusal>,
-    /// Present when the proposed output arrived too soon.
     pub interval: Option<IntervalRefusal>,
 }
 
@@ -154,11 +111,6 @@ struct Entry {
     accepted: Option<Accepted>,
 }
 
-/// Proof that an actuation passed the current declaration.
-///
-/// A host can check, perform its commit, then call
-/// [`DeadbandTable::record`]. [`crate::gate::Gate::petition_behavior`] does
-/// exactly that, so a failed revision check does not consume the interval.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeadbandAdmission {
     subject: Subject,
@@ -166,20 +118,16 @@ pub struct DeadbandAdmission {
     actuation: Actuation,
 }
 
-/// Every declared behavior deadband and its last accepted output.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeadbandTable {
     entries: Vec<Entry>,
 }
 
 impl DeadbandTable {
-    /// An empty table.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Register or replace a behavior's declaration. Re-registering the same
-    /// declaration preserves its accepted baseline; changing policy resets it.
     pub fn register(&mut self, subject: Subject, deadband: Deadband) {
         if let Some(entry) = self
             .entries
@@ -199,12 +147,10 @@ impl DeadbandTable {
         });
     }
 
-    /// Drop a behavior's declaration and accepted baseline with its residency.
     pub fn remove_subject(&mut self, subject: Subject) {
         self.entries.retain(|entry| entry.subject != subject);
     }
 
-    /// The declaration for `subject`, if it has one.
     pub fn get(&self, subject: Subject) -> Option<Deadband> {
         self.entries
             .iter()
@@ -212,15 +158,10 @@ impl DeadbandTable {
             .map(|entry| entry.deadband)
     }
 
-    /// Whether any behavior declares a deadband.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
-    /// Check without moving the baseline. The first output is admitted to
-    /// establish one. An undeclared subject is admitted but remains untracked,
-    /// which lets a host use one actuation lane for behaviors with and without
-    /// a declaration.
     pub fn check(
         &self,
         subject: Subject,
@@ -266,8 +207,6 @@ impl DeadbandTable {
         })
     }
 
-    /// Move the accepted baseline after the host's actuation succeeds.
-    /// Admissions for undeclared subjects are deliberately a no-op.
     pub fn record(&mut self, admission: DeadbandAdmission) {
         let Some(deadband) = admission.deadband else {
             return;
@@ -284,19 +223,12 @@ impl DeadbandTable {
         }
     }
 
-    /// Check and immediately record an accepted actuation. Useful when the
-    /// caller's actuation cannot fail; fallible commit paths should use
-    /// [`check`](Self::check) and [`record`](Self::record) separately.
     pub fn admit(&mut self, subject: Subject, actuation: Actuation) -> Result<(), DeadbandRefusal> {
         let admission = self.check(subject, actuation)?;
         self.record(admission);
         Ok(())
     }
 
-    /// The whole table as stable, persistable lines.
-    ///
-    /// Each line is
-    /// `<subject> <minimum-change> <minimum-interval-ms> <output|-> <at-ms|->`.
     pub fn to_wire_lines(&self) -> Vec<String> {
         let mut entries: Vec<&Entry> = self.entries.iter().collect();
         entries.sort_by_key(|entry| entry.subject.0);
@@ -321,9 +253,6 @@ impl DeadbandTable {
             .collect()
     }
 
-    /// Rebuild from [`to_wire_lines`](Self::to_wire_lines). One malformed line
-    /// fails the whole load so a missing stability policy cannot hide inside a
-    /// partially accepted file.
     pub fn from_wire_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Option<Self> {
         let mut table = Self::new();
         for line in lines {

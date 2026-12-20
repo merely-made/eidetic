@@ -1,36 +1,21 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Text as the ported Python scripts read and wrote it.
-
 use std::path::Path;
 
-/// Python's universal newlines: `\r\n` and `\r` read as `\n`.
 pub fn universal(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-/// `read_text(encoding="utf-8-sig")`: strict UTF-8, BOM dropped, universal newlines.
-///
-/// # Errors
-/// The file cannot be read or is not UTF-8.
 pub fn read_sig(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
     Ok(universal(text.strip_prefix('\u{feff}').unwrap_or(&text)))
 }
 
-/// `read_text(encoding="utf-8")`: strict UTF-8, universal newlines, BOM kept.
-///
-/// # Errors
-/// The file cannot be read or is not UTF-8.
 pub fn read_utf8(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let text = String::from_utf8(bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(universal(&text))
 }
 
-/// `str.splitlines()`: Python's line boundaries, no trailing empty line.
 pub fn splitlines(text: &str) -> Vec<&str> {
     let mut lines = Vec::new();
     let mut start = 0;
@@ -56,7 +41,6 @@ pub fn splitlines(text: &str) -> Vec<&str> {
     lines
 }
 
-/// A path as Python's `str(WindowsPath)` prints it: backslashes on Windows.
 pub fn py_path(path: &Path) -> String {
     let shown = path.display().to_string();
     if cfg!(windows) { shown.replace('/', "\\") } else { shown }

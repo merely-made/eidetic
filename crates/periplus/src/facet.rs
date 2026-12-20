@@ -1,27 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Atomic facets: typed, optional, per-node metadata.
-//!
-//! One node — [`Container`](crate::Container) — carries the shared minimum
-//! (identity, addresses, body, title, tags). *Everything else* a node might
-//! carry is a **facet**: a typed record keyed by node id and [`FacetId`], stored
-//! beside the graph, so metadata is content-specific in principle and a modder
-//! can define new metadata without touching the node type. This is the runtime
-//! tier of the facet system (the compile-time tier is the capability-trait
-//! table in [`caps`](crate::caps)).
-//!
-//! chartulary stays **schema-agnostic**: a facet's payload is an opaque
-//! [`serde_json::Value`], and validation is injected through the
-//! [`FacetValidator`] seam. A host supplies the real validator (mere backs it
-//! with eidetic's `SchemaDefinition` engrams); chartulary ships only
-//! [`AcceptAll`]. An unknown facet id is never an error — it is data, preserved
-//! untouched across load and re-save, so a facet a newer build or another app
-//! wrote survives a round-trip here.
-
 use std::collections::BTreeMap;
 use std::fmt;
 use std::hash::Hash;
@@ -31,31 +7,23 @@ use rpds::HashTrieMapSync;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The kind of a facet: a stable string id like `web.viewer`,
-/// `arrangement.pin`, `note.reading-state`. Namespaced by convention (a `.`
-/// prefix per owning content class); chartulary does not interpret it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct FacetId(pub String);
 
 impl FacetId {
-    /// Name a facet kind.
     pub fn new(id: impl Into<String>) -> Self {
         Self(id.into())
     }
 
-    /// The id string.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
-/// Why a facet was refused by the validator. Nothing was stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FacetError {
-    /// The facet that failed.
     pub facet: FacetId,
-    /// A human-readable reason from the validator.
     pub reason: String,
 }
 
@@ -67,26 +35,13 @@ impl fmt::Display for FacetError {
 
 impl std::error::Error for FacetError {}
 
-/// A facet value with a deterministic shelf life.
-///
-/// Expiry is indexed by graph revision rather than wall time: the value is
-/// live while `revision < expires_at_revision` and stale at the named revision
-/// itself. Reading never removes or rewrites the stored envelope, so replaying
-/// the same journal prefix asks the same question of the same bytes.
-///
-/// This is deliberately generic and does not designate a signal namespace.
-/// Durable state and transient signals can both opt into the envelope without
-/// chartulary interpreting the facet id or payload.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExpiringFacet<T> {
-    /// The facet payload.
     pub value: T,
-    /// The first graph revision at which the payload is stale.
     pub expires_at_revision: u64,
 }
 
 impl<T> ExpiringFacet<T> {
-    /// Wrap `value` with a revision-indexed expiry boundary.
     pub fn new(value: T, expires_at_revision: u64) -> Self {
         Self {
             value,
@@ -94,33 +49,23 @@ impl<T> ExpiringFacet<T> {
         }
     }
 
-    /// Whether the payload is live at `revision`.
     pub fn is_live_at(&self, revision: u64) -> bool {
         revision < self.expires_at_revision
     }
 
-    /// Borrow the payload when it is live at `revision`.
     pub fn value_at(&self, revision: u64) -> Option<&T> {
         self.is_live_at(revision).then_some(&self.value)
     }
 
-    /// Take the payload when it is live at `revision`.
     pub fn into_value_at(self, revision: u64) -> Option<T> {
         self.is_live_at(revision).then_some(self.value)
     }
 }
 
-/// The validation seam. chartulary stays schema-agnostic; a host injects a
-/// validator that checks a facet's value against the facet's schema. The
-/// gate/host validates on write; the store never validates on load (stored data
-/// is already-accepted, and unknown facets must survive).
 pub trait FacetValidator {
-    /// Accept or reject a facet value for `facet_id`.
     fn validate(&self, facet_id: &FacetId, value: &Value) -> Result<(), FacetError>;
 }
 
-/// The permissive default: accept every facet. chartulary's only shipped
-/// validator; real schema-checking is a host concern (eidetic mere-side).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AcceptAll;
 
@@ -130,7 +75,6 @@ impl FacetValidator for AcceptAll {
     }
 }
 
-/// The facets one node carries: at most one value per [`FacetId`].
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct NodeFacets {
     #[serde(flatten)]
@@ -138,47 +82,31 @@ pub struct NodeFacets {
 }
 
 impl NodeFacets {
-    /// An empty facet set.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// The value of one facet, if present.
     pub fn get(&self, facet_id: &FacetId) -> Option<&Value> {
         self.facets.get(facet_id)
     }
 
-    /// Whether this node carries `facet_id`.
     pub fn has(&self, facet_id: &FacetId) -> bool {
         self.facets.contains_key(facet_id)
     }
 
-    /// Iterate this node's facets.
     pub fn iter(&self) -> impl Iterator<Item = (&FacetId, &Value)> {
         self.facets.iter()
     }
 
-    /// Number of facets carried.
     pub fn len(&self) -> usize {
         self.facets.len()
     }
 
-    /// Whether this node carries no facets.
     pub fn is_empty(&self) -> bool {
         self.facets.is_empty()
     }
 }
 
-/// The runtime-facet store for a graph: every node's facets, keyed by node id.
-/// Persisted beside the graph as one document; the node id type is the graph's
-/// `Identified::Id` (a `String` for [`Container`](crate::Container)). Use a
-/// string-serializable id with a JSON codec (the id is a map key).
-///
-/// Nodes sit in a persistent hash trie (rpds), each node's facets behind an
-/// `Arc`: a clone is O(1), a write copies only its path, so clones differ only
-/// at [`unshared_nodes`](Self::unshared_nodes). The trie keeps no order, so
-/// whatever is read in order (serde, `Debug`, [`iter`](Self::iter)) is sorted
-/// by id as it is read; `==` compares content.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(bound(
     serialize = "Id: Ord + Hash + Serialize",
@@ -191,14 +119,12 @@ pub struct FacetStore<Id: Ord + Hash> {
 
 type Nodes<Id> = HashTrieMapSync<Id, Arc<NodeFacets>>;
 
-/// The nodes in id order (engine split D170: an ordered read collects and sorts).
 fn in_order<Id: Ord + Hash>(nodes: &Nodes<Id>) -> Vec<(&Id, &Arc<NodeFacets>)> {
     let mut sorted: Vec<_> = nodes.iter().collect();
     sorted.sort_unstable_by_key(|(id, _)| *id);
     sorted
 }
 
-/// Serde for the shared entries, as the plain ordered map they hold.
 mod shared_entries {
     use super::{BTreeMap, Hash, NodeFacets, Nodes, in_order};
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -219,7 +145,6 @@ mod shared_entries {
     }
 }
 
-/// `Debug` as the ordered map it holds.
 impl<Id: Ord + Hash + fmt::Debug> fmt::Debug for FacetStore<Id> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         struct Map<'a, Id: Ord + Hash>(&'a Nodes<Id>);
@@ -234,7 +159,6 @@ impl<Id: Ord + Hash + fmt::Debug> fmt::Debug for FacetStore<Id> {
     }
 }
 
-// Manual, so `Id` need not be `Default`.
 impl<Id: Ord + Hash> Default for FacetStore<Id> {
     fn default() -> Self {
         Self {
@@ -244,13 +168,10 @@ impl<Id: Ord + Hash> Default for FacetStore<Id> {
 }
 
 impl<Id: Ord + Hash + Clone> FacetStore<Id> {
-    /// An empty store.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Set (or replace) a facet on a node, validating it first. On rejection
-    /// nothing changes and the [`FacetError`] is returned.
     pub fn set(
         &mut self,
         node: Id,
@@ -271,26 +192,20 @@ impl<Id: Ord + Hash + Clone> FacetStore<Id> {
         Ok(())
     }
 
-    /// A held node's facets for writing: copies the node if it is shared.
     fn node_mut(&mut self, node: &Id) -> &mut NodeFacets {
         let facets = self.nodes.get_mut(node).expect("a held node");
         Arc::make_mut(facets)
     }
 
-    /// The value of one facet on one node, if present.
     pub fn get(&self, node: &Id, facet_id: &FacetId) -> Option<&Value> {
         self.nodes.get(node)?.facets.get(facet_id)
     }
 
-    /// All facets a node carries, or `None` if the node has none.
     pub fn facets_of(&self, node: &Id) -> Option<&NodeFacets> {
         self.nodes.get(node).map(|facets| &**facets)
     }
 
-    /// Remove one facet from a node, returning its value if it was present. An
-    /// emptied node is dropped so the store lists only nodes with facets.
     pub fn remove(&mut self, node: &Id, facet_id: &FacetId) -> Option<Value> {
-        // An absent facet leaves the store shared.
         if !self.nodes.get(node)?.has(facet_id) {
             return None;
         }
@@ -302,29 +217,20 @@ impl<Id: Ord + Hash + Clone> FacetStore<Id> {
         removed
     }
 
-    /// Drop every facet of a node (node removed from the graph).
     pub fn remove_node(&mut self, node: &Id) -> Option<NodeFacets> {
         let removed = self.nodes.get(node).cloned()?;
         self.nodes.remove_mut(node);
         Some(Arc::unwrap_or_clone(removed))
     }
 
-    /// Whether no node carries any facet.
     pub fn is_empty(&self) -> bool {
         self.nodes.values().all(|facets| facets.is_empty())
     }
 
-    /// Iterate (node id, its facets), in id order.
     pub fn iter(&self) -> impl Iterator<Item = (&Id, &NodeFacets)> {
         in_order(&self.nodes).into_iter().map(|(id, facets)| (id, &**facets))
     }
 
-    /// The nodes whose facets this store and `other` do not share, in id
-    /// order: held by one only, or by both in separate allocations. In two
-    /// stores cloned from one another these are the nodes either has written
-    /// since; every other node is one allocation, so equal by construction.
-    /// Listed ones may still be equal, for the caller to compare; stores
-    /// neither has written since a clone answer at once.
     pub fn unshared_nodes<'a>(&'a self, other: &'a Self) -> Vec<&'a Id> {
         if self.nodes.ptr_eq(&other.nodes) {
             return Vec::new();
@@ -338,12 +244,6 @@ impl<Id: Ord + Hash + Clone> FacetStore<Id> {
         unshared
     }
 
-    /// Overlay every facet from `other`, replacing values with the same
-    /// `(node, facet)` key and preserving unrelated local or foreign facets.
-    ///
-    /// This is the load-time convergence seam: a graph may first import legacy
-    /// inline columns into facets, then overlay the already-canonical sidecar.
-    /// The sidecar wins where both contain the same facet.
     pub fn overlay(&mut self, other: Self) {
         for (node, facets) in other.nodes.iter() {
             if !self.nodes.contains_key(node) {
@@ -356,12 +256,10 @@ impl<Id: Ord + Hash + Clone> FacetStore<Id> {
     }
 }
 
-// Persistence through muniment, beside the graph (one slot).
 impl<Id> FacetStore<Id>
 where
     Id: Ord + Hash + Clone + Serialize + serde::de::DeserializeOwned,
 {
-    /// Write the store to a muniment slot.
     pub async fn save<B, C>(
         &self,
         slots: &muniment::SlotStore<B, C>,
@@ -374,7 +272,6 @@ where
         slots.save(key, self).await
     }
 
-    /// Load the store from a muniment slot, or an empty store if absent.
     pub async fn load<B, C>(
         slots: &muniment::SlotStore<B, C>,
         key: &str,
@@ -401,7 +298,6 @@ mod tests {
     use muniment::{JsonSlots, MemoryBackend};
     use serde_json::json;
 
-    /// A validator that rejects one named facet, to exercise the seam.
     struct RejectFacet(&'static str);
     impl FacetValidator for RejectFacet {
         fn validate(&self, facet_id: &FacetId, _value: &Value) -> Result<(), FacetError> {
@@ -469,7 +365,6 @@ mod tests {
             store.get(&"n1".to_string(), &viewer()).is_none(),
             "rejected: nothing stored"
         );
-        // A different facet passes the same validator.
         store
             .set(
                 "n1".into(),
@@ -556,7 +451,6 @@ mod tests {
         pollster::block_on(async {
             let slots = JsonSlots::new(MemoryBackend::new());
             let mut store: FacetStore<String> = FacetStore::new();
-            // A facet id this build has no schema for — arbitrary future/foreign metadata.
             let foreign = FacetId::new("some-other-app.exotic");
             store
                 .set(

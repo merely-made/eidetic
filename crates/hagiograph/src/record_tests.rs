@@ -1,15 +1,4 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
-
-// --- mirrors of Mesocosm's real types, for the byte-compatibility fixture ---
-// (`isometry/mesocosm/crates/mesocosm-core/src/record.rs`). Variant order and
-// field order must match the real types exactly: postcard's encoding depends
-// on both, and the fixture bytes below came from the real `WorldRecord`.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 enum Feat {
@@ -67,8 +56,6 @@ fn the_fixture_round_trips() {
     assert_eq!(decoded, world);
 }
 
-// --- note ---
-
 #[test]
 fn note_takes_the_record_on_an_empty_axis_and_on_a_strict_beat() {
     let mut record: Record<&str, u32> = Record::new();
@@ -123,8 +110,6 @@ fn standing_and_untouched_agree_with_note() {
     assert_eq!(record.filled(), 1);
     assert_eq!(record.axes().collect::<Vec<_>>(), vec![&"growth"]);
 }
-
-// --- merge: the three laws that make it safe without a protocol ---
 
 fn record_from(entries: &[(&'static str, i64, u32)]) -> Record<&'static str, u32> {
     let mut record = Record::new();

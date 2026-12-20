@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The authored form's compiler (declared-lens §3.1, D13): a `pack.toml`
-//! (TOML 1.0) written with CURIEs (W3C CURIE Syntax 1.0) against the prefixes
-//! it declares, compiled to the canonical CBOR document. Prefixes stay in the
-//! authored form; the canonical one holds expanded IRIs only, so a prefix
-//! rename does not move the digest. L2 compiles the `vocabulary` and `lens`
-//! kinds; `parts` and the other kinds wait for their own phases.
-
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
@@ -21,24 +8,15 @@ use super::body::{
 };
 use super::header::{Contribution, HeaderError, PACK2_FORMAT, PackHeader, PackKind, Requirement};
 
-/// Schemes written as plain IRIs without a `//` authority; any other
-/// `name:rest` must name a declared prefix, so a mistyped prefix is refused.
 const OPAQUE_SCHEMES: [&str; 4] = ["urn", "did", "tag", "mailto"];
 
-/// Why an authored pack does not compile.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AuthoredError {
-    /// Not TOML of the authored shape.
     Toml(String),
-    /// A prefix name is not an NCName, or its value is not an absolute IRI.
     Prefix(String),
-    /// A CURIE names an undeclared prefix.
     UnknownPrefix { field: &'static str, value: String },
-    /// Something the authored form does not compile yet.
     Unsupported(&'static str),
-    /// A body is refused.
     Body { kind: PackKind, error: BodyError },
-    /// The compiled header is refused.
     Header(HeaderError),
 }
 
@@ -103,10 +81,8 @@ struct AuthoredVocabulary {
     terms: Vec<AuthoredTerm>,
     #[serde(default)]
     defaults: BTreeMap<String, String>,
-    /// Schema triples, written with CURIEs (D35).
     #[serde(default)]
     triples: Option<Vec<Triple>>,
-    /// Labels for a term that declares none (D39).
     #[serde(default, rename = "label-defaults")]
     label_defaults: Option<LabelDefaults>,
 }
@@ -130,7 +106,6 @@ struct AuthoredTerm {
     short_labels: Option<BTreeMap<String, String>>,
 }
 
-/// An axis value as authored: one value, or a chain newest first.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum OneOrChain {
@@ -155,11 +130,6 @@ struct AuthoredLens {
     present: Vec<Presentation>,
 }
 
-/// Compile an authored `pack.toml` to its header and canonical bytes.
-///
-/// # Errors
-///
-/// An [`AuthoredError`] naming the first thing refused.
 pub fn compile_authored(text: &str) -> Result<(PackHeader, Vec<u8>), AuthoredError> {
     let a: Authored = toml::from_str(text).map_err(|e| AuthoredError::Toml(e.to_string()))?;
     if !a.parts.is_empty() {
@@ -174,8 +144,6 @@ pub fn compile_authored(text: &str) -> Result<(PackHeader, Vec<u8>), AuthoredErr
         ));
     }
     let x = Curies::new(&a.prefixes)?;
-    // A declared kind without its section has an empty body; a section
-    // without its kind is refused by the header's body check.
     let mut body = BTreeMap::new();
     if let Some(v) = &a.vocabulary {
         body.insert(
@@ -229,7 +197,6 @@ fn typed<B: TypedBody>(kind: PackKind, body: &B) -> Result<super::BodyValue, Aut
         .map_err(|error| AuthoredError::Body { kind, error })
 }
 
-/// The pack's prefix map, and CURIE expansion against it.
 struct Curies<'a>(&'a BTreeMap<String, String>);
 
 impl<'a> Curies<'a> {
@@ -242,7 +209,6 @@ impl<'a> Curies<'a> {
         Ok(Self(prefixes))
     }
 
-    /// A CURIE (plain or `[safe]`) to its IRI; an absolute IRI is kept.
     fn expand(&self, field: &'static str, value: &str) -> Result<String, AuthoredError> {
         let unknown = || AuthoredError::UnknownPrefix {
             field,
@@ -382,7 +348,6 @@ impl<'a> Curies<'a> {
     }
 }
 
-/// XML's NCName, ASCII subset: a letter or `_`, then letters, digits, `-`, `_`, `.`.
 fn is_ncname(name: &str) -> bool {
     let mut bytes = name.bytes();
     bytes

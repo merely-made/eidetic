@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The audit's inputs: supplemental judgment records in the ledger's
-//! `batch_*.md` files, the receipt relocation registry, and the file walks.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -34,7 +28,6 @@ static SHA1: LazyLock<Regex> = LazyLock::new(|| re(r"\A[0-9a-f]{40}\z"));
 
 const REQUIRED_SECTIONS: [&str; 4] = ["### Stale claims", "### Contradictions", "### Recommended action", "### Notes"];
 
-/// One judgment record's verdicts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Record {
     pub disposition: String,
@@ -45,20 +38,15 @@ pub struct Record {
     pub unverifiable: i64,
 }
 
-/// Whether a file name matches the glob `<prefix>*.md`; case-insensitive on
-/// Windows, as pathlib globs there.
 fn matches(name: &str, prefix: &str) -> bool {
     let name = if cfg!(windows) { name.to_lowercase() } else { name.to_string() };
     name.len() >= prefix.len() + 3 && name.starts_with(prefix) && name.ends_with(".md")
 }
 
-/// The last component of a slash path, as `Path(path).name`.
 pub fn basename(path: &str) -> &str {
     path.rsplit('/').find(|c| !c.is_empty() && *c != ".").unwrap_or("")
 }
 
-/// Every `*.md` file under `dir`, relative and slash-separated, sorted.
-/// Symbolic links to directories are not followed.
 pub fn markdown_under(dir: &Path) -> Vec<String> {
     fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) {
         let Ok(read) = std::fs::read_dir(dir) else { return };
@@ -79,15 +67,8 @@ pub fn markdown_under(dir: &Path) -> Vec<String> {
     out
 }
 
-/// Records by path, the errors found, and the count superseding earlier batches.
 pub type Supplements = (BTreeMap<String, Record>, Vec<String>, usize);
 
-/// The supplemental records, the errors in them, and how many superseded an
-/// earlier batch's record. A later batch's record for a path supersedes an
-/// earlier one (ruling S34); one batch judging a path twice is an error.
-///
-/// # Errors
-/// A batch file that cannot be read as UTF-8.
 pub fn supplements(ledger: &Path) -> Result<Supplements, String> {
     let mut batches: Vec<(u64, String)> = std::fs::read_dir(ledger)
         .map(|r| r.flatten().collect::<Vec<_>>())
@@ -159,14 +140,10 @@ pub fn supplements(ledger: &Path) -> Result<Supplements, String> {
     Ok((records, errors, superseded))
 }
 
-/// SHA-256 of bytes, lowercase hex.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Recorded receipt moves, so historical judgments survive them: (accepted
-/// sources, sources whose receipt is not present locally, errors). The
-/// first invalid entry stops the walk and becomes the one error.
 pub fn receipt_relocations(registry: &Path, workspace: &Path) -> (BTreeSet<String>, Vec<String>, Vec<String>) {
     let (mut accepted, mut unavailable) = (BTreeSet::new(), Vec::new());
     if !registry.exists() {

@@ -58,7 +58,6 @@ impl TimeInterval {
     }
 }
 impl PropertyDefinitionV1 {
-    /// Content-addressed ID of the exact serialized definition payload.
     pub fn manifest_id(&self) -> crate::Result<ManifestId> {
         Ok(ManifestId::of_blob(&self.serialize_to_bytes()?))
     }

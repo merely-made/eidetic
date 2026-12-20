@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Which candidate rows a workspace uses: resolve it with every candidate
-//! applied (`--config` patches win over the manifest's) and keep the crates
-//! that came from the row's git URL.
-
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -12,7 +5,6 @@ use std::process::{Command, Stdio};
 use super::upstream::{Row, basic, normalize};
 use crate::json::{self, Json};
 
-/// The `--config` arguments that apply `rows` as `[patch.crates-io]`.
 pub fn config_args(rows: &[Row]) -> Vec<String> {
     let mut args = Vec::new();
     for row in rows {
@@ -24,11 +16,6 @@ pub fn config_args(rows: &[Row]) -> Vec<String> {
     args
 }
 
-/// The names of `rows` whose crate resolved from the row's git URL, read
-/// from `cargo metadata` output.
-///
-/// # Errors
-/// Output that is not metadata JSON.
 pub fn used_in(metadata: &str, rows: &[Row]) -> Result<BTreeSet<String>, String> {
     let parsed = json::parse(metadata)?;
     let Some(Json::Arr(packages)) = parsed.get("packages") else {
@@ -47,22 +34,10 @@ pub fn used_in(metadata: &str, rows: &[Row]) -> Result<BTreeSet<String>, String>
     Ok(used)
 }
 
-/// Resolves the workspace at `manifest` with `rows` applied, from the
-/// manifest's directory so its `.cargo/config.toml` holds; every target and
-/// feature, as the lock's resolve.
-///
-/// # Errors
-/// Cargo failing, with its first error line.
 pub fn used(manifest: &Path, rows: &[Row]) -> Result<BTreeSet<String>, String> {
     used_in(&metadata(manifest, &config_args(rows))?, rows)
 }
 
-/// `cargo metadata` for the workspace at `manifest`, with `extra` arguments,
-/// run from the manifest's directory so its `.cargo/config.toml` holds;
-/// every target and feature, as the lock's resolve.
-///
-/// # Errors
-/// Cargo failing, with its first error line.
 pub fn metadata(manifest: &Path, extra: &[String]) -> Result<String, String> {
     let manifest = std::path::absolute(manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
     let dir = manifest.parent().unwrap_or(Path::new("."));

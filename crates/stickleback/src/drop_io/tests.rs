@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::drop::write_plain_drop;
 use crate::{
@@ -88,10 +82,6 @@ impl OperationPolicy<Ext> for EffectPolicy {
 
 fn operation(key: &SigningKey, seq: u32, backlink: Option<p2panda_core::Hash>) -> Operation<Ext> {
     let body = Body::from_bytes(format!("event-{seq}").as_bytes());
-    // p2panda 0.7.1 made the header's CBOR cache, size and digest private
-    // and folded signing into the builder: `build` encodes, signs and
-    // caches the digest in one step, so the struct-literal + `sign` pair
-    // has no equivalent. `body` sets payload_size and payload_hash.
     let header = Header::builder()
         .body(body.as_bytes())
         .seq_num(seq)
@@ -487,8 +477,6 @@ fn unauthorized_batch_is_rejected_before_any_operation_lands() {
         let key = SigningKey::generate();
         let allowed = operation(&key, 0, None);
         let denied_key = SigningKey::generate();
-        // A header can no longer be mutated and re-signed, so the operation
-        // is authored with the offending space directly — same end state.
         let denied_body = Body::from_bytes(b"event-0");
         let denied_header = Header::builder()
             .body(denied_body.as_bytes())

@@ -1,26 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Durable page text — the body the host extracted, kept where the page table
-//! and the lexical index can read it back (wiring plan W6c).
-//!
-//! A thin adapter over the two muniment stores eidetic already sits on: the
-//! **blob** is the storage (content-addressed, so one body under two addresses
-//! is stored once and a re-visit that changed nothing writes nothing), and one
-//! **slot per address** is the current index. Resource/content references keep
-//! earlier versions addressable through [`ResourceCaptureStore`].
-//!
-//! Keys: text bytes at muniment's own `blob/<blake3-hex>`; the index at
-//! `page-text/<blake3-hex of the canonical URL>`. The slot key is hashed
-//! rather than spelled because a URL carries `/`, `?` and `#`, which a
-//! path-shaped backend would read as structure.
-//!
-//! What may be stored is a consent question (capture plan C4), not this
-//! module's: it stores what it is handed.
-
 use std::collections::BTreeMap;
 
 use muniment::{Backend, BlobStore, Hash, JsonSlots};
@@ -30,29 +7,19 @@ use super::captures::{CaptureContent, ResourceCaptureStore};
 use super::page::canonical_url;
 use crate::Result;
 
-/// Slot namespace for the address index.
 const SLOT_PREFIX: &str = "page-text/";
 
 fn slot_key(canonical: &str) -> String {
     format!("{SLOT_PREFIX}{}", Hash::of(canonical.as_bytes()).to_hex())
 }
 
-/// One address's index entry: which blob holds its text, and when it landed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageTextRef {
-    /// The [`canonical_url`] this entry indexes. Stored in the slot because
-    /// the key is a hash: a listing has to recover the address from somewhere.
     pub url: String,
-    /// blake3 hex of the stored text bytes — the blob address.
     pub blob: String,
     pub stored_at_ms: u64,
 }
 
-/// Page text over a [`Backend`]: blob for the bytes, slot for the address.
-///
-/// `B` is cloned once per store at construction, which is what muniment's
-/// backends are for (a shared handle). A borrowed backend is a backend, so
-/// `PageTextStore::new(&store)` layers this over a store the caller owns.
 pub struct PageTextStore<B> {
     blobs: BlobStore<B>,
     slots: JsonSlots<B>,
@@ -66,8 +33,6 @@ impl<B: Backend + Clone> PageTextStore<B> {
         }
     }
 
-    /// Store `text` as the body of the page at `url`, returning its blob hash.
-    /// Idempotent: an unchanged body under a known address writes nothing.
     pub async fn put(&self, url: &str, text: &str, stored_at_ms: u64) -> Result<Hash> {
         let canonical = canonical_url(url);
         let hash = Hash::of(text.as_bytes());
@@ -105,8 +70,6 @@ impl<B: Backend + Clone> PageTextStore<B> {
         Ok(())
     }
 
-    /// The stored body of the page at `url`, or `None` if none was kept. The
-    /// address is canonicalized here, so a caller may pass a raw one.
     pub async fn text_for(&self, url: &str) -> Result<Option<String>> {
         let Some(entry) = self.reference(url).await? else {
             return Ok(None);
@@ -114,13 +77,10 @@ impl<B: Backend + Clone> PageTextStore<B> {
         self.text_of(&entry).await
     }
 
-    /// The index entry for `url`, without reading the body.
     pub async fn reference(&self, url: &str) -> Result<Option<PageTextRef>> {
         Ok(self.slots.load(&slot_key(&canonical_url(url))).await?)
     }
 
-    /// Forget the current text and text-version references at `url`. The blob stays for the GC pass, the way a
-    /// deleted manifest's bytes do — another address may share it.
     pub async fn forget(&self, url: &str) -> Result<()> {
         self.slots.delete(&slot_key(&canonical_url(url))).await?;
         ResourceCaptureStore::new(self.slots.backend())
@@ -128,7 +88,6 @@ impl<B: Backend + Clone> PageTextStore<B> {
             .await
     }
 
-    /// Current references, in stable address order, without copying retained bodies.
     pub async fn references(&self) -> Result<Vec<PageTextRef>> {
         let mut refs = Vec::new();
         for key in self.slots.keys(SLOT_PREFIX).await? {
@@ -147,7 +106,6 @@ impl<B: Backend + Clone> PageTextStore<B> {
         Ok(refs)
     }
 
-    /// Resolve precisely this retained blob; never substitute the current body.
     pub async fn text_at(&self, entry: &PageTextRef) -> Result<Option<String>> {
         let Some(hash) = Hash::from_hex(&entry.blob) else {
             return Err(crate::Error::new("invalid page-text blob reference"));
@@ -163,9 +121,6 @@ impl<B: Backend + Clone> PageTextStore<B> {
             .map_err(|_| crate::Error::new("retained page text is not UTF-8"))
     }
 
-    /// [`load_all`](Self::load_all) for a projection that must not fail: an
-    /// unreadable store yields an empty snapshot (pages then recall by title
-    /// and URL) and the error comes back beside it for the caller to log.
     pub async fn load_all_or_empty(&self) -> (PageTexts, Option<crate::Error>) {
         match self.load_all().await {
             Ok(texts) => (texts, None),
@@ -173,10 +128,6 @@ impl<B: Backend + Clone> PageTextStore<B> {
         }
     }
 
-    /// Every stored body, canonical URL to text — the snapshot a projection
-    /// reads once and then closes over. One store round trip per address, so
-    /// a caller that wants many reads this rather than calling
-    /// [`text_for`](Self::text_for) in a loop.
     pub async fn load_all(&self) -> Result<PageTexts> {
         let mut texts = BTreeMap::new();
         for key in self.slots.keys(SLOT_PREFIX).await? {
@@ -190,9 +141,6 @@ impl<B: Backend + Clone> PageTextStore<B> {
         Ok(PageTexts(texts))
     }
 
-    /// The body an index entry points at. A missing blob is `None`, not an
-    /// error: the index outlives a GC'd body, and a page with no text reads
-    /// the same as a page never captured.
     async fn text_of(&self, entry: &PageTextRef) -> Result<Option<String>> {
         let Some(hash) = Hash::from_hex(&entry.blob) else {
             return Ok(None);
@@ -205,18 +153,14 @@ impl<B: Backend + Clone> PageTextStore<B> {
     }
 }
 
-/// Every stored page body, keyed by [`canonical_url`] — the read-once
-/// snapshot the projections take their text from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PageTexts(BTreeMap<String, String>);
 
 impl PageTexts {
-    /// Adopt an already-built map. The keys must be canonical URLs.
     pub fn from_canonical(texts: BTreeMap<String, String>) -> Self {
         Self(texts)
     }
 
-    /// The body for an address, raw or canonical.
     pub fn get(&self, url: &str) -> Option<&str> {
         self.0.get(&canonical_url(url)).map(String::as_str)
     }
@@ -229,8 +173,6 @@ impl PageTexts {
         self.0.is_empty()
     }
 
-    /// The `text_for` closure [`page_table`](super::page::page_table) and
-    /// `TrailIndex::rebuild_with_text` take.
     pub fn lookup(&self) -> impl Fn(&str) -> Option<String> + '_ {
         move |url: &str| self.get(url).map(str::to_string)
     }
@@ -258,7 +200,6 @@ mod tests {
                 .put("https://Bird.example/kestrel?utm_source=x#top", BODY, 7)
                 .await
                 .unwrap();
-            // Read back under a different spelling of the same page.
             assert_eq!(
                 store
                     .text_for("https://bird.example/kestrel")
@@ -281,8 +222,6 @@ mod tests {
         });
     }
 
-    /// The blob is the storage: one body under two addresses is stored once,
-    /// and a re-put of the same body writes nothing new.
     #[test]
     fn the_body_is_stored_once_however_many_addresses_reach_it() {
         pollster::block_on(async {
@@ -300,7 +239,6 @@ mod tests {
                 .put("https://origin.example/post", BODY, 3)
                 .await
                 .unwrap();
-            // One blob, two current-address slots and two resource versions.
             assert_eq!(backend.len(), 5);
             let entry = store
                 .reference("https://origin.example/post")
@@ -309,7 +247,6 @@ mod tests {
                 .unwrap();
             assert_eq!(entry.stored_at_ms, 1, "an unchanged body is not rewritten");
 
-            // A changed body is a new blob and a fresh stamp.
             store
                 .put("https://origin.example/post", "different words", 4)
                 .await
@@ -332,8 +269,6 @@ mod tests {
         });
     }
 
-    /// Per-URL slot writes stay per-URL: a second page does not rewrite the
-    /// first one's index entry (the single-map-slot failure this avoids).
     #[test]
     fn a_second_page_leaves_the_first_slot_alone() {
         pollster::block_on(async {
@@ -368,9 +303,6 @@ mod tests {
         });
     }
 
-    /// The point of the whole module: the snapshot's closure is the shape
-    /// `page_table` takes, and supplying it turns URL-keyed pages into
-    /// content-keyed ones.
     #[test]
     fn the_snapshot_supplies_page_tables_text() {
         pollster::block_on(async {

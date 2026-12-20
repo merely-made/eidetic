@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The keyed witness and its divergence report (F120 to F122, F124).
-
 use std::cmp::Ordering;
 use std::fmt;
 
@@ -13,21 +5,15 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::{Error, FrameError, fold, hash_bytes, hash_value};
 
-/// A framed witness's magic. The leading payload bytes cannot spell it: that
-/// would need a label beginning `REWTN\0`, and labels hold no NUL.
 pub(crate) const MAGIC: [u8; 8] = *b"MEREWTN\0";
 pub(crate) const VERSION: u16 = 1;
 
-/// One labelled digest.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Entry {
     pub label: String,
     pub digest: u64,
 }
 
-/// Entries unique by label, held in natural order whatever order they were
-/// inserted in. Serializes as a sequence of [`Entry`]; loading refuses a
-/// sequence out of order, with a duplicate, or with a NUL in a label.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Deserialize)]
 #[serde(try_from = "Vec<Entry>")]
 pub struct Witness {
@@ -39,7 +25,6 @@ impl Witness {
         Self::default()
     }
 
-    /// Adds `value`'s digest, FNV-1a over its postcard bytes.
     pub fn insert<T: Serialize + ?Sized>(
         &mut self,
         label: impl Into<String>,
@@ -52,8 +37,6 @@ impl Witness {
         Ok(())
     }
 
-    /// Adds the digest of raw bytes. The same data inserted as a serde value
-    /// does not agree: a postcard sequence carries a length prefix (F128).
     pub fn insert_bytes(&mut self, label: impl Into<String>, bytes: &[u8]) -> Result<(), Error> {
         let label = label.into();
         let at = self.slot(&label)?;
@@ -83,19 +66,14 @@ impl Witness {
         self.find(label).ok().map(|i| self.entries[i].digest)
     }
 
-    /// balaur's fold (F122): FNV-1a over each label, a NUL and its digest as
-    /// a little-endian `u64`, in label order.
     pub fn digest(&self) -> u64 {
         fold(self.entries.iter().map(|e| (e.label.as_str(), e.digest)))
     }
 
-    /// The witness as a framed postcard record.
     pub fn to_framed(&self) -> Result<Vec<u8>, FrameError> {
         framing::frame(MAGIC, VERSION, self)
     }
 
-    /// Reads a framed witness, refusing another magic, another version or an
-    /// invalid entry list.
     pub fn from_framed(bytes: &[u8]) -> Result<Self, FrameError> {
         framing::unframe(MAGIC, VERSION, bytes)
     }
@@ -137,8 +115,6 @@ impl TryFrom<Vec<Entry>> for Witness {
     }
 }
 
-/// Where two witnesses first disagree: `None` means the label is absent on
-/// that side (F121).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Divergence {
     pub label: String,
@@ -159,13 +135,10 @@ impl fmt::Display for Divergence {
     }
 }
 
-/// The first label, in natural order, whose digests differ or which only one
-/// side holds.
 pub fn first_divergence(left: &Witness, right: &Witness) -> Option<Divergence> {
     divergences(left, right).next()
 }
 
-/// Every divergence, in natural label order.
 pub fn divergences<'a>(
     left: &'a Witness,
     right: &'a Witness,
@@ -209,9 +182,6 @@ pub fn divergences<'a>(
     })
 }
 
-/// Natural order: maximal ASCII digit runs compare as numbers, other bytes by
-/// value, and labels equal so far (`9` and `09`) fall back to byte order, so
-/// the order is total and equal only for equal strings.
 pub(crate) fn natural_cmp(a: &str, b: &str) -> Ordering {
     let (x, y) = (a.as_bytes(), b.as_bytes());
     let (mut i, mut j) = (0, 0);

@@ -1,17 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! F119's equality control and F129's `hash_value`.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use state_witness::{hash_bytes, hash_value};
 
-/// Verbatim from isometry `shared/isometer/crates/isometer-core/src/snapshot.rs`,
-/// copied rather than depended on (F119).
 fn isometer_hash_bytes(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in bytes {
@@ -21,7 +11,6 @@ fn isometer_hash_bytes(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// The control: one constant off, so it must disagree.
 fn off_by_one_prime(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in bytes {
@@ -104,7 +93,6 @@ fn floats_hash_by_bit_pattern() {
         f64::from_bits(0x7ff8_0000_0000_0002),
     );
     assert_ne!(hash_value(&a).unwrap(), hash_value(&b).unwrap());
-    // seiche-repeat's fingerprint: `to_bits` little-endian, as postcard writes it.
     let raw: Vec<u8> = [1.5f32, -2.25]
         .iter()
         .flat_map(|v| v.to_bits().to_le_bytes())

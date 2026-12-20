@@ -1,20 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Title overlay for a derived corpus.
-//!
-//! Graph and recycle-bin state stay authoritative for page labels. A recall
-//! index fills titleless pages in a *clone* of the trace corpus while it is
-//! minted; the stored [`BrowsingTrace`]s are never rewritten.
-
 use super::{BrowsingMemory, BrowsingTrace, PageRef};
 use std::collections::HashMap;
 
 impl PageRef {
-    /// Give a titleless page the label the overlay knows for its address.
     pub fn fill_title(&mut self, titles: &HashMap<&str, &str>) {
         if self.title.is_none()
             && let Some(title) = titles.get(self.url.as_str())
@@ -25,8 +12,6 @@ impl PageRef {
 }
 
 impl BrowsingTrace {
-    /// A copy of this trace with missing titles (on `to`, `from` and every
-    /// candidate) filled from `titles`, URL to label.
     #[must_use]
     pub fn with_titles(&self, titles: &HashMap<&str, &str>) -> Self {
         let mut trace = self.clone();
@@ -44,8 +29,6 @@ impl BrowsingTrace {
 }
 
 impl BrowsingMemory {
-    /// Clone the authoritative trace corpus with missing page titles filled
-    /// from `titles`. Only the clone reaches a derived index.
     #[must_use]
     pub fn traces_with_titles(&self, titles: &HashMap<&str, &str>) -> Vec<BrowsingTrace> {
         self.traces()

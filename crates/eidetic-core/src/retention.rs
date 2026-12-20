@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-//! Explicit owner-scoped copies, separate from caches and hosting promises.
-//! The host permits the copy and supplies its backend, limits and wallet sealer.
-//! This module does not select permission, fetch, erase or publish anything.
 use crate::seal::{PayloadSealer, is_private_lane, seal_marker, seal_payload_for_store};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -24,8 +16,6 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     pub max_payload_bytes: u64,
-    /// Stored payload bytes for this owner, including encryption overhead.
-    /// Manifest/receipt metadata and other store namespaces are outside this quota.
     pub max_stored_bytes: u64,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,10 +48,6 @@ fn needs_seal(manifest: &BlobManifest) -> bool {
         || (manifest.manifest_version == BlobManifest::SCOPED_VERSION
             && manifest.privacy == crate::PrivacyClass::MootScoped)
 }
-/// Copy verified cleartext into one owner's namespace. Private payloads require
-/// a wallet sealer, including when the input came from an unsealed encounter.
-/// Quota, existing copy, body, manifest and receipt commit in one transaction.
-/// Unsupported transactions refuse; no read-then-apply fallback exists.
 pub async fn retain(
     store: &mut dyn CustodyStore,
     owner: [u8; 32],
@@ -79,8 +65,6 @@ pub async fn retain(
     if needs_seal(manifest) && sealer.is_none() {
         return Err(Error::new("Private retention requires a wallet sealer"));
     }
-    // Inputs describe cleartext. An existing seal marker cannot be carried over
-    // while choosing a different local key or namespace.
     if seal_marker(manifest)?.is_some() {
         return Err(Error::new("Supply an unsealed copy manifest"));
     }
@@ -145,7 +129,6 @@ pub async fn retain(
                     }
                 }
                 if let Some(held) = existing {
-                    // Do not rotate a seal, rewrite evidence or charge the same copy twice.
                     if used > limits.max_stored_bytes {
                         return Err("Retention stored quota exceeded".into());
                     }
@@ -202,7 +185,6 @@ pub async fn retain(
     let outcome = result.lock().unwrap().clone();
     outcome.map_err(Error::new)
 }
-/// Resolve an actual held copy. A receipt without verified bytes is not custody.
 pub async fn read(
     store: &mut dyn Store,
     owner: [u8; 32],

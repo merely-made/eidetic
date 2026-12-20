@@ -17,8 +17,6 @@ toml = "1"
 [lints.clippy]
 all = "warn"
 
-# Its own workspace, so a git install fetches only these dependencies and
-# not every git source of eidetic's workspace (line-ceiling plan D5).
 missing_errors_doc = "warn"
 missing_panics_doc = "warn"
 missing_safety_doc = "warn"

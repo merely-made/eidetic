@@ -1,14 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl RunReducer {
-    /// Starts from an already admitted ticket. The ticket generation is the
-    /// only accepted generation for all effects in this run.
     pub fn new(header: RunHeader) -> Result<Self, RunError> {
         let correlation = Correlation {
             run_id: header.id,
@@ -41,7 +33,6 @@ impl RunReducer {
     pub fn event_sequence(&self) -> u64 {
         self.event_sequence
     }
-    /// Last recorded logical time, for hosts that clamp a regressed wall clock.
     pub fn last_at_ms(&self) -> u64 {
         self.last_at_ms
     }
@@ -49,8 +40,6 @@ impl RunReducer {
         self.cancellation_requested
     }
 
-    /// The pending correlation is observation for a host journal, never a
-    /// dispatch command. It is `None` once terminal.
     pub fn pending_correlation(&self) -> Option<Correlation> {
         match self.phase {
             RunPhase::Ready { correlation }
@@ -61,10 +50,7 @@ impl RunReducer {
         }
     }
 
-    /// Applies one already-recorded event with checked counters. No provider,
-    /// command, retry, or wall clock is consulted here.
     pub fn apply(&mut self, event: RunEvent) -> Result<(), RunError> {
-        // An invalid persisted event must not leave a partly charged reducer.
         let mut next = self.clone();
         next.apply_inner(event)?;
         *self = next;

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use stickleback::inventory::{
@@ -262,7 +256,6 @@ pub fn run(scenario: &str, mode: &str, seed: u64) -> Result<Run> {
             let bytes = (0..(256 + produced % 4 * 128))
                 .map(|i| (i as u64 * 17 + produced as u64 * 31) as u8)
                 .collect::<Vec<_>>();
-            // Include a full counter so the finite workload has distinct content IDs.
             let mut bytes = bytes;
             bytes[..8].copy_from_slice(&(produced as u64).to_le_bytes());
             let id = *blake3::hash(&bytes).as_bytes();

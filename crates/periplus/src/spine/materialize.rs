@@ -1,14 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl<N: Identified + Clone, E: Clone> GraphLog<N, E> {
-    /// Apply one edit to the materialized graph and its bookkeeping. The single
-    /// mutation path, shared by live editing and replay, so the two never diverge.
     pub(super) fn apply_edit(&mut self, edit: &GraphEdit<N, E>, author: &Author) {
         match edit {
             GraphEdit::InsertNode(node) => {
@@ -34,9 +26,6 @@ impl<N: Identified + Clone, E: Clone> GraphLog<N, E> {
                 self.facets.remove_node(id);
             }
             GraphEdit::Connect { id, from, to, edge } => {
-                // Assertion identity is first-write-wins. A stale duplicate
-                // connect in a merged/replayed journal cannot replace a
-                // retained tombstone and revive the edge.
                 if !self.assertions.contains_key(id) {
                     if let (Some(from_key), Some(to_key)) =
                         (self.graph.key_of(from), self.graph.key_of(to))
@@ -58,10 +47,6 @@ impl<N: Identified + Clone, E: Clone> GraphLog<N, E> {
                         );
                     }
                 }
-                // Advance past this id even on a dangling connect, so replay keeps
-                // assigning ids monotonically. Only for ids THIS replica minted:
-                // replaying a peer's edits must not consume our counter range,
-                // which is what keeps two writers' ids disjoint after a merge.
                 if id.writer == self.writer {
                     self.next_edge = self.next_edge.max(id.counter + 1);
                 }
@@ -156,15 +141,12 @@ impl<N: Identified + Clone, E: Clone> GraphLog<N, E> {
         }
     }
 
-    /// Apply every edit in a batch, in order.
     pub(crate) fn apply_batch(&mut self, batch: &Batch<N, E>) {
         for edit in &batch.edits {
             self.apply_edit(edit, &batch.author);
         }
     }
 
-    /// Commit a single spec at the current revision (cannot conflict), for the
-    /// convenience mutators. Returns whether it committed.
     pub(super) fn commit_one(
         &mut self,
         author: &Author,
@@ -174,7 +156,6 @@ impl<N: Identified + Clone, E: Clone> GraphLog<N, E> {
         self.commit_batch(author.clone(), revision, vec![spec]).ok()
     }
 
-    /// Insert (or upsert, by identity) a node, attributed. Returns its graph key.
     pub fn insert_node(&mut self, author: &Author, node: N) -> NodeKey {
         let id = node.id().clone();
         self.commit_one(author, EditSpec::InsertNode(node))
@@ -182,14 +163,10 @@ impl<N: Identified + Clone, E: Clone> GraphLog<N, E> {
         self.graph.key_of(&id).expect("just inserted")
     }
 
-    /// Remove the node with `id` and its incident edges, attributed. A no-op
-    /// (and no journal entry) if absent.
     pub fn remove_node(&mut self, author: &Author, id: &N::Id) {
         let _ = self.commit_one(author, EditSpec::RemoveNode(id.clone()));
     }
 
-    /// Connect `from` to `to` with `edge`, attributed, returning the new edge's
-    /// stable id, or `None` if either endpoint is absent.
     pub fn connect(
         &mut self,
         author: &Author,
@@ -208,15 +185,10 @@ impl<N: Identified + Clone, E: Clone> GraphLog<N, E> {
         .map(|committed| committed.edges[0])
     }
 
-    /// Retract the edge with stable id `id`, attributed. Returns whether it was
-    /// present.
     pub fn disconnect(&mut self, author: &Author, id: EdgeId) -> bool {
         self.commit_one(author, EditSpec::Disconnect(id)).is_some()
     }
 
-    /// Assert a relation with explicit source metadata. Time and asserter are
-    /// supplied by the caller; Chartulary does not consult a clock or infer
-    /// source identity from the batch author.
     pub fn assert_relation(
         &mut self,
         author: Author,
@@ -242,21 +214,16 @@ impl<N: Identified + Clone, E: Clone> GraphLog<N, E> {
         Ok(committed.edges[0])
     }
 
-    /// Confirm a currently held assertion. A withdrawn assertion cannot be
-    /// revived; `None` preserves its last known confirmation time.
     pub fn confirm_assertion(&mut self, author: &Author, id: EdgeId, at_ms: Option<u64>) -> bool {
         self.commit_one(author, EditSpec::ConfirmAssertion { id, at_ms })
             .is_some()
     }
 
-    /// Withdraw a currently held assertion with caller-supplied optional time.
     pub fn withdraw_assertion(&mut self, author: &Author, id: EdgeId, at_ms: Option<u64>) -> bool {
         self.commit_one(author, EditSpec::WithdrawAssertion { id, at_ms })
             .is_some()
     }
 
-    /// Record that `node` derives from a node in another graph, attributed. A
-    /// no-op (and no journal entry) if `node` is absent.
     pub fn derive(&mut self, author: &Author, node: &N::Id, from: DerivationRecord<N::Id>) {
         let _ = self.commit_one(
             author,
@@ -267,7 +234,6 @@ impl<N: Identified + Clone, E: Clone> GraphLog<N, E> {
         );
     }
 
-    /// Set one facet as its own attributed journal edit.
     pub fn set_facet(
         &mut self,
         author: &Author,
@@ -286,7 +252,6 @@ impl<N: Identified + Clone, E: Clone> GraphLog<N, E> {
         .is_some()
     }
 
-    /// Remove one facet as its own attributed journal edit.
     pub fn remove_facet(&mut self, author: &Author, node: &N::Id, facet: FacetId) -> bool {
         self.commit_one(
             author,
@@ -298,25 +263,14 @@ impl<N: Identified + Clone, E: Clone> GraphLog<N, E> {
         .is_some()
     }
 
-    /// Fork this graph under a new log identity. The fork is self-contained: it
-    /// copies the whole edit history and carries a provenance header pointing back
-    /// at the source (see [`provenance`](GraphLog::provenance)), then diverges
-    /// independently.
     pub fn fork(&self, new_id: LogId) -> Self {
         Self::replay(self.log.fork(new_id))
     }
 
-    /// Rebuild a graph by replaying a batch log from empty.
     pub fn replay(log: Journal<Batch<N, E>>) -> Self {
         Self::replay_for_writer(log, WriterId::LOCAL)
     }
 
-    /// Rebuild a graph for a specific writer.
-    ///
-    /// Setting the writer before replay lets every historical edge minted by
-    /// this replica restore its counter frontier. This is the multi-writer
-    /// recovery path; [`replay`](Self::replay) remains the legacy
-    /// single-writer path.
     pub fn replay_for_writer(log: Journal<Batch<N, E>>, writer: WriterId) -> Self {
         let mut this = Self::new().for_writer(writer);
         for batch in log.entries() {
@@ -370,10 +324,6 @@ impl<N: Identified + Clone, E: Clone> GraphLog<N, E> {
             records.insert(id, record);
         }
 
-        // The compatibility edge tuples are validated only for their identity
-        // and endpoints, then ignored for materialization. Their payloads may
-        // have nondeterministic serialization (for example, HashMap iteration)
-        // and the retained ledger is the authoritative payload source.
         let mut serialized_edges = BTreeMap::new();
         for (id, from, to, _edge) in edges {
             if serialized_edges.insert(id, (from, to)).is_some() {
@@ -388,9 +338,6 @@ impl<N: Identified + Clone, E: Clone> GraphLog<N, E> {
             ));
         }
 
-        // The local writer counter is a mint frontier, not just a hint. A
-        // retained record remains reserved after withdrawal, so the next id
-        // must be strictly above every retained id owned by this writer.
         if let Some((id, _)) = records
             .iter()
             .filter(|(id, _)| id.writer == writer)

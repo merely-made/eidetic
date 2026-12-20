@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
@@ -91,7 +88,7 @@ fn the_watch_list_classes_holders_of_older_copies_and_leaves_failing_crates_out(
         "indexmap holds the newest copy and is not listed"
     );
     let text = render(w);
-    assert!(text.starts_with("# The watch list"));
+    assert!(text.starts_with("[[duplicate]]"));
     assert!(text.contains("crate = \"hashbrown\"\ncopies = [\"0.14.5 from crates.io\", \"0.15.5 from crates.io\", \"0.17.2 from crates.io\"]\n"), "{text}");
     assert!(text.contains("  { holds = \"0.15.5\", holder = \"petgraph 0.8.3\", class = \"drops it\", newer = \"0.9.0\" },\n"), "{text}");
     let parsed: toml::Table = text.parse().unwrap();

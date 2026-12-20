@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house doc-audit`: D2 judgment coverage of a repository's active design
-//! documents. A port of Mere's `scripts/mere_doc_judgment_audit.py`, with the
-//! same report, `--json` and exit codes, and its paths as options.
-
 pub mod audit;
 pub mod records;
 
@@ -14,14 +7,12 @@ use std::process::ExitCode;
 use crate::args::Options;
 use crate::json::{self, Json};
 
-/// The sealed legacy snapshot's digest in Mere.
 pub const SNAPSHOT_SHA256: &str = "f0b64eef4cd5514157bb1b49d389b84db29a1e823d6f3e2cebf827337fe56abf";
 
 const USAGE: &str = "usage: house doc-audit [--json] [--root DIR] [--docs DIR] [--ledger DIR] [--snapshot PATH] [--corrections PATH] [--moved-out PATH] [--receipt-relocations PATH] [--workspace DIR] [--snapshot-sha256 HEX]";
 const VALUED: [&str; 9] =
     ["root", "docs", "ledger", "snapshot", "corrections", "moved-out", "receipt-relocations", "workspace", "snapshot-sha256"];
 
-/// Where the audit reads.
 #[derive(Clone, Debug)]
 pub struct Paths {
     pub docs: PathBuf,
@@ -30,13 +21,11 @@ pub struct Paths {
     pub corrections: PathBuf,
     pub moved_out: PathBuf,
     pub receipt_relocations: PathBuf,
-    /// The directory a relocated receipt's `Code/...` destination is under.
     pub workspace: PathBuf,
     pub snapshot_sha256: String,
 }
 
 impl Paths {
-    /// The script's layout under a repository root.
     pub fn under(root: &Path) -> Paths {
         let ledger = root.join("support").join("doc-audit").join("d2");
         Paths {
@@ -51,8 +40,6 @@ impl Paths {
         }
     }
 
-    /// The layout with options applied; relative paths are under the root,
-    /// and the ledger's files follow `--ledger` unless named.
     fn from_options(opts: &Options) -> Paths {
         let base = crate::resolved::toplevel().or_else(|| std::env::current_dir().ok()).unwrap_or_default();
         let root = opts.value("root").map_or(base, PathBuf::from);
@@ -83,7 +70,6 @@ impl Paths {
     }
 }
 
-/// The `doc-audit` command line, without `doc-audit` itself.
 pub fn run(args: &[String]) -> ExitCode {
     let opts = match Options::parse(args, &["json"], &VALUED) {
         Ok(o) => o,
@@ -107,7 +93,6 @@ pub fn run(args: &[String]) -> ExitCode {
     if report.errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-/// The text report, one line each.
 pub fn text(r: &audit::Report) -> String {
     let mut out = format!(
         "D2 coverage: {}/{} active; {} legacy + {} supplemental ({} superseding legacy, {} superseding earlier batches); {} inactive legacy, {} inactive supplemental\n",
@@ -138,7 +123,6 @@ fn count(n: usize) -> Json {
     Json::Int(n as i64)
 }
 
-/// `--json`: the script's report dictionary, keys in its order.
 pub fn to_json(r: &audit::Report) -> Json {
     let strs = |v: &[String]| json::strings(v.iter().map(String::as_str));
     let totals = ["claims", "holds", "stale", "unverifiable"]

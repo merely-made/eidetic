@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Source-scoped browser encounters. Stemma owns admitted occurrences; source
-//! children awaiting a parent remain intake, never guessed chronological edges.
-
 use hodograph::{EntryPrivacy, Stemma, StemmaSnapshot, TransitionKind};
 use serde::{Deserialize, Serialize};
 
@@ -57,7 +48,6 @@ pub struct BrowserEncounter {
     pub at_ms: u64,
     pub original_unix_micros: Option<i64>,
     pub source_is_local: Option<bool>,
-    /// Host-selected intake attribution, not the unknown original browser user.
     pub persona: String,
     pub acquisition_device: String,
     #[serde(default)]
@@ -82,7 +72,6 @@ impl BrowserEncounter {
             && self.at_ms == other.at_ms
             && self.original_unix_micros == other.original_unix_micros
             && self.source_is_local == other.source_is_local
-        // Page-level titles and acquisition attribution may differ on replay.
     }
 }
 
@@ -152,7 +141,6 @@ impl BrowserEncounterLedger {
             .find(|visit| &visit.identity == identity)
     }
 
-    /// True for a new source observation, false for identical redelivery.
     pub fn receive(&mut self, visit: BrowserEncounter, limit: usize) -> Result<bool, &'static str> {
         if !visit.identity.scope.is_valid()
             || visit.identity.visit_id.trim().is_empty()
@@ -174,8 +162,6 @@ impl BrowserEncounterLedger {
         Ok(true)
     }
 
-    /// Admit resolvable source visits with explicit parentage and untouched
-    /// owner cursors. Cycles and missing parents stay inspectable in pending.
     pub fn resolve(&mut self) -> Vec<BrowserEncounter> {
         let mut memory = Stemma::from_snapshot(self.snapshot.clone());
         let mut known: std::collections::HashMap<_, _> = memory
@@ -227,8 +213,6 @@ impl BrowserEncounterLedger {
         admitted
     }
 
-    /// Rebuild after explicit forgetting; descendants keep unresolved source
-    /// references instead of silently being reparented to a different visit.
     pub fn forget_url(&mut self, url: &str) {
         let kept: Vec<_> = self
             .snapshot

@@ -1,15 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::manifest::NoFetcher;
 use crate::schema::{ProvenanceOrigin, ProvenanceRecord, Timestamp};
 
-// The in-memory test store is muniment's (2026-07-12): eidetic's
-// hand-rolled one was the same map behind the same seam.
 use muniment::MemoryBackend as InMemoryStore;
 
 fn test_provenance() -> ProvenanceRecord {
@@ -28,8 +20,6 @@ fn test_trust() -> TrustEnvelope {
         moderation_state: ModerationState::Unreviewed,
     }
 }
-
-// --- Mere-native ------------------------------------------------------
 
 #[test]
 fn mere_native_validates_required_field_present() {
@@ -97,8 +87,6 @@ fn mere_native_enum_field_validates_against_values() {
     assert!(bad.is_err());
 }
 
-// --- JSON Schema ------------------------------------------------------
-
 #[test]
 #[cfg(feature = "json-schema")]
 fn json_schema_validates_simple_object() {
@@ -147,8 +135,6 @@ fn json_schema_reports_unavailable_without_the_validator_feature() {
     assert!(error.message.contains("json-schema validation unavailable"));
 }
 
-// --- JSON-LD ----------------------------------------------------------
-
 #[test]
 fn json_ld_validates_payload_with_context_and_type() {
     let definition = SchemaDefinition {
@@ -184,8 +170,6 @@ fn json_ld_rejects_payload_without_context_or_type() {
 
 #[test]
 fn json_ld_accepts_array_type_subsumption() {
-    // Schema requires @type "Article"; payload declares
-    // ["Article", "BlogPosting"] — should pass.
     let definition = SchemaDefinition {
         format: SchemaFormat::JsonLd,
         schema_id: "schema-org/Article/v1".to_string(),
@@ -204,7 +188,6 @@ fn json_ld_accepts_array_type_subsumption() {
 
 #[test]
 fn json_ld_accepts_array_schema_with_multi_type_payload() {
-    // Schema requires both Article and CreativeWork; payload has both.
     let definition = SchemaDefinition {
         format: SchemaFormat::JsonLd,
         schema_id: "creative/v1".to_string(),
@@ -219,7 +202,6 @@ fn json_ld_accepts_array_schema_with_multi_type_payload() {
     }"#;
     validate_payload(&definition, payload).unwrap();
 
-    // Missing one of the required types -> error.
     let bad = br#"{
         "@context": "https://schema.org/",
         "@type": "Article"
@@ -257,7 +239,6 @@ fn json_ld_required_props_rejects_missing_property() {
     assert!(result.is_err());
     assert!(format!("{}", result.unwrap_err()).contains("author"));
 
-    // Null counts as missing for the required check.
     let null_author = br#"{
         "@context": "https://schema.org/",
         "@type": "Article",
@@ -283,8 +264,6 @@ fn json_ld_rejects_type_mismatch() {
     assert!(result.is_err());
     assert!(format!("{}", result.unwrap_err()).contains("@type"));
 }
-
-// --- Recursion / round-trip ------------------------------------------
 
 #[test]
 fn schema_codicil_round_trips_through_save_and_load() {
@@ -347,12 +326,10 @@ fn validate_against_schema_resolves_codicil_and_runs_validator() {
 
         let schema_ref = SchemaRef::from_id(schema_id);
 
-        // Valid payload: should pass.
         validate_against_schema(&mut store, &mut fetcher, schema_ref, br#"{"ticks": 5}"#)
             .await
             .unwrap();
 
-        // Invalid payload: missing required field.
         let result = validate_against_schema(&mut store, &mut fetcher, schema_ref, br#"{}"#).await;
         assert!(result.is_err());
     });
@@ -361,9 +338,6 @@ fn validate_against_schema_resolves_codicil_and_runs_validator() {
 #[test]
 fn validate_against_unknown_schema_is_tolerant() {
     pollster::block_on(async {
-        // Per the design pass's "tolerant on read" rule: an unknown
-        // schema is not a fatal load failure — payload validation is
-        // simply skipped.
         let mut store = InMemoryStore::default();
         let mut fetcher = NoFetcher;
         let unknown_ref = SchemaRef::from_id(ManifestId::of_blob(b"never-saved-schema"));
@@ -378,7 +352,6 @@ fn bootstrap_meta_schema_seeds_codicil_idempotently() {
     pollster::block_on(async {
         let mut store = InMemoryStore::default();
 
-        // Before bootstrap: meta-schema not present.
         assert!(
             crate::manifest::load_manifest(&mut store, META_SCHEMA_REF.0)
                 .await
@@ -388,7 +361,6 @@ fn bootstrap_meta_schema_seeds_codicil_idempotently() {
 
         bootstrap_meta_schema(&mut store).await.unwrap();
 
-        // After bootstrap: manifest present at META_SCHEMA_REF.
         let manifest = crate::manifest::load_manifest(&mut store, META_SCHEMA_REF.0)
             .await
             .unwrap()
@@ -396,7 +368,6 @@ fn bootstrap_meta_schema_seeds_codicil_idempotently() {
         assert_eq!(manifest.id, META_SCHEMA_REF.0);
         assert_eq!(manifest.schema, *META_SCHEMA_REF);
 
-        // Idempotent: calling again is a no-op (no error, same manifest).
         bootstrap_meta_schema(&mut store).await.unwrap();
         let manifest_again = crate::manifest::load_manifest(&mut store, META_SCHEMA_REF.0)
             .await
@@ -409,10 +380,6 @@ fn bootstrap_meta_schema_seeds_codicil_idempotently() {
 #[test]
 fn bootstrap_enables_strict_schema_resolution() {
     pollster::block_on(async {
-        // Before bootstrap, validate_against_schema is silently
-        // tolerant on the meta-schema. After bootstrap, the meta-
-        // schema is resolvable, and a real SchemaDefinition payload
-        // validates successfully.
         let mut store = InMemoryStore::default();
         bootstrap_meta_schema(&mut store).await.unwrap();
 
@@ -440,8 +407,6 @@ fn mere_native_builder_produces_validating_schema() {
     assert_eq!(definition.format, SchemaFormat::MereNative);
     assert_eq!(definition.schema_id, "Counter/v1");
 
-    // Round-trip: serialize, validate against meta-schema, validate
-    // a real payload against the built schema.
     let bytes = serde_json::to_vec(&definition).unwrap();
     let meta_definition: SchemaDefinition = serde_json::from_slice(META_SCHEMA_PAYLOAD).unwrap();
     validate_payload(&meta_definition, &bytes).unwrap();
@@ -502,8 +467,6 @@ fn find_schema_by_id_locates_matching_codicil() {
 
 #[test]
 fn meta_schema_codicil_id_is_stable_and_self_describing() {
-    // The meta-schema codicil's id depends only on META_SCHEMA_PAYLOAD,
-    // so it's stable across runs and instances.
     let codicil = meta_schema_codicil();
     assert_eq!(codicil.schema, *META_SCHEMA_REF);
     assert_eq!(codicil.id(), (*META_SCHEMA_REF).0);
@@ -512,15 +475,10 @@ fn meta_schema_codicil_id_is_stable_and_self_describing() {
 
 #[test]
 fn meta_schema_payload_validates_a_well_formed_schema_definition() {
-    // The meta-schema describes the SchemaDefinition shape itself —
-    // verify that a real SchemaDefinition payload conforms to the
-    // meta-schema body (the recursion holds).
     let meta_definition: SchemaDefinition = serde_json::from_slice(META_SCHEMA_PAYLOAD).unwrap();
     assert_eq!(meta_definition.format, SchemaFormat::MereNative);
     assert_eq!(meta_definition.schema_id, "eidetic.meta-schema/v1");
 
-    // Build a real SchemaDefinition payload and validate it against the
-    // meta-schema body.
     let real_schema = SchemaDefinition {
         format: SchemaFormat::JsonSchema,
         schema_id: "Whatever/v1".to_string(),

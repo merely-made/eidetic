@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The allowlist and the judgement: which cycles remain once the ruled back
-//! edges and isolated roots are left out, and which entries sit on no cycle.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
@@ -15,14 +9,12 @@ use super::locks::LockEdge;
 const STRICT: [&str; 2] = ["normal", "build"];
 const EVERYTHING: [&str; 3] = ["normal", "build", "dev"];
 
-/// A ruled back edge: a directed pair of repositories or of root nodes.
 pub struct AllowedEdge {
     pub from: String,
     pub to: String,
     pub decision: String,
 }
 
-/// A manifest root whose rows are left out of the family-wide graph.
 pub struct Isolated {
     pub root: String,
     pub decision: String,
@@ -34,10 +26,6 @@ pub struct Allowlist {
     pub isolated: Vec<Isolated>,
 }
 
-/// Reads `support/family-cycles/allowed.toml`; an absent file allows nothing.
-///
-/// # Errors
-/// An entry missing a required field: the message the script exits with.
 pub fn load_allowlist(path: &Path) -> Result<Allowlist, String> {
     if !path.exists() {
         return Ok(Allowlist::default());
@@ -65,7 +53,6 @@ pub fn load_allowlist(path: &Path) -> Result<Allowlist, String> {
     Ok(out)
 }
 
-/// What the check found.
 pub struct Findings {
     pub repos: Vec<String>,
     pub edges: Vec<Edge>,
@@ -79,7 +66,6 @@ pub struct Findings {
     pub lock_cycles: BTreeMap<String, BTreeSet<Pair>>,
     pub stale: Vec<String>,
     pub lock_roots: usize,
-    /// Expected lock roots with no note and no lock on disk.
     pub unresolved: Vec<String>,
     pub strict_locks: bool,
 }
@@ -92,7 +78,6 @@ fn under(manifest: &str, root: &str) -> bool {
     manifest.starts_with(&format!("{}/", root.trim_end_matches('/')))
 }
 
-/// Judges the edges and lock graphs against the allowlist.
 pub fn judge(
     repos: Vec<String>,
     edges: Vec<Edge>,
@@ -100,7 +85,6 @@ pub fn judge(
     allowlist: &Allowlist,
     dev_warn: bool,
 ) -> Findings {
-    // A later entry for the same pair takes its place, as a dict would.
     let entries: HashMap<(&str, &str), usize> =
         allowlist.edges.iter().enumerate().map(|(i, e)| ((e.from.as_str(), e.to.as_str()), i)).collect();
     let entry_for = |(a, b): &Pair| -> Option<usize> {
@@ -117,7 +101,6 @@ pub fn judge(
     let all_left = graph::cyclic_pairs(&all_remaining);
     let dev_left: BTreeSet<Pair> = all_left.difference(&strict_left).cloned().collect();
 
-    // Which entries sit on a cycle? Judged with everything present.
     let mut used_edges = BTreeSet::new();
     for pair in graph::cyclic_pairs(&pairs_of(included.iter().copied(), &EVERYTHING)) {
         if let Some(i) = entry_for(&pair) {
@@ -215,7 +198,6 @@ mod tests {
     fn an_allowlisted_edge_is_not_reported() {
         let f = judge(vec![], pair_edges(), &BTreeMap::new(), &allow(&[("b", "a")], &[]), false);
         assert!(f.strict.is_empty() && f.dev.is_empty() && f.stale.is_empty());
-        // A repository pair covers root nodes inside it.
         let edges = vec![edge("a", "b/x", "normal", "a/Cargo.toml"), edge("b/x", "a", "normal", "b/x/Cargo.toml")];
         let f = judge(vec![], edges, &BTreeMap::new(), &allow(&[("b", "a")], &[]), false);
         assert!(f.strict.is_empty() && f.stale.is_empty());

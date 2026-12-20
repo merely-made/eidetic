@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use identity::{InMemoryProvider, SealedRecordStorage};
 
 use super::*;
@@ -17,9 +11,6 @@ fn register_all(sessions: &mut [&mut GroupSession], bundles: &[GroupPrekeyBundle
     }
 }
 
-// The message scheme's `Ack` and `AddAck` tags were retired on 2026-11-14 and
-// stay reserved: old bytes carrying one get a named refusal, never a panic and
-// never another action.
 #[test]
 fn retired_control_action_tags_decode_to_the_unsupported_error() {
     #[derive(Serialize)]
@@ -63,9 +54,6 @@ fn retired_control_action_tags_decode_to_the_unsupported_error() {
     }
 }
 
-// Strictness control for the wire decodes (device pairing plan, ruling 24):
-// the same frame with `version` in a non-shortest integer form is valid
-// CBOR that a lenient decode accepts, and a peer frame must be refused.
 #[test]
 fn control_frame_refuses_non_canonical_cbor() {
     let frame = GroupControlFrame {
@@ -372,7 +360,6 @@ fn a_root_with_two_recipients_resolves_to_the_current_member() {
 
 const FORGET_GROUP: GroupSessionId = GroupSessionId([0x48; 32]);
 
-/// A founder alone through three epochs, with one ciphertext per epoch.
 fn rotated_founder() -> (
     GroupSession,
     GroupPrekeyBundle,
@@ -506,13 +493,11 @@ fn a_retention_window_forgets_old_epochs_and_keeps_recent_ones_readable() {
     assert_eq!(alice.open(&sealed[1].1).unwrap(), [1]);
     assert_eq!(alice.open(&sealed[2].1).unwrap(), [2]);
 
-    // The window is already satisfied, and a reopen keeps the result.
     assert!(alice.enforce_retention(profile).unwrap().is_empty());
     let reopened = GroupSession::from_bytes(&alice.to_bytes().unwrap()).unwrap();
     assert!(reopened.open(&sealed[0].1).is_err());
     assert_eq!(reopened.open(&sealed[2].1).unwrap(), [2]);
 
-    // A window of zero still keeps the current epoch.
     let (mut alone, _, sealed) = rotated_founder();
     alone
         .enforce_retention(GroupEncryptionProfile::durable_data(0))

@@ -1,28 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-
-//! Retirement: purging deleted-node tombstones whose time in the recycle bin
-//! has passed the retention window, as a pure proposal and its apply (engine
-//! split D45).
-
 use crate::{DeletedNode, Result, Store, purge_deleted};
 
-/// A proposal to retire (permanently forget) staged deleted-node tombstones
-/// whose time in the recycle bin has passed the retention window — the bin's
-/// steady-heat auto-empty, the third of Athanor's passes.
-///
-/// Athanor emits it; the host applies it (the R0 propose/apply split, so a
-/// "what will be forgotten" preview is possible before the oven runs). Unlike
-/// the on-command "empty the bin" (which clears everything), retirement drops
-/// only the aged-out subset.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RetirementProposal {
-    /// The node ids whose tombstone(s) are old enough to purge, de-duplicated
-    /// (a node deleted twice has two tombstones but one id).
     pub node_ids: Vec<String>,
 }
 
@@ -36,9 +15,6 @@ impl RetirementProposal {
     }
 }
 
-/// Propose retirement: the ids of tombstones deleted at or before
-/// `now_ms - keep_ms` (the retention window). Pure (R0): it reads the listed
-/// records ([`crate::list_deleted`]'s output) and mutates nothing.
 pub fn propose_retirement(
     deleted: &[DeletedNode],
     keep_ms: u64,
@@ -55,10 +31,6 @@ pub fn propose_retirement(
     RetirementProposal { node_ids }
 }
 
-/// Apply a retirement proposal: permanently forget each proposed node
-/// ([`crate::purge_deleted`], which drops all of a node's tombstones — R0:
-/// an accepted proposal the host hands back). Returns how many tombstones were
-/// removed, genuine feedback (a node with two tombstones removes both).
 pub async fn apply_retirement(
     store: &mut dyn Store,
     proposal: &RetirementProposal,
@@ -96,16 +68,15 @@ mod tests {
     fn propose_retirement_names_only_the_aged_out_tombstones() {
         let now = 100 * DAY_MS;
         let records = [
-            deleted("old", now - 40 * DAY_MS),  // 40d old -> retire
-            deleted("fresh", now - 5 * DAY_MS), // 5d old -> keep
-            deleted("edge", now - 30 * DAY_MS), // exactly the window -> retire (<=)
+            deleted("old", now - 40 * DAY_MS),
+            deleted("fresh", now - 5 * DAY_MS),
+            deleted("edge", now - 30 * DAY_MS),
         ];
         let proposal = propose_retirement(&records, 30 * DAY_MS, now);
         assert_eq!(
             proposal.node_ids,
             vec!["edge".to_string(), "old".to_string()]
         );
-        // A generous window keeps everything; a zero window keeps only the future.
         assert!(propose_retirement(&records, 365 * DAY_MS, now).is_empty());
     }
 

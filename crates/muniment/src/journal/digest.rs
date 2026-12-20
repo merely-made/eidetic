@@ -1,26 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A digest of a journal's leading entries, so a checkpoint can name the
-//! history it summarizes.
-//!
-//! A checkpoint (a snapshot of the state the first `n` entries describe) is a
-//! cache of a replay. It is only a faithful one if the journal it is read back
-//! beside still begins with those `n` entries, and a length alone cannot say so.
-//! [`Journal::prefix_digest`] gives the checkpoint's writer something to store
-//! and its reader something to check.
-//!
-//! The digest is taken over each entry's canonical encoding, not over the bytes
-//! a codec happened to store: those change with the codec and, for any entry
-//! holding a hash-ordered map, from one save to the next. The canonical
-//! encoding is the entry's serde stream with maps ordered by their encoded
-//! keys, so it is the same for equal values in every process and every codec.
-//! A set that serializes as a sequence is not reordered; an entry type that
-//! holds one must serialize it in a stable order itself.
-
 use std::fmt;
 
 use serde::ser::{self, Serialize};
@@ -30,29 +7,9 @@ use crate::error::StoreError;
 
 use super::log::Journal;
 
-/// Domain separation, and the version of this definition: a change to the
-/// encoding below changes this string.
 const DOMAIN: &str = "muniment journal prefix digest v1";
 
 impl<T: Serialize> Journal<T> {
-    /// A digest of the first `len` entries, or `None` if the log holds fewer.
-    ///
-    /// This is v1, kept to check digests stored before v2: new digests are
-    /// [`chain_digest`](Journal::chain_digest) and [`DigestChain`](super::DigestChain).
-    ///
-    /// It covers each entry whole (an entry that records its author or
-    /// provenance binds them) and the count, and nothing else: not the log's
-    /// [`id`](Journal::id), its [`provenance`](Journal::provenance) or the causes
-    /// recorded beside the entries. So a prefix keeps its digest as the log
-    /// grows, across saves and loads, and in a [`fork`](Journal::fork) that
-    /// copied it. An empty prefix has a digest too.
-    ///
-    /// The cost is linear in `len`: every entry in the prefix is encoded and
-    /// hashed. That is far less than replaying them.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::Codec`] if an entry's `Serialize` implementation fails.
     pub fn prefix_digest(&self, len: usize) -> Result<Option<Hash>, StoreError> {
         let Some(prefix) = self.entries().get(..len) else {
             return Ok(None);
@@ -72,8 +29,6 @@ impl<T: Serialize> Journal<T> {
     }
 }
 
-/// Replaces `out` with `entry`'s canonical encoding, the bytes both digest
-/// versions frame and hash.
 pub(super) fn canonical_into<T: ?Sized + Serialize>(
     entry: &T,
     out: &mut Vec<u8>,
@@ -119,8 +74,6 @@ impl ser::Error for CanonicalError {
     }
 }
 
-/// Writes a value's canonical encoding: tagged, length-delimited where a length
-/// is known and terminated where it is not, with map entries sorted.
 struct Canonical<'a> {
     out: &'a mut Vec<u8>,
 }
@@ -316,7 +269,6 @@ impl<'a> ser::Serializer for Canonical<'a> {
     }
 }
 
-/// A sequence, tuple or struct: its elements are written in the order given.
 struct Compound<'a> {
     out: &'a mut Vec<u8>,
 }
@@ -419,9 +371,6 @@ impl ser::SerializeStructVariant for Compound<'_> {
     }
 }
 
-/// A map: each key and value is encoded on its own, and the pairs are written
-/// in the order of their encoded keys, so a hash-ordered map encodes the same
-/// whatever order it iterates in.
 struct Pairs<'a> {
     out: &'a mut Vec<u8>,
     pairs: Vec<(Vec<u8>, Vec<u8>)>,
@@ -532,7 +481,6 @@ mod tests {
 
     #[test]
     fn equal_entries_digest_alike_whatever_order_their_maps_iterate_in() {
-        // Each journal builds its own hash tables, with their own random seeds.
         let digests: Vec<Hash> = (0..8)
             .map(|_| digest(&journal([edit("a", 1, 64), edit("b", 2, 64)]), 2))
             .collect();

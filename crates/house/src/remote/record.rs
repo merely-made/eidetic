@@ -1,33 +1,18 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! What a `house remote` run reports: the test results read from cargo's
-//! output, a bundle's header, a directory's size, and the versioned JSON
-//! record that carries them back.
-
 use std::path::Path;
 
 use crate::json::Json;
 
-/// The record's schema name; a reader refuses any other.
 pub const SCHEMA: &str = "house-remote-v1";
 
-/// One test as libtest reported it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TestResult {
-    /// The test binary without its hash (`murm_transport`), or
-    /// `doc-tests <crate>`.
     pub binary: String,
-    /// The test's path inside its binary.
     pub name: String,
-    /// `ok`, `FAILED`, `ignored` or `bench`.
     pub outcome: String,
 }
 
-/// The sums of every `test result:` line.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Counts {
-    /// `test result:` lines read, one per test binary run.
     pub suites: u64,
     pub passed: u64,
     pub failed: u64,
@@ -36,8 +21,6 @@ pub struct Counts {
     pub filtered_out: u64,
 }
 
-/// Reads cargo test's combined output: each test line under the binary
-/// whose `Running` or `Doc-tests` line came before it, and the summaries.
 pub fn parse_tests(log: &str) -> (Counts, Vec<TestResult>) {
     let mut counts = Counts::default();
     let mut results = Vec::new();
@@ -59,8 +42,6 @@ pub fn parse_tests(log: &str) -> (Counts, Vec<TestResult>) {
     (counts, results)
 }
 
-/// `unittests src/lib.rs (/b/debug/deps/murm_transport-0a1b2c3d4e5f6a7b)`
-/// to `murm_transport`; the path may be a Windows one ending in `.exe`.
 fn running_binary(rest: &str) -> Option<String> {
     let path = rest.rsplit_once('(')?.1.strip_suffix(')')?;
     let file = path.rsplit(['/', '\\']).next()?;
@@ -71,7 +52,6 @@ fn running_binary(rest: &str) -> Option<String> {
     })
 }
 
-/// `test a::b ... ok` (or `FAILED`, `ignored`, `ignored, <reason>`, `bench`).
 fn test_line(t: &str) -> Option<(String, String)> {
     let (name, outcome) = t.strip_prefix("test ")?.rsplit_once(" ... ")?;
     let outcome = outcome.split(',').next()?.trim();
@@ -83,7 +63,6 @@ fn test_line(t: &str) -> Option<(String, String)> {
     Some((name.to_string(), outcome.to_string()))
 }
 
-/// `ok. 12 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.01s`.
 fn add_summary(counts: &mut Counts, rest: &str) {
     counts.suites += 1;
     let body = rest.split_once(". ").map_or(rest, |(_, b)| b);
@@ -103,19 +82,12 @@ fn add_summary(counts: &mut Counts, rest: &str) {
     }
 }
 
-/// A bundle's header: the commits it requires the receiver to have, and
-/// the refs it carries as `(sha, refname)`.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct BundleHeader {
     pub prerequisites: Vec<String>,
     pub refs: Vec<(String, String)>,
 }
 
-/// Reads a v2 or v3 bundle header from the bundle's first bytes, up to the
-/// blank line that ends it.
-///
-/// # Errors
-/// The bytes do not start with a bundle signature, or the header has no end.
 pub fn parse_bundle_header(bytes: &[u8]) -> Result<BundleHeader, String> {
     let end = bytes.windows(2).position(|w| w == b"\n\n").ok_or("the bundle header has no end")?;
     let text = std::str::from_utf8(&bytes[..end]).map_err(|_| "the bundle header is not UTF-8")?;
@@ -138,7 +110,6 @@ pub fn parse_bundle_header(bytes: &[u8]) -> Result<BundleHeader, String> {
     Ok(header)
 }
 
-/// Bytes of every file under `dir`, symlinks not followed; 0 when absent.
 pub fn dir_bytes(dir: &Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
     entries
@@ -151,30 +122,23 @@ pub fn dir_bytes(dir: &Path) -> u64 {
         .sum()
 }
 
-/// How the remote command ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ending {
-    /// It exited with this code (`None` for a signal).
     Exited(Option<i32>),
-    /// The free-space floor stopped it.
     Stopped,
 }
 
-/// The repository part of a record; a list, so a multi-repository run adds
-/// entries rather than a new schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoEntry {
     pub name: String,
     pub branch: String,
     pub commit: String,
-    /// `full`, `incremental` or `none` (the host had the commit).
     pub bundle: String,
     pub bundle_bytes: u64,
     pub dirty_before: u64,
     pub dirty_after: u64,
 }
 
-/// Everything a record holds.
 #[derive(Debug, Clone)]
 pub struct Record {
     pub host: String,
@@ -207,7 +171,6 @@ fn obj(entries: Vec<(&str, Json)>) -> Json {
 }
 
 impl Record {
-    /// The record as JSON, keys in a fixed order.
     pub fn to_json(&self) -> Json {
         let repos = self.repos.iter().map(|r| {
             obj(vec![
@@ -264,18 +227,12 @@ impl Record {
     }
 }
 
-/// What the caller needs from a fetched record: one line for the terminal
-/// and the exit code to pass on.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Summary {
     pub line: String,
     pub exit: u8,
 }
 
-/// Checks a fetched record's schema and reads its summary.
-///
-/// # Errors
-/// Not JSON, another schema, or a field the schema requires is missing.
 pub fn summarize(text: &str) -> Result<Summary, String> {
     let json = crate::json::parse(text)?;
     match json.get("schema").and_then(Json::as_str) {
@@ -298,7 +255,6 @@ pub fn summarize(text: &str) -> Result<Summary, String> {
         },
     };
     let commit = repo.get("commit").and_then(Json::as_str).unwrap_or_default();
-    // Display only.
     #[allow(clippy::cast_precision_loss)]
     let gb = field("build_dir_bytes")?.py_int() as f64 / 1_073_741_824.0;
     let line = format!(

@@ -1,25 +1,14 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house hooks [--no-decisions] [--bans DIR]... [--patches] [--clippy ARGS]... | --check | --sync [--family-dir DIR]`:
-//! the canonical `.pre-commit-config.yaml`, rendered from `template.yaml`.
-//! In the template a `#{name` line opens a block kept only when its option
-//! is on (`clippy` and `bans` repeat once per pass) and `#}` closes it.
-
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use crate::words;
 
 const TEMPLATE: &str = include_str!("template.yaml");
-/// The file a consumer repository carries at its root.
 pub const FILE: &str = ".pre-commit-config.yaml";
 const HEADER: &str = "# house hooks";
 const USAGE: &str = "usage: house hooks [--no-decisions] [--regen] [--bans DIR]... [--patches] [--deny] [--deny-args ARGS] [--clippy-base ARGS] [--clippy ARGS]... [--local FILE] | house hooks --check | house hooks --sync [--family-dir DIR]";
-/// What the first clippy pass runs when a repository names nothing else.
 const CLIPPY_BASE: &str = "--all-targets";
 
-/// What `house hooks` was asked to do when not printing a rendered template.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mode {
     Render,
@@ -27,29 +16,16 @@ pub enum Mode {
     Sync { family_dir: Option<PathBuf> },
 }
 
-/// What a repository's hook file carries beyond the fixed hooks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
-    /// `house decisions check`; off for repositories with no manifest.
     pub decisions: bool,
-    /// One `house convergence` pass per workspace directory (`.` is the
-    /// repository root): the whole workspace with every feature.
     pub bans: Vec<String>,
-    /// `house patches --check` over every manifest carrying a block.
     pub patches: bool,
-    /// `cargo deny check bans`: the root with default features. The form
-    /// `bans` replaces; it leaves when no repository's file names it.
     pub deny: bool,
-    /// Extra `cargo clippy` passes, each its argument string.
     pub clippy: Vec<String>,
-    /// Arguments between `cargo deny` and `check bans`; implies `deny`.
     pub deny_args: Option<String>,
-    /// `house decisions regen --stage` before the check.
     pub regen: bool,
-    /// The first clippy pass's arguments, when not `--all-targets`.
     pub clippy_base: Option<String>,
-    /// A repository's own hooks: the file's path and its text, a YAML list
-    /// at column 0, appended after the fixed hooks.
     pub local: Option<(String, String)>,
 }
 
@@ -70,12 +46,6 @@ impl Default for Options {
 }
 
 impl Options {
-    /// Parses options relative to the current directory; `Ok((options, check))`.
-    ///
-    /// # Errors
-    /// An unknown option, an option with no usable argument, a `--bans`
-    /// directory that is not a plain relative path or is named twice, `--sync`
-    /// passed where only render/check is accepted, or `--bans` beside `--deny`.
     pub fn parse(args: &[String]) -> Result<(Options, bool), String> {
         let (o, mode) = Self::parse_mode_in(args, Path::new("."))?;
         match mode {
@@ -85,10 +55,6 @@ impl Options {
         }
     }
 
-    /// Parses options and execution mode, resolving `--local` against `base`.
-    ///
-    /// # Errors
-    /// Invalid flags, conflicting modes, or an unreadable `--local` file.
     pub fn parse_mode_in(args: &[String], base: &Path) -> Result<(Options, Mode), String> {
         let mut o = Options::default();
         let mut check = false;
@@ -170,7 +136,6 @@ impl Options {
         Ok((o, mode))
     }
 
-    /// The options as the first line writes them, each with a leading space.
     pub fn command_line(&self) -> String {
         let mut line = String::new();
         if !self.decisions {
@@ -223,7 +188,6 @@ impl Options {
     }
 }
 
-/// Replaces each `{{key}}` in `line` with its value, in one left-to-right pass.
 fn fill(line: &str, vars: &[(&str, &str)]) -> String {
     let mut out = String::new();
     let mut rest = line;
@@ -249,7 +213,6 @@ fn fill(line: &str, vars: &[(&str, &str)]) -> String {
     out
 }
 
-/// A YAML plain scalar when one reads back unchanged, else single-quoted.
 fn yaml_scalar(s: &str) -> String {
     let risky = s.contains(": ")
         || s.contains(" #")
@@ -264,11 +227,6 @@ fn ends_colon(s: &str) -> bool {
     s.ends_with(':')
 }
 
-/// The hook file for `options`.
-///
-/// # Panics
-/// Never for the template the crate ships; a malformed one is a build bug
-/// the tests catch.
 pub fn render(options: &Options) -> String {
     let opts = options.command_line();
     let base = self_base(options);
@@ -280,8 +238,7 @@ pub fn render(options: &Options) -> String {
         if let Some(block) = line.strip_prefix("#{") {
             let body: Vec<&str> = lines.by_ref().take_while(|l| *l != "#}").collect();
             let times = options.block_on(block).expect("template block");
-            if let (true, Some((path, text))) = (block == "local", &options.local) {
-                out.push_str(&format!("      # From {path}:\n"));
+            if let (true, Some((_, text))) = (block == "local", &options.local) {
                 for l in text.lines() {
                     if !l.trim().is_empty() {
                         out.push_str("      ");
@@ -314,27 +271,20 @@ pub fn render(options: &Options) -> String {
     out
 }
 
-/// The first clippy pass's arguments, as the entry line writes them.
 fn self_base(options: &Options) -> String {
     options.clippy_base.clone().unwrap_or_else(|| CLIPPY_BASE.to_string())
 }
 
-/// The `n`, `name` and `entry` of the `i`th extra clippy pass; ids start
-/// at `clippy-2`, the fixed pass being the first.
 fn clippy_pass(i: usize, args: &str) -> [String; 3] {
     [(i + 2).to_string(), yaml_scalar(&format!("clippy {args}")), yaml_scalar(&format!("cargo clippy {args}"))]
 }
 
-/// Whether `dir` is `.` or a relative directory of plain `/`-separated names.
 fn plain_dir(dir: &str) -> bool {
     let bad = |c: char| c.is_whitespace() || c == ':' || c == char::from(92);
     let name = |part: &str| !part.is_empty() && part != "." && part != ".." && !part.contains(bad);
     dir == "." || dir.split('/').all(name)
 }
 
-/// The `n`, `name` and `entry` of the bans pass over the workspace at `dir`:
-/// `house convergence`, which also runs cargo-deny's other bans where the
-/// workspace keeps a `deny.toml`. `n` is the id's suffix, empty for the root.
 fn bans_pass(dir: &str) -> [String; 3] {
     if dir == "." {
         return [String::new(), "convergence".into(), "house convergence".into()];
@@ -358,11 +308,6 @@ fn options_from_header(text: &str, base: &Path) -> Result<Options, String> {
     }
 }
 
-/// Checks a hook file against what its own first line says would render.
-///
-/// # Errors
-/// A one-line reason: no `# house hooks` first line, unreadable options, or
-/// a body that differs from the rendering.
 pub fn check_text(text: &str) -> Result<(), String> {
     check_text_in(text, Path::new("."))
 }
@@ -380,11 +325,6 @@ fn check_text_in(text: &str, base: &Path) -> Result<(), String> {
     }
 }
 
-/// Re-renders `repo_dir/.pre-commit-config.yaml` from its own `# house hooks` first line.
-/// Returns `Ok(true)` when the file changed on disk, `Ok(false)` when already current.
-///
-/// # Errors
-/// Missing or unreadable file, missing `# house hooks` header, or failed write.
 pub fn sync_repo(repo_dir: &Path) -> Result<bool, String> {
     let path = repo_dir.join(FILE);
     let raw = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -398,11 +338,6 @@ pub fn sync_repo(repo_dir: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Re-renders `.pre-commit-config.yaml` across child repositories under `family_dir`
-/// whose file starts with `# house hooks`. Returns `(updated, current, skipped_handwritten)`.
-///
-/// # Errors
-/// Unreadable `family_dir`, or a `# house hooks` file whose options fail to parse or write.
 pub fn sync_family(family_dir: &Path) -> Result<(Vec<String>, usize, Vec<String>), String> {
     let entries = std::fs::read_dir(family_dir).map_err(|e| format!("{}: {e}", family_dir.display()))?;
     let mut dirs: Vec<PathBuf> = entries
@@ -472,7 +407,6 @@ fn run_sync(family_dir: Option<&Path>) -> ExitCode {
     }
 }
 
-/// The `hooks` command line, without `hooks` itself.
 pub fn run(args: &[String]) -> ExitCode {
     let (options, mode) = match Options::parse_mode_in(args, Path::new(".")) {
         Ok(parsed) => parsed,

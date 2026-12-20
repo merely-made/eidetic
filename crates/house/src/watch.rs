@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house watch`: runs a command in one build directory under a free-space
-//! floor, and stops only that command's process tree when the floor is
-//! crossed (long-runs D22). The command gets `CARGO_TARGET_DIR` and
-//! `CARGO_BUILD_BUILD_DIR` set to the directory, so a hooked commit builds
-//! there and not in a second one, and the frugal build settings unless the
-//! caller already set them.
-
 pub mod sys;
 
 use std::ffi::OsString;
@@ -19,10 +9,8 @@ use crate::args::Options;
 
 const USAGE: &str = "usage: house watch --floor-gb GB --build-dir DIR [--interval SECS] -- COMMAND [ARGS]...";
 
-/// Exit code when the floor stopped the command.
 pub const FLOOR_EXIT: u8 = 3;
 
-/// Set unless the caller's environment already sets them.
 pub const FRUGAL: [(&str, &str); 4] = [
     ("CARGO_INCREMENTAL", "0"),
     ("CARGO_BUILD_JOBS", "4"),
@@ -30,38 +18,26 @@ pub const FRUGAL: [(&str, &str); 4] = [
     ("CARGO_PROFILE_TEST_DEBUG", "0"),
 ];
 
-/// A GB as `Get-PSDrive` and `df -h` count it: 2^30 bytes.
 const GB: f64 = 1_073_741_824.0;
 const DEFAULT_INTERVAL: Duration = Duration::from_secs(10);
-/// How often the child is polled for exit between free-space reads.
 const TICK: Duration = Duration::from_millis(100);
 
-/// A parsed `house watch` command line.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
-    /// Free bytes at or below which the command is stopped.
     pub floor: u64,
-    /// The one build directory, absolute.
     pub build_dir: PathBuf,
-    /// Time between free-space reads.
     pub interval: Duration,
-    /// The program and its arguments.
     pub command: Vec<String>,
 }
 
-/// How a watched command ended.
 #[derive(Debug)]
 pub enum Outcome {
-    /// It exited by itself.
     Exited(ExitStatus),
-    /// Free space read `free` bytes, at or below the floor, and its tree was stopped.
     Stopped {
-        /// The reading that crossed the floor.
         free: u64,
     },
 }
 
-/// The `watch` command line, without `watch` itself.
 pub fn run(args: &[String]) -> ExitCode {
     let plan = match parse(args) {
         Ok(plan) => plan,
@@ -115,11 +91,6 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
-/// Parses the options before `--` and takes the command after it.
-///
-/// # Errors
-/// A missing `--`, floor, build directory or command, or a value that is
-/// not a non-negative number.
 pub fn parse(args: &[String]) -> Result<Plan, String> {
     let split = args.iter().position(|a| a == "--").ok_or("the command follows `--`")?;
     let o = Options::parse(&args[..split], &[], &["floor-gb", "build-dir", "interval"])?;
@@ -137,7 +108,6 @@ pub fn parse(args: &[String]) -> Result<Plan, String> {
         },
         None => DEFAULT_INTERVAL,
     };
-    // Rounded down to the byte; a floor in GB never needs more.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let floor = (floor * GB) as u64;
     Ok(Plan { floor, build_dir, interval, command })
@@ -150,27 +120,16 @@ fn number(text: &str, name: &str) -> Result<f64, String> {
     }
 }
 
-/// What `watch` sets in the command's environment: the build directory
-/// always, each frugal setting only where `present` says the caller has not.
 pub fn env(build_dir: &Path, present: impl Fn(&str) -> bool) -> Vec<(&'static str, OsString)> {
     let mut out = vec![("CARGO_TARGET_DIR", build_dir.into()), ("CARGO_BUILD_BUILD_DIR", build_dir.into())];
     out.extend(FRUGAL.iter().filter(|(k, _)| !present(k)).map(|(k, v)| (*k, OsString::from(v))));
     out
 }
 
-/// `dir`, or its nearest ancestor that exists: where free space is read
-/// before cargo has created the build directory.
 pub fn existing(dir: &Path) -> PathBuf {
     dir.ancestors().find(|p| p.exists()).unwrap_or(dir).to_path_buf()
 }
 
-/// Runs `cmd` as its own process tree, reading free bytes with `free` once
-/// every `interval`, the first one interval after the start. A reading at
-/// or below `floor` stops the whole tree, which is then waited for. A
-/// reading of `None` never stops it.
-///
-/// # Errors
-/// The command could not be started, placed in its tree, stopped or waited on.
 pub fn supervise(
     cmd: &mut Command,
     floor: u64,
@@ -196,7 +155,6 @@ pub fn supervise(
 }
 
 fn gb(bytes: u64) -> String {
-    // Display only; f64 holds any disk size to the tenth of a GB.
     #[allow(clippy::cast_precision_loss)]
     let v = bytes as f64 / GB;
     format!("{v:.1} GB")

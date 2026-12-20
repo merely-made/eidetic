@@ -1,22 +1,11 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Canonical resource addresses shared by graph and storage consumers.
-
 use uuid::Uuid;
 
-/// Query keys dropped as campaign noise: these name the click, not the page.
 const TRACKING_PARAMS: [&str; 9] = [
     "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "mc_cid", "mc_eid", "igshid",
 ];
 
-/// Whole families dropped by prefix (Urchin's `utm_source`, `utm_medium`, …).
 const TRACKING_PARAM_PREFIXES: [&str; 1] = ["utm_"];
 
-/// The port a scheme already implies, and so need not carry.
 fn default_port(scheme: &str) -> Option<&'static str> {
     match scheme {
         "http" | "ws" => Some("80"),
@@ -25,16 +14,6 @@ fn default_port(scheme: &str) -> Option<&'static str> {
     }
 }
 
-/// Collapse a URL to the page it names: lowercase scheme and host, no
-/// fragment, no default port, no trailing slash on an empty path, no tracking
-/// parameters. Everything else is kept verbatim — percent-encoding, case in
-/// the path and in surviving query values, and parameter order all carry
-/// meaning on real sites.
-///
-/// A string with no `scheme://` (a `data:` or `about:` form, a bare path)
-/// keeps its shape; only the fragment comes off. There is no URL crate here
-/// on purpose: the WHATWG parser belongs to the engine, and this key must be
-/// computable in the storage layer.
 pub fn canonical_url(raw: &str) -> String {
     let raw = raw.trim();
     let without_fragment = raw.split_once('#').map_or(raw, |(head, _)| head);
@@ -55,12 +34,10 @@ pub fn canonical_url(raw: &str) -> String {
     canonical
 }
 
-/// Deterministic resource UUIDv5 over its canonical IRI in the URL namespace.
 pub fn resource_id(raw_iri: &str) -> Uuid {
     resource_id_from_canonical_iri(&canonical_url(raw_iri))
 }
 
-/// Hash an already prepared identity IRI, without changing its bytes.
 pub fn resource_id_from_canonical_iri(canonical_iri: &str) -> Uuid {
     Uuid::new_v5(&Uuid::NAMESPACE_URL, canonical_iri.as_bytes())
 }
@@ -70,7 +47,6 @@ fn canonical_authority(authority: &str, scheme: &str) -> String {
         Some((user, host)) => (Some(user), host),
         None => (None, authority),
     };
-    // An IPv6 literal keeps its brackets; its port is whatever follows them.
     let (host, port) = match host_port.rfind(']') {
         Some(end) => {
             let (host, rest) = host_port.split_at(end + 1);
@@ -118,7 +94,6 @@ mod tests {
 
     #[test]
     fn resource_aliases_share_the_pinned_url_namespace_identity() {
-        // Independently computed with Python's standard-library uuid5.
         let expected = "7150c543-9bc5-5b2f-bb82-bc18fd0ea48d";
         let canonical = "https://example.com/notes/?id=7";
         let id = resource_id(canonical);

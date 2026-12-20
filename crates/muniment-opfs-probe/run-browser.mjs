@@ -1,20 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//
-// Drives the probe page in a real browser engine via Playwright, so the
-// browser lane is not one host. Chromium and WebKit are also reachable here,
-// but the receipt that matters is Firefox: a second engine with an
-// independent OPFS and Web Locks implementation.
-//
-//   node run-browser.mjs --engine firefox --lanes 1,2,4,5,6 --out receipts/<name>.json
-//
-// Requires: the static server on --port (run-probe.ps1 or `python -m
-// http.server`), and `npm i playwright` somewhere resolvable via NODE_PATH.
-
 import { spawnSync } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -31,14 +14,9 @@ const OUT = args.out ?? `receipts/${new Date().toISOString().slice(0, 10)}_${ENG
 const HEADLESS = args.headed !== "true";
 const URL_BASE = `http://127.0.0.1:${PORT}/crates/muniment-opfs-probe/web/`;
 
-// ESM ignores NODE_PATH, so a Playwright installed outside this tree (which
-// is where it belongs — the probe does not carry node_modules) is named by
-// PLAYWRIGHT_MODULE, an absolute path to the package directory.
 const specifier = process.env.PLAYWRIGHT_MODULE
   ? pathToFileURL(path.join(process.env.PLAYWRIGHT_MODULE, "index.js")).href
   : "playwright";
-// Playwright is CommonJS; imported by file URL its named exports may only be
-// reachable through `default`.
 const module_ = await import(specifier);
 const playwright = module_.default ?? module_;
 const browserType = playwright[ENGINE] ?? module_[ENGINE];
@@ -57,8 +35,6 @@ await page.goto(URL_BASE, { waitUntil: "load" });
 await page.waitForFunction(() => !!window.munimentOpfsProbe, null, { timeout: 30_000 });
 console.log(`[${ENGINE}] harness ready`);
 
-// Lane 4's two-tab half needs a real second tab; open one on demand when the
-// page announces it wants a holder.
 let holderPage = null;
 await page.exposeFunction("__openHolder", async (url) => {
   if (holderPage && !holderPage.isClosed()) return true;
@@ -84,9 +60,6 @@ for (const lane of LANES) {
   console.log(`[${ENGINE}] ${label} …`);
   const started = Date.now();
   try {
-    // Lane 4 reloads the page mid-lane; the harness resumes from
-    // sessionStorage on load, so wait for the lane to land in the receipt
-    // rather than for the runLane promise (which the reload destroys).
     if (lane === "4") {
       await page.evaluate((n) => { window.munimentOpfsProbe.runLane(n).catch(() => {}); }, Number(lane));
       await page.waitForFunction(
@@ -115,10 +88,6 @@ for (const lane of LANES) {
   }
 }
 
-// An engine can fail so early that the page never builds a receipt at all —
-// WebKit does exactly this, having no `navigator.storage` for the harness to
-// interrogate. That is a RESULT and must be recorded, so synthesize a
-// receipt rather than crashing on a null (which is what this did before).
 let receipt = await page.evaluate(() => window.munimentOpfsProbe.receipt() ?? null);
 if (!receipt) {
   const probe = await page.evaluate(async () => ({
@@ -142,10 +111,6 @@ if (!receipt) {
 }
 receipt.runner = { engine: ENGINE, playwright: true, headless: HEADLESS, lanes: LANES, per_lane: results };
 
-// Close the browser→native half of lane 5 here rather than leaving a
-// "pending native verify" placeholder in the receipt: the page cannot run a
-// native binary, but this runner can. Pull the database the browser wrote,
-// verify it with the native `fixture` binary, and record the real answer.
 if (receipt.lanes?.lane5?.portability?.state === "ran") {
   try {
     const base64 = await page.evaluate(() => window.munimentOpfsProbe.exportedBase64());
@@ -153,8 +118,6 @@ if (receipt.lanes?.lane5?.portability?.state === "ran") {
       const out = path.resolve(`fixtures/${ENGINE}-export.redb`);
       await writeFile(out, Buffer.from(base64, "base64"));
       const expected = receipt.lanes.lane5.portability.extended_to_generation;
-      // Run from a neutral cwd with --locked, for the same reason the build
-      // does: cargo picks up `Code/.cargo/config.toml` otherwise.
       const verify = spawnSync(
         "cargo",
         ["run", "--locked", "--release", "--quiet",

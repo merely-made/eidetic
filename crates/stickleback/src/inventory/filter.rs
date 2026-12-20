@@ -1,18 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::{Namespace, ObjectDigest};
 
 pub(super) const BUCKETS: usize = 32;
 pub(super) const SLOTS: usize = 4;
 pub(super) const CELLS: usize = BUCKETS * SLOTS;
 
-/// Version one: 32 four-slot buckets, nonzero little-endian 16-bit fingerprints,
-/// stable domain-separated BLAKE3 indices, and at most 128 deterministic kicks.
-/// Rebuilt from an immutable snapshot, so eviction cannot leave stale slots.
 #[derive(Clone, Debug)]
 pub(super) struct CuckooFilter {
     pub(super) cells: [u16; CELLS],
@@ -65,7 +56,6 @@ impl CuckooFilter {
                 return true;
             }
         }
-        // The mutated tentative filter is discarded in its entirety on failure.
         false
     }
 }
@@ -83,6 +73,5 @@ pub(super) fn fingerprint(namespace: &Namespace, id: &ObjectDigest) -> (u16, usi
 
 fn alternate(index: usize, fp: u16) -> usize {
     let hash = blake3::derive_key("mere.inventory.cuckoo.alternate.v1", &fp.to_le_bytes());
-    // Odd XOR offsets are nonzero and preserve the involution i2(i2(i)) = i.
     index ^ ((usize::from(hash[0]) & (BUCKETS - 1)) | 1)
 }

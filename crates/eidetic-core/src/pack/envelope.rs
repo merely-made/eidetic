@@ -1,26 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The `mere.pack/2` signing envelope (declared-lens D6) and its verdict.
-//!
-//! A signature is a detached COSE_Sign1 (RFC 9052 §4.2) over the pack's
-//! canonical bytes, `alg` -19 (Ed25519, RFC 9864), `content type`
-//! `mere.pack/2` and `kid` the signer's `did:key`, all three protected. It
-//! rides in the codicil's [`TrustEnvelope::signatures`] as
-//! `cose-sign1:<base64url of the tagged COSE_Sign1>`. `coset` builds and reads
-//! the structure and the Sig_structure; personae's Ed25519 (the family's
-//! `ed25519-dalek` 3) signs and verifies. No cryptography is ours.
-//!
-//! [`verify_envelope`] gives the verdict ladder `pack.rs` already has:
-//! `Trusted` when every claimed `cose-sign1:` signature verifies, `Unsigned`
-//! when none is claimed, `Broken` when one is claimed and fails.
-//! [`TrustPolicy`] then decides acceptance (D3): the release key is the one
-//! built-in signer, and any other is accepted per pack id by the host's
-//! install review, behind [`SignerReview`].
-
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use coset::{
@@ -34,55 +11,34 @@ use super::PackVerdict;
 use super::header::PACK2_FORMAT;
 use crate::schema::{SignatureRef, TrustEnvelope};
 
-/// The binding prefix a COSE_Sign1 rides under in [`TrustEnvelope::signatures`].
 pub const COSE_SIGN1_PREFIX: &str = "cose-sign1:";
 
-/// The one algorithm a pack signature may name: Ed25519, -19 (RFC 9864).
 pub const PACK_ALG: iana::Algorithm = iana::Algorithm::Ed25519;
 
-/// Which verification step refused a signature (RFC 9052 §3 and §4.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Broken {
-    /// The binding is not base64url.
     Encoding,
-    /// Not a well-formed COSE_Sign1_Tagged (wrong tag, bad CBOR, a label twice
-    /// in one header map).
     Structure,
-    /// Well-formed, but re-encoding gives other bytes.
     NotDeterministic,
-    /// The payload is attached; a pack signature is detached.
     AttachedPayload,
-    /// A `crit` header is present; this profile understands none.
     Critical,
-    /// One label is in both the protected and the unprotected header.
     DuplicateLabel,
-    /// `alg` is absent from the protected header.
     AlgNotProtected,
-    /// `alg` is not -19.
     WrongAlg,
-    /// The protected `content type` is not `mere.pack/2`.
     ContentType,
-    /// The protected `kid` is absent or not an Ed25519 `did:key`.
     Kid,
-    /// The signature is not 64 bytes.
     SignatureLength,
-    /// The signature does not verify over the Sig_structure.
     Signature,
 }
 
-/// The verdict on a pack's signatures.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// Every claimed signature verifies; the signers, in envelope order.
     Trusted(Vec<Ed25519PublicKey>),
-    /// No `cose-sign1:` signature is claimed.
     Unsigned,
-    /// A claimed signature fails, at this step.
     Broken(Broken),
 }
 
 impl Verdict {
-    /// The rung on `pack.rs`'s ladder.
     pub fn rung(&self) -> PackVerdict {
         match self {
             Self::Trusted(_) => PackVerdict::Trusted,
@@ -92,8 +48,6 @@ impl Verdict {
     }
 }
 
-/// Sign `canonical` (a pack's canonical bytes) with `keypair`, which comes
-/// from custody; this module never mints a key.
 pub fn sign_canonical(canonical: &[u8], keypair: &Ed25519Keypair) -> SignatureRef {
     let kid = TypedKey::ed25519(keypair.public_key().to_bytes()).to_text();
     let protected = HeaderBuilder::new()
@@ -105,8 +59,6 @@ pub fn sign_canonical(canonical: &[u8], keypair: &Ed25519Keypair) -> SignatureRe
         .protected(protected)
         .create_detached_signature(canonical, b"", |tbs| keypair.sign(tbs).to_bytes().to_vec())
         .build();
-    // Encoding a structure coset just built cannot fail: every field is set
-    // from the types above.
     let bytes = sign1.to_tagged_vec().unwrap_or_default();
     SignatureRef(format!(
         "{COSE_SIGN1_PREFIX}{}",
@@ -114,8 +66,6 @@ pub fn sign_canonical(canonical: &[u8], keypair: &Ed25519Keypair) -> SignatureRe
     ))
 }
 
-/// The verdict on the `cose-sign1:` signatures in `envelope` over `canonical`.
-/// Signatures under other prefixes are not this module's to judge.
 pub fn verify_envelope(canonical: &[u8], envelope: &TrustEnvelope) -> Verdict {
     let mut signers = Vec::new();
     for sig in &envelope.signatures {
@@ -150,7 +100,6 @@ fn verify_binding(encoded: &str, canonical: &[u8]) -> Result<Ed25519PublicKey, B
     Ok(signer)
 }
 
-/// RFC 9052 §3 and §3.1 for this profile; returns the `kid`'s key.
 fn check_headers(sign1: &CoseSign1) -> Result<Ed25519PublicKey, Broken> {
     let protected = &sign1.protected.header;
     let unprotected = &sign1.unprotected;
@@ -188,9 +137,6 @@ fn ed25519_kid(kid: &[u8]) -> Option<Ed25519PublicKey> {
     }
 }
 
-/// RFC 9052 §4.4's verification: the Sig_structure (built by coset over the
-/// protected bytes as received, empty external AAD, and the payload, attached
-/// or detached) checked against `key` by personae's Ed25519.
 pub(crate) fn check_signature(
     sign1: &CoseSign1,
     detached: &[u8],
@@ -212,22 +158,16 @@ pub(crate) fn check_signature(
     }
 }
 
-/// Where a pack came from, as far as trust goes (D20).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
-    /// Authored or kept locally; may stay unsigned.
     Local,
-    /// Shared, published or arriving from a peer: needs an accepted signer.
     CrossesTrust,
 }
 
-/// The host's install review, the hook D3 names: whether `signer` has been
-/// accepted for the pack `pack_id`. The review itself is the host's.
 pub trait SignerReview {
     fn accepts(&self, pack_id: &str, signer: &Ed25519PublicKey) -> bool;
 }
 
-/// No review: only the release key is accepted.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoReview;
 
@@ -237,30 +177,20 @@ impl SignerReview for NoReview {
     }
 }
 
-/// Why a pack is admitted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Admission {
-    /// Signed by the release key.
     Release,
-    /// Signed by a signer the install review accepted for this pack id.
     Reviewed(Ed25519PublicKey),
-    /// Local: unsigned, or signed by no accepted signer.
     Local,
 }
 
-/// Why a pack is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// A claimed signature fails, at any origin.
     Broken(Broken),
-    /// Unsigned, and the pack crosses trust.
     Unsigned,
-    /// Signed, but by no accepted signer, and the pack crosses trust.
     UnacceptedSigner(Vec<Ed25519PublicKey>),
 }
 
-/// Signer acceptance (D3): the release key, held in custody, whose public key
-/// the engine builds in; then the host's review per pack id.
 #[derive(Clone, Debug)]
 pub struct TrustPolicy<R> {
     pub release_key: Ed25519PublicKey,
@@ -268,11 +198,6 @@ pub struct TrustPolicy<R> {
 }
 
 impl<R: SignerReview> TrustPolicy<R> {
-    /// Decide whether the pack `pack_id` with `verdict` is admitted from `origin`.
-    ///
-    /// # Errors
-    ///
-    /// A [`Refusal`] naming the rule that refuses.
     pub fn admit(
         &self,
         pack_id: &str,

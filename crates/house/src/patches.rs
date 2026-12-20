@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house patches --from URL [--branch B] [--forks PREFIX] [--manifest PATH]...
-//! | --check`: a consumer's `[patch.crates-io]` rows for forks, written from
-//! the upstream's own table into a generated block, keeping only the crates
-//! the consumer's graph holds.
-
 pub mod block;
 pub mod graph;
 pub mod upstream;
@@ -21,11 +13,9 @@ use upstream::{Row, Rule};
 const USAGE: &str = "usage: house patches --from URL [--branch BRANCH] [--forks PREFIX] [--manifest PATH]... [--family-dir DIR | --remote] | house patches --check [--family-dir DIR | --remote]";
 const FLAGS: [&str; 2] = ["check", "remote"];
 const VALUED: [&str; 5] = ["from", "branch", "forks", "manifest", "family-dir"];
-/// Where the owner's patch-only forks live (one repository per crate).
 pub const FORKS: &str = "https://github.com/mark-ik/";
 const BRANCH: &str = "main";
 
-/// What a block's first line records: the upstream and the rule.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Spec {
     pub from: String,
@@ -34,7 +24,6 @@ pub struct Spec {
 }
 
 impl Spec {
-    /// The options as the first line writes them, each with a leading space.
     pub fn command_line(&self) -> String {
         let mut line = format!(" --from {}", words::quote(&self.from));
         if self.branch != BRANCH {
@@ -56,10 +45,6 @@ impl Spec {
         Ok(Spec { from, branch, forks })
     }
 
-    /// Reads a block's first-line options.
-    ///
-    /// # Errors
-    /// Words that do not split, or options other than the three.
     pub fn parse_header(options: &str) -> Result<Spec, String> {
         let words = words::split(options)?;
         let o = Options::parse(&words, &[], &["from", "branch", "forks"])?;
@@ -71,18 +56,11 @@ impl Spec {
     }
 }
 
-/// Where the upstream's manifest is read from.
 pub enum Locate {
-    /// The checkout under this family directory, at `origin/<branch>`.
     Family(PathBuf),
-    /// A shallow clone of the URL.
     Remote,
 }
 
-/// The rows `spec` selects from the upstream's current table.
-///
-/// # Errors
-/// The upstream cannot be found or read, or a carried row is refused.
 pub fn candidates(spec: &Spec, locate: &Locate) -> Result<Vec<Row>, String> {
     let text = match locate {
         Locate::Family(dir) => {
@@ -103,11 +81,6 @@ fn nanos() -> u128 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())
 }
 
-/// The manifest's new text and the candidates it dropped, with graph
-/// membership given as `used`.
-///
-/// # Errors
-/// A hand-written row for a carried crate, or what splicing refuses.
 pub fn rewrite(
     text: &str,
     spec: &Spec,
@@ -127,10 +100,6 @@ pub fn rewrite(
     Ok((out, dropped.into_iter().map(|r| r.name).collect()))
 }
 
-/// Compares a manifest's block with what `spec` writes now.
-///
-/// # Errors
-/// One line naming the rows missing, extra or changed.
 pub fn compare(text: &str, found: &block::Found, spec: &Spec, expected_text: &str) -> Result<(), String> {
     let expected = block::find(expected_text)?.ok_or("internal: no block written")?;
     let (old, new) = (&text[found.range.clone()], &expected_text[expected.range.clone()]);
@@ -160,7 +129,6 @@ fn read(path: &Path) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The `patches` command line, without `patches` itself.
 pub fn run(args: &[String]) -> ExitCode {
     let opts = match Options::parse(args, &FLAGS, &VALUED) {
         Ok(o) => o,
@@ -212,7 +180,6 @@ pub fn run(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `--check`: every tracked manifest carrying a block, from the top level.
 fn check(locate: &Locate) -> ExitCode {
     let Some(root) = crate::resolved::toplevel() else { return fail("--check runs inside a git checkout") };
     let listed = crate::resolved::git_out(&["ls-files", "-z", "--", "Cargo.toml", "*/Cargo.toml"], Some(&root)).unwrap_or_default();

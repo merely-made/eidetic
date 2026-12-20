@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use serde::{Deserialize, Serialize};
 
@@ -150,9 +144,6 @@ fn spawned_owner_origin_attaches_under_creator_current_visit() {
 
 #[test]
 fn deleting_a_spawned_owner_leaves_a_serializable_snapshot() {
-    // Regression (2026-06-06): deleting an owner that was spawned under a creator's
-    // current visit left a dangling forward-child binding on the creator's visit,
-    // which `to_snapshot` then panicked indexing.
     let mut memory = Memory::new();
     let a_entry = memory.resolve_or_create_entry(
         ("a".to_string(), None),
@@ -170,13 +161,11 @@ fn deleting_a_spawned_owner_leaves_a_serializable_snapshot() {
     memory
         .visit_entry(a, a_entry, ctx("a"), TransitionKind::UrlTyped, 10)
         .unwrap();
-    // Spawn a child under a's current visit, give it a visit, then delete it.
     let child = memory.ensure_owner(owner("c"), Some(a));
     memory
         .visit_entry(child, c_entry, ctx("c"), TransitionKind::TabSpawn, 20)
         .unwrap();
     memory.delete_owner(child).unwrap();
-    // The creator survives and the snapshot round-trips without panicking.
     let restored = Memory::from_snapshot(memory.to_snapshot());
     assert!(
         restored.owner_id_by_identity(&owner("c")).is_none(),
@@ -443,8 +432,6 @@ fn deleting_a_creator_leaves_no_pending_origin_on_a_collected_visit() {
     memory
         .visit_entry(creator, page, ctx("c"), TransitionKind::UrlTyped, 10)
         .unwrap();
-    // Spawned beneath the creator's visit but not yet navigated, so it holds
-    // only a pending origin parent, which the creator's deletion collects.
     let survivor = memory.ensure_owner(owner("survivor"), Some(creator));
 
     memory.delete_owner(creator).unwrap();
@@ -453,9 +440,6 @@ fn deleting_a_creator_leaves_no_pending_origin_on_a_collected_visit() {
     Memory::from_snapshot(memory.to_snapshot());
 }
 
-/// Twelve owners sharing one visit and one owner holding twelve visits: enough
-/// map and set entries that two independently built hash tables almost surely
-/// iterate in different orders.
 fn crowded() -> Memory {
     let mut memory = Memory::new();
     let page = page_entry(&mut memory);

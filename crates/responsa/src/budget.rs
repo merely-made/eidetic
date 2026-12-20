@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The doctrine's size budget (`DOC_POLICY.md`, "Decisions and doctrine",
-//! rule 5): a cap on each area's statements and one on every statement's
-//! body lines. Fields lines and notes (paragraphs opening with `*`) do not
-//! count. Overruns are reported, never refused.
-
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -14,11 +6,9 @@ pub const BUDGET: &str = "design_docs/doctrine_budget.toml";
 #[derive(Debug, Deserialize)]
 pub struct Budget {
     pub lines_per_statement: usize,
-    /// Area heading to its statement cap.
     pub statements: BTreeMap<String, usize>,
 }
 
-/// One area's statements and their body lines, in doctrine order.
 #[derive(Debug, Default, PartialEq)]
 pub struct Area {
     pub name: String,
@@ -30,7 +20,6 @@ impl Budget {
         toml::from_str(text).map_err(|e| format!("{BUDGET}: {e}"))
     }
 
-    /// Every overrun, one line each; empty when the doctrine fits.
     pub fn overruns(&self, areas: &[Area]) -> Vec<String> {
         let mut out = Vec::new();
         for a in areas {
@@ -49,7 +38,6 @@ impl Budget {
     }
 }
 
-/// Counts each statement's body lines, area by area.
 pub fn measure(doctrine: &str) -> Vec<Area> {
     let mut areas: Vec<Area> = Vec::new();
     let (mut opens, mut body) = (true, false);

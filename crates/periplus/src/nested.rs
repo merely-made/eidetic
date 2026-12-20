@@ -1,28 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Nested graphs: a graph contained within a node.
-//!
-//! A node that implements [`GraphBearing`] carries the log identity of a
-//! nested graph. The nested graph is an ordinary [`GraphLog`] persisted under
-//! the slot convention below, so bearing is a reference, never an embedding:
-//! the parent's payload stays one `LogId` wide, and the nested graph loads on
-//! demand through the same [`load_full`](GraphLog::load_full) /
-//! [`load_checkpointed`](GraphLog::load_checkpointed) paths as any graph.
-//!
-//! Lifecycle is owned by the nodes that bear it, together: the last of them to
-//! leave archives it. Removing a bearing node through
-//! [`GraphLog::remove_bearing_node`] archives the nested graph's slots (one
-//! atomic move to the `archive/` prefix) *before* the node leaves the parent,
-//! unless another live node still bears the same graph, in which case the
-//! graph stays live for it. So a nested graph is archived, never orphaned, and
-//! never archived out from under a bearer: `keys("nested/")` lists the live
-//! ones, `keys("archive/nested/")` the archived ones, and a failed archive
-//! leaves the bearing node in place.
-
 use muniment::LogId;
 use muniment::{Backend, Codec, SlotStore, StoreError, WriteOp};
 
@@ -30,30 +5,22 @@ use crate::caps::{GraphBearing, Identified};
 use crate::commit::{Author, CommitError, Committed, EditSpec};
 use crate::spine::GraphLog;
 
-/// The live slot for a nested graph's edit log.
 pub fn log_slot(id: &LogId) -> String {
     format!("nested/{}/log", id.as_str())
 }
 
-/// The live slot for a nested graph's snapshot.
 pub fn snap_slot(id: &LogId) -> String {
     format!("nested/{}/snap", id.as_str())
 }
 
-/// The archive slot for a nested graph's edit log.
 pub fn archived_log_slot(id: &LogId) -> String {
     format!("archive/nested/{}/log", id.as_str())
 }
 
-/// The archive slot for a nested graph's snapshot.
 pub fn archived_snap_slot(id: &LogId) -> String {
     format!("archive/nested/{}/snap", id.as_str())
 }
 
-/// Move a nested graph's slots (the log, and the snapshot if present) to the
-/// archive prefix in one atomic batch. Returns whether anything was live to
-/// move. Codec-agnostic: the bytes travel untouched through the raw
-/// [`Backend`].
 pub async fn archive_nested<B: Backend>(backend: &B, id: &LogId) -> Result<bool, StoreError> {
     let Some(log_bytes) = backend.get(&log_slot(id)).await? else {
         return Ok(false);
@@ -77,14 +44,11 @@ pub async fn archive_nested<B: Backend>(backend: &B, id: &LogId) -> Result<bool,
 }
 
 impl<N: Identified + GraphBearing, E> GraphLog<N, E> {
-    /// The nested graph borne by the node with `id`, if the node is present
-    /// and bears one.
     pub fn nested_of(&self, id: &N::Id) -> Option<LogId> {
         let key = self.graph().key_of(id)?;
         self.graph().node(key)?.nested().cloned()
     }
 
-    /// Every nested graph borne by a live node, in unspecified order.
     pub fn live_nested(&self) -> Vec<LogId> {
         self.graph()
             .nodes()
@@ -92,7 +56,6 @@ impl<N: Identified + GraphBearing, E> GraphLog<N, E> {
             .collect()
     }
 
-    /// Whether a live node other than `id` bears `nested`.
     fn borne_by_another(&self, id: &N::Id, nested: &LogId) -> bool {
         self.graph()
             .nodes()
@@ -105,11 +68,6 @@ where
     N: Identified + GraphBearing + Clone,
     E: Clone,
 {
-    /// Commit a batch with the self-bearing guard: an inserted node may not
-    /// bear the graph it lives in (`A -> A` is rejected outright; cross-graph
-    /// cycles are TOCTOU-bound across independently-editable graphs, so
-    /// traversal visited-sets stay the primary guard there). Delegates to
-    /// [`commit_batch`](GraphLog::commit_batch) once the guard passes.
     pub fn commit_bearing_batch(
         &mut self,
         author: Author,
@@ -128,20 +86,6 @@ where
         self.commit_batch(author, expected, specs)
     }
 
-    /// Remove the node with `id`, first archiving the nested graph it bears,
-    /// so removal never orphans one. The archive lands before the node leaves
-    /// the graph: if archiving fails, the node stays. A nested graph another
-    /// live node still bears is left live for it; the last bearer to be removed
-    /// archives it. Returns the archived graph's identity, or `None` if the
-    /// node bore none or another node still bears it (the node is removed
-    /// either way).
-    ///
-    /// **Crash window**: the archive is durable immediately, but the removal
-    /// is an in-memory edit until the caller saves the parent log. A crash
-    /// between the two leaves a bearing whose live slots are empty and archive
-    /// slots populated: *archived-pending-removal*. Run
-    /// [`recover_archived_bearings`](GraphLog::recover_archived_bearings)
-    /// after load to complete such removals idempotently.
     pub async fn remove_bearing_node<B: Backend, C: Codec>(
         &mut self,
         slots: &SlotStore<B, C>,
@@ -158,12 +102,6 @@ where
         Ok(nested)
     }
 
-    /// Complete removals interrupted between the nested archive and the parent
-    /// save: every live bearing whose nested log slot is empty while its
-    /// archive slot is populated is *archived-pending-removal*, and its
-    /// bearing node is removed (attributed to `author`). Returns the completed
-    /// identities; a second run returns none. The caller saves the parent log
-    /// afterward.
     pub async fn recover_archived_bearings<B: Backend, C: Codec>(
         &mut self,
         slots: &SlotStore<B, C>,
@@ -199,8 +137,6 @@ mod tests {
     use crate::taxonomy::{Recognized, RelationClass};
     use muniment::{JsonSlots, MemoryBackend};
 
-    /// A canonical, key-independent view: sorted node ids and sorted
-    /// (from, to) pairs (the spine test's fingerprint, minus relation detail).
     fn fingerprint(graph: &Graph<Container, Relation>) -> (Vec<String>, Vec<(String, String)>) {
         let mut nodes: Vec<String> = graph.nodes().map(|(_, n)| n.id.clone()).collect();
         nodes.sort();
@@ -229,7 +165,6 @@ mod tests {
         pollster::block_on(async {
             let slots = JsonSlots::new(MemoryBackend::new());
 
-            // The nested graph: a servitor's own small world.
             let nid = LogId::new("servitor.trail");
             let mut nested = GraphLog::<Container, Relation>::with_id(nid.clone());
             nested.insert_node(&keeper(), Container::new("grant"));
@@ -242,7 +177,6 @@ mod tests {
             );
             nested.save_log(&slots, &log_slot(&nid)).await.unwrap();
 
-            // The parent bears it by identity only.
             let mut parent = GraphLog::<Container, Relation>::new();
             parent.insert_node(
                 &keeper(),
@@ -250,7 +184,6 @@ mod tests {
             );
             parent.save_log(&slots, "parent/log").await.unwrap();
 
-            // Reload the parent, follow the bearing, reload the nested graph.
             let parent_back = GraphLog::<Container, Relation>::load_full(&slots, "parent/log")
                 .await
                 .unwrap();
@@ -295,7 +228,6 @@ mod tests {
                 .unwrap();
             assert_eq!(archived, Some(nid.clone()));
 
-            // Gone from the live prefix, both slots present under the archive.
             assert!(
                 slots.keys("nested/").await.unwrap().is_empty(),
                 "no live slots remain"
@@ -307,19 +239,16 @@ mod tests {
                 vec![archived_log_slot(&nid), archived_snap_slot(&nid)]
             );
 
-            // The archived log still replays: archived, not destroyed.
             let archived_back =
                 GraphLog::<Container, Relation>::load_full(&slots, &archived_log_slot(&nid))
                     .await
                     .unwrap();
             assert_eq!(archived_back.graph().node_count(), 1);
 
-            // The parent's own replay agrees the node (and the bearing) is gone.
             let replayed = GraphLog::replay(parent.log().clone());
             assert_eq!(replayed.graph().node_count(), 1);
             assert!(replayed.live_nested().is_empty());
 
-            // A node bearing nothing removes through the same API as a no-op archive.
             let none = parent
                 .remove_bearing_node(&slots, &keeper(), &"plain".to_string())
                 .await
@@ -345,7 +274,6 @@ mod tests {
         assert_eq!(err, CommitError::SelfBearing(own));
         assert_eq!(parent.graph().node_count(), 0, "nothing applied");
 
-        // Bearing a different graph passes the guard.
         let ok = parent.commit_bearing_batch(
             keeper(),
             parent.revision(),
@@ -373,11 +301,8 @@ mod tests {
             );
             parent.save_log(&slots, "parent/log").await.unwrap();
 
-            // Simulate the crash: the archive landed durably, but the parent's
-            // removal edit never persisted.
             archive_nested(slots.backend(), &nid).await.unwrap();
 
-            // Next session: the reloaded parent still bears the archived graph.
             let mut reloaded = GraphLog::<Container, Relation>::load_full(&slots, "parent/log")
                 .await
                 .unwrap();
@@ -399,14 +324,12 @@ mod tests {
             assert!(reloaded.live_nested().is_empty());
             reloaded.save_log(&slots, "parent/log").await.unwrap();
 
-            // Idempotent: a second run finds nothing to do.
             let again = reloaded
                 .recover_archived_bearings(&slots, &keeper())
                 .await
                 .unwrap();
             assert!(again.is_empty());
 
-            // A healthy bearing (live slots present) is never touched.
             let healthy = LogId::new("servitor.healthy");
             let mut h = GraphLog::<Container, Relation>::with_id(healthy.clone());
             h.insert_node(&keeper(), Container::new("grant"));
@@ -421,8 +344,6 @@ mod tests {
         });
     }
 
-    /// A parent whose "first" and "second" nodes both bear `nid`, with the
-    /// nested graph live in `slots`.
     async fn two_bearers_of_one_graph(
         slots: &SlotStore<MemoryBackend, muniment::JsonCodec>,
         nid: &LogId,

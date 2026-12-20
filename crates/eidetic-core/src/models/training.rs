@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Immutable training-corpus and evaluation-report artifacts.
-//!
-//! The artifacts stop at the Eidetic boundary: they name the exact source
-//! codicils and the deterministic baseline-versus-adapter result. ESP owns any
-//! model or tensor execution, Mesh owns a training job's lease and checkpoint
-//! facts, and Distillery composes those pieces into a run.
-
 use serde::{Deserialize, Serialize};
 
 use crate::manifest::{BlobFetcher, load_manifest};
@@ -20,11 +7,9 @@ use crate::{Error, Result as EideticResult, Store};
 
 use super::ModelAdapterManifest;
 
-/// Canonical bytes of the current `TrainingCorpus` schema codicil payload.
 const TRAINING_CORPUS_SCHEMA_PAYLOAD: &[u8] = br#"{"format":"mere-native","schema_id":"eidetic.TrainingCorpus/v2","body":{"version":2,"description":"Immutable, canonically ordered, disjoint training and evaluation source codicils.","required":["training_source_codicils","evaluation_source_codicils"],"fields":{"training_source_codicils":{"type":"array"},"evaluation_source_codicils":{"type":"array"}}}}"#;
 const LEGACY_TRAINING_CORPUS_SCHEMA_PAYLOAD: &[u8] = br#"{"format":"mere-native","schema_id":"eidetic.TrainingCorpus/v1","body":{"version":1,"description":"Immutable, canonically ordered, disjoint training and evaluation source engrams.","required":["training_source_engrams","evaluation_source_engrams"],"fields":{"training_source_engrams":{"type":"array"},"evaluation_source_engrams":{"type":"array"}}}}"#;
 
-/// The well-known schema reference for current `TrainingCorpus` codicils.
 pub static TRAINING_CORPUS_SCHEMA_REF: std::sync::LazyLock<SchemaRef> =
     std::sync::LazyLock::new(|| {
         SchemaRef::from_id(ManifestId::from_hash(Hash::of(
@@ -32,7 +17,6 @@ pub static TRAINING_CORPUS_SCHEMA_REF: std::sync::LazyLock<SchemaRef> =
         )))
     });
 
-/// Read-only schema reference for v1 corpora written with the former field names.
 pub static LEGACY_TRAINING_CORPUS_SCHEMA_REF: std::sync::LazyLock<SchemaRef> =
     std::sync::LazyLock::new(|| {
         SchemaRef::from_id(ManifestId::from_hash(Hash::of(
@@ -40,33 +24,22 @@ pub static LEGACY_TRAINING_CORPUS_SCHEMA_REF: std::sync::LazyLock<SchemaRef> =
         )))
     });
 
-/// Canonical bytes of the `EvalReport` schema codicil payload.
 const EVAL_REPORT_SCHEMA_PAYLOAD: &[u8] = br#"{"format":"mere-native","schema_id":"eidetic.EvalReport/v1","body":{"version":1,"description":"Deterministic baseline-versus-adapter ranking or recall receipt.","required":["base_model_ref","adapter_ref","corpus_ref","metric","baseline","adapter"],"fields":{"base_model_ref":{"type":"string"},"adapter_ref":{"type":"string"},"corpus_ref":{"type":"string"},"metric":{"type":"object"},"baseline":{"type":"object"},"adapter":{"type":"object"}}}}"#;
 
-/// The well-known schema reference for `EvalReport` codicils.
 pub static EVAL_REPORT_SCHEMA_REF: std::sync::LazyLock<SchemaRef> =
     std::sync::LazyLock::new(|| {
         SchemaRef::from_id(ManifestId::from_hash(Hash::of(EVAL_REPORT_SCHEMA_PAYLOAD)))
     });
 
-/// Exact, immutable source partitions used by one training invocation.
-///
-/// Each list is sorted by each manifest id's self-describing form. This makes
-/// each partition's content identity independent of discovery order, prevents
-/// a source from silently appearing twice, and makes train/evaluation leakage
-/// invalid at the artifact boundary.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrainingCorpus {
-    /// Every source codicil included in training, in canonical order.
     #[serde(alias = "training_source_engrams")]
     pub training_source_codicils: Vec<ManifestId>,
-    /// Held-out source codicils used only to evaluate the resulting adapter.
     #[serde(alias = "evaluation_source_engrams")]
     pub evaluation_source_codicils: Vec<ManifestId>,
 }
 
 impl TrainingCorpus {
-    /// Validate the immutable corpus identity before it is stored or used.
     pub fn validate(&self) -> Result<(), String> {
         for (label, sources) in [
             ("training", &self.training_source_codicils),
@@ -129,8 +102,6 @@ impl TypedPayload for LegacyTrainingCorpus {
     }
 }
 
-/// Load a training corpus through the current v2 schema or the retained v1
-/// reader. New writes always use v2 through [`crate::save_typed`].
 pub async fn load_training_corpus(
     store: &mut dyn Store,
     fetcher: &mut dyn BlobFetcher,
@@ -158,12 +129,9 @@ pub async fn load_training_corpus(
     )))
 }
 
-/// The deterministic task family a receipt measured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EvalMetric {
-    /// A recall task: did the expected item appear within this many results?
     RecallAt { limit: u32 },
-    /// A ranking task: did the expected item rank within this many results?
     RankingAt { limit: u32 },
 }
 
@@ -179,15 +147,9 @@ impl EvalMetric {
     }
 }
 
-/// Integer result for one model on the report's fixed evaluation cases.
-///
-/// Counts, rather than floating point summaries, keep the first receipt
-/// reproducible across hosts. A later metric can add its own explicit schema.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EvalTally {
-    /// Cases whose expected result appeared within the metric's limit.
     pub passed: u64,
-    /// Total cases evaluated under the same fixed corpus and metric.
     pub total: u64,
 }
 
@@ -203,25 +165,17 @@ impl EvalTally {
     }
 }
 
-/// A fixed-corpus comparison of a base model and one adapter.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EvalReport {
-    /// Exact base model evaluated both without and with the adapter.
     pub base_model_ref: ManifestId,
-    /// Exact immutable adapter manifest evaluated.
     pub adapter_ref: ManifestId,
-    /// Exact immutable corpus that supplied the fixed evaluation cases.
     pub corpus_ref: ManifestId,
-    /// The ranking or recall measurement and its cutoff.
     pub metric: EvalMetric,
-    /// Untuned-base result.
     pub baseline: EvalTally,
-    /// Adapter-enabled result on the same cases.
     pub adapter: EvalTally,
 }
 
 impl EvalReport {
-    /// Validate a receipt whose comparison is meaningful and deterministic.
     pub fn validate(&self) -> Result<(), String> {
         self.metric.validate()?;
         self.baseline.validate("baseline")?;
@@ -232,15 +186,11 @@ impl EvalReport {
         Ok(())
     }
 
-    /// Whether the adapter strictly beats the baseline on this fixed receipt.
     pub fn adapter_beats_baseline(&self) -> Result<bool, String> {
         self.validate()?;
         Ok(self.adapter.passed > self.baseline.passed)
     }
 
-    /// Check the provenance links that make this receipt applicable to one
-    /// adapter manifest. The report cannot infer these links from job facts;
-    /// that would invert Mesh and Eidetic authority.
     pub fn validate_for_adapter(
         &self,
         adapter_manifest_ref: ManifestId,

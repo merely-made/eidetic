@@ -1,37 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A zip-archive [`Backend`], a portable and inspectable durable store.
-//!
-//! Where [`RedbBackend`](crate::RedbBackend) is an opaque embedded database, a
-//! zip archive is a store anyone can open: each key is an entry name and each
-//! value is that entry's bytes, so a consumer that names its keys after real
-//! files (`manifest.cbor`, `media/<hash>.wav`) produces an archive a person can
-//! unzip and read without the app that wrote it. That is its reason to exist:
-//! interoperable, no-lock-in project files.
-//!
-//! It is **snapshot-oriented**, not a log store. The whole archive is held in
-//! memory and every mutating call rewrites the file atomically (temp file, then
-//! rename). That suits a consumer that saves an entire bundle at once through
-//! [`apply`](Backend::apply); it is the wrong backend for high-frequency
-//! incremental appends, which should use redb. Reads (`get`, `list`, `scan`)
-//! serve from the in-memory map, so they are cheap. Entries are Deflate-
-//! compressed (miniz_oxide), so structured and silence-heavy values shrink while
-//! staying readable by any zip tool.
-//!
-//! Native only, behind the `zip` feature: it uses filesystem paths. The browser
-//! reaches for the IndexedDB backend instead, the same split as redb.
-//!
-//! Single-writer: there is no cross-process file lock. One process serializes
-//! its own writes through the internal mutex, but two processes that opened the
-//! same archive each rewrite the whole file, so the later writer's snapshot wins
-//! and the earlier one's changes are lost. That fits a project-file model where
-//! one app instance owns a file at a time; a consumer needing concurrent writers
-//! wants a transactional backend (redb), not this one.
-
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
@@ -39,20 +5,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-// Leading `::` so this resolves to the external crate, not this module.
 use ::zip::write::SimpleFileOptions;
 use ::zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::backend::{Backend, TransactFn, WriteOp};
 use crate::error::StoreError;
 
-/// Wrap any zip or I/O error as a backend failure, keeping the seam agnostic.
 fn backend(err: impl std::fmt::Display) -> StoreError {
     StoreError::Backend(err.to_string())
 }
 
-/// Distinguishes concurrent temp files without a clock: one process serializes
-/// its saves, but two processes writing sibling archives must not collide.
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 struct Inner {
@@ -60,18 +22,12 @@ struct Inner {
     entries: BTreeMap<String, Vec<u8>>,
 }
 
-/// A [`Backend`] over a single zip archive: muniment's portable, inspectable
-/// desktop store. Cheap to clone (the archive is shared behind an `Arc`).
 #[derive(Clone)]
 pub struct ZipBackend {
     inner: Arc<Mutex<Inner>>,
 }
 
 impl ZipBackend {
-    /// Open the archive at `path`, or start an empty one if it does not exist.
-    ///
-    /// An existing archive is read fully into memory up front, so later reads do
-    /// not touch the disk and a mutating call can rewrite the whole file.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
         let path = path.as_ref().to_path_buf();
         let entries = if path.exists() {
@@ -91,11 +47,6 @@ fn read_entries(path: &Path) -> Result<BTreeMap<String, Vec<u8>>, StoreError> {
     let mut entries = BTreeMap::new();
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(backend)?;
-        // Zip marks a "directory" by a trailing '/' with no content. Skip only
-        // those empty markers: an opaque key that happens to end in '/' carries
-        // bytes and must round-trip. (A genuinely empty-valued key ending in '/'
-        // is indistinguishable from a directory marker in the zip format and is
-        // the one key shape not guaranteed to survive a reopen.)
         if entry.is_dir() && entry.size() == 0 {
             continue;
         }
@@ -107,18 +58,6 @@ fn read_entries(path: &Path) -> Result<BTreeMap<String, Vec<u8>>, StoreError> {
     Ok(entries)
 }
 
-/// Serialize `entries` to a zip archive and atomically, durably replace `path`.
-///
-/// Entries write in `BTreeMap` order, so an unchanged map produces a byte-stable
-/// archive. Compression is chosen per entry (see [`worth_deflating`]): structured
-/// or repetitive data is `Deflated` (miniz_oxide, deterministic and universally
-/// readable), while already-compressed payloads (e.g. WavPack media) are `Stored`
-/// to skip the wasted compression pass. Both methods are readable by any zip tool.
-///
-/// Durability: the temp file is `fsync`ed before the rename, so a crash or power
-/// loss cannot leave the target name pointing at unwritten blocks, and the parent
-/// directory is `fsync`ed after (unix) so the rename itself survives. A failure
-/// at any step removes the temp file rather than leaving it beside the archive.
 fn write_entries(path: &Path, entries: &BTreeMap<String, Vec<u8>>) -> Result<(), StoreError> {
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
     for (name, bytes) in entries {
@@ -153,14 +92,7 @@ fn write_entries(path: &Path, entries: &BTreeMap<String, Vec<u8>>) -> Result<(),
     Ok(())
 }
 
-/// Cheap estimate of whether an entry is worth Deflate-compressing, so we don't
-/// spend a full compression pass on data that is already compressed (WavPack
-/// media, images, etc.). Uses the Shannon entropy of a prefix as a proxy: near
-/// 8 bits/byte means high-entropy (incompressible) data, store it as-is; lower
-/// means structure Deflate can exploit. This only affects size/CPU, never
-/// correctness (both methods round-trip), so an occasional wrong guess is fine.
 fn worth_deflating(data: &[u8]) -> bool {
-    // Tiny entries: the header overhead dominates either way; just deflate.
     if data.len() < 256 {
         return true;
     }
@@ -178,11 +110,9 @@ fn worth_deflating(data: &[u8]) -> bool {
             -p * p.log2()
         })
         .sum();
-    // Below ~7.5 bits/byte there is usually enough redundancy for Deflate to win.
     entropy < 7.5
 }
 
-/// Write bytes to `tmp` and flush them to stable storage before it is used.
 fn write_synced(tmp: &Path, buffer: &[u8]) -> Result<(), StoreError> {
     let mut file = std::fs::File::create(tmp).map_err(backend)?;
     file.write_all(buffer).map_err(backend)?;
@@ -190,8 +120,6 @@ fn write_synced(tmp: &Path, buffer: &[u8]) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Flush the directory entry created by the rename. Unix-only; a best-effort
-/// durability step, so failures here are not surfaced.
 #[cfg(unix)]
 fn sync_parent_dir(path: &Path) {
     if let Some(parent) = path.parent() {
@@ -211,8 +139,6 @@ impl Backend for ZipBackend {
         Ok(self.inner.lock().unwrap().entries.get(key).cloned())
     }
 
-    /// Atomic: the in-memory map is rolled back if the archive rewrite fails, so
-    /// a failed `put` leaves both disk and memory as they were.
     async fn put(&self, key: &str, bytes: &[u8]) -> Result<(), StoreError> {
         let mut inner = self.inner.lock().unwrap();
         let previous = inner.entries.insert(key.to_string(), bytes.to_vec());
@@ -226,8 +152,6 @@ impl Backend for ZipBackend {
         Ok(())
     }
 
-    /// Atomic like `put`. Deleting an absent key is a no-op that touches neither
-    /// disk nor memory, so it never rewrites the archive.
     async fn delete(&self, key: &str) -> Result<(), StoreError> {
         let mut inner = self.inner.lock().unwrap();
         let Some(previous) = inner.entries.remove(key) else {
@@ -251,9 +175,6 @@ impl Backend for ZipBackend {
     }
 
     async fn scan(&self, start: &str, end: &str) -> Result<Vec<String>, StoreError> {
-        // A degenerate or inverted range is empty, matching MemoryBackend.
-        // Guarding here also avoids `BTreeMap::range` panicking on `start > end`,
-        // which would poison the shared mutex.
         if start >= end {
             return Ok(Vec::new());
         }
@@ -265,9 +186,6 @@ impl Backend for ZipBackend {
             .collect())
     }
 
-    /// Atomic per the seam contract: the batch is applied to a working copy,
-    /// the archive is rewritten, and only a successful rewrite commits the copy
-    /// to memory. A failed write leaves both the file and the map unchanged.
     async fn apply(&self, ops: &[WriteOp]) -> Result<(), StoreError> {
         let mut inner = self.inner.lock().unwrap();
         let mut next = inner.entries.clone();
@@ -286,16 +204,6 @@ impl Backend for ZipBackend {
         Ok(())
     }
 
-    /// Refuses: [`transact`](Backend::transact)'s guarantee is that nothing
-    /// else observes or mutates state between `f`'s reads and its writes'
-    /// commit, and this backend cannot promise that across processes. Its
-    /// in-process `Mutex` serializes calls from one `ZipBackend` handle, but
-    /// two processes that opened the same archive each hold their own
-    /// in-memory copy with no file lock between them (module doc above); the
-    /// later writer's whole-archive rewrite silently wins and the earlier
-    /// process's writes are lost, exactly the race `transact` exists to close.
-    /// A caller needing that guarantee wants [`RedbBackend`](crate::RedbBackend)
-    /// instead.
     async fn transact(&self, f: TransactFn) -> Result<(), StoreError> {
         let _ = f;
         Err(StoreError::NotTransactional)
@@ -408,10 +316,7 @@ mod tests {
             for k in ["a", "m", "z"] {
                 b.put(k, b"v").await.unwrap();
             }
-            // Inverted range: BTreeMap::range would panic (poisoning the shared
-            // mutex); the backend must return empty like MemoryBackend does.
             assert!(b.scan("z", "a").await.unwrap().is_empty());
-            // The backend is still usable afterward — the mutex is not poisoned.
             assert_eq!(b.get("m").await.unwrap(), Some(b"v".to_vec()));
         });
     }
@@ -426,8 +331,6 @@ mod tests {
                 b.put("campaign/", b"data").await.unwrap();
                 b.put("media/a.wav", b"audio").await.unwrap();
             }
-            // A key ending in '/' but carrying bytes must survive a reopen; only
-            // empty directory markers are skipped.
             let reopened = ZipBackend::open(&path).unwrap();
             assert_eq!(
                 reopened.get("campaign/").await.unwrap(),
@@ -446,14 +349,12 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("mixed.zip");
 
-            // High-entropy bytes (a simple LCG), incompressible like WavPack media.
             let mut noise = vec![0u8; 40_000];
             let mut x: u32 = 0x1234_5678;
             for b in noise.iter_mut() {
                 x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 *b = (x >> 24) as u8;
             }
-            // Structured, repetitive bytes that Deflate crushes.
             let structured = vec![b'a'; 40_000];
 
             {
@@ -462,7 +363,6 @@ mod tests {
                 store.put("manifest.cbor", &structured).await.unwrap();
             }
 
-            // Both round-trip regardless of method.
             let store = ZipBackend::open(&path).unwrap();
             assert_eq!(store.get("media/x.wv").await.unwrap().unwrap(), noise);
             assert_eq!(
@@ -470,8 +370,6 @@ mod tests {
                 structured
             );
 
-            // Inspect the real zip: the noise entry is Stored, the structured one
-            // Deflated and much smaller.
             let file = std::fs::File::open(&path).unwrap();
             let mut archive = ZipArchive::new(file).unwrap();
             let noise_entry = archive.by_name("media/x.wv").unwrap();
@@ -496,7 +394,6 @@ mod tests {
                 let b = ZipBackend::open(&path).unwrap();
                 b.put("manifest.cbor", b"durable").await.unwrap();
             }
-            // A standard zip reader — not ZipBackend — can open the file.
             let file = std::fs::File::open(&path).unwrap();
             let mut archive = ZipArchive::new(file).unwrap();
             let mut entry = archive.by_name("manifest.cbor").unwrap();
@@ -504,7 +401,6 @@ mod tests {
             entry.read_to_end(&mut bytes).unwrap();
             assert_eq!(bytes, b"durable");
 
-            // And a fresh ZipBackend handle sees the same state.
             drop(entry);
             drop(archive);
             let reopened = ZipBackend::open(&path).unwrap();

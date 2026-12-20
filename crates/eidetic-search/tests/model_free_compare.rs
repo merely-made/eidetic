@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. SPDX-License-Identifier: MPL-2.0
 use eidetic::Hash;
 use eidetic::models::recall::{RecallSourceId, RecallSourceKind, RetainedSourceText};
 use eidetic_search::compare::*;

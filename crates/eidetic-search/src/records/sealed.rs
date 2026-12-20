@@ -1,25 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Frozen research results in the sealed owner.
-//!
-//! A result deposits only if replaying its frozen inputs reproduces it, and
-//! reads again check the replay against the stored rows under the reader's
-//! current limits. The sealed save, the bounded load and the schema checks are
-//! `eidetic::capture`'s; only the evaluator is this crate's.
-
 use super::{RecordResult, RecordSettings, evaluate};
 use eidetic::capture::{BoundedRead, CaptureError, load_bounded, sealed, validate_schema};
 use eidetic::{ManifestId, PayloadSealer};
 
-/// Deposit a result after replaying its frozen inputs.
-///
-/// # Errors
-/// A [`CaptureError`] when the schema is missing, the inputs are refused, the
-/// replay differs from the result, custody refuses, or readback mismatches.
 pub async fn deposit_result(
     store: &mut dyn BoundedRead,
     sealer: &dyn PayloadSealer,
@@ -39,10 +21,6 @@ pub async fn deposit_result(
     Ok(id)
 }
 
-/// Load a sealed result and re-check its replay.
-///
-/// # Errors
-/// A [`CaptureError`] as [`load_result_bounded`] with no ceiling.
 pub async fn load_result(
     store: &mut dyn BoundedRead,
     sealer: &dyn PayloadSealer,
@@ -51,12 +29,6 @@ pub async fn load_result(
     load_result_bounded(store, sealer, id, usize::MAX, None).await
 }
 
-/// [`load_result`] under a byte ceiling, replaying under the tighter of the
-/// result's own settings and the reader's `current` ones.
-///
-/// # Errors
-/// A [`CaptureError`] when the load is refused, or the replay's operation
-/// version or rows differ from the stored result.
 pub async fn load_result_bounded(
     store: &mut dyn BoundedRead,
     sealer: &dyn PayloadSealer,

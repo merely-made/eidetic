@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[test]
@@ -13,7 +7,6 @@ fn a_snapshot_of_another_graph_is_replayed_past_in_favour_of_the_durable_journal
         let mut durable = GraphLog::<Container, Relation>::new();
         durable.insert_node(&me(), Container::new("durable"));
         durable.save_log(&slots, "log").await.unwrap();
-        // The same length as the durable log, from a different history.
         let mut foreign = GraphLog::<Container, Relation>::new();
         foreign.insert_node(&me(), Container::new("foreign"));
         foreign.snapshot(&slots, "snap").await.unwrap();
@@ -35,8 +28,6 @@ fn a_snapshot_of_a_rewritten_journal_prefix_is_replayed_past_and_the_next_one_na
         before.insert_node(&me(), Container::new("a"));
         before.insert_node(&me(), Container::new("b"));
         before.snapshot(&slots, "snap").await.unwrap();
-        // The journal is later replaced by one of the same length whose
-        // second entry differs.
         let mut after = GraphLog::<Container, Relation>::new();
         after.insert_node(&me(), Container::new("a"));
         after.insert_node(&me(), Container::new("c"));
@@ -67,7 +58,6 @@ fn a_snapshot_past_the_end_of_the_journal_is_replayed_past() {
         long.insert_node(&me(), Container::new("a"));
         long.insert_node(&me(), Container::new("b"));
         long.snapshot(&slots, "snap").await.unwrap();
-        // Only the first entry is durable.
         let mut short = GraphLog::<Container, Relation>::new();
         short.insert_node(&me(), Container::new("a"));
         short.save_log(&slots, "log").await.unwrap();
@@ -110,8 +100,6 @@ fn a_snapshot_without_a_journal_digest_is_replayed_in_full_and_the_next_one_name
         let mut durable = GraphLog::<Container, Relation>::new();
         durable.insert_node(&me(), Container::new("durable"));
         durable.save_log(&slots, "log").await.unwrap();
-        // A foreign snapshot with its digest taken off: it names no journal,
-        // so nothing about it is trusted.
         let mut foreign = GraphLog::<Container, Relation>::new();
         foreign.insert_node(&me(), Container::new("foreign"));
         foreign.snapshot(&slots, "snap").await.unwrap();
@@ -147,7 +135,6 @@ fn a_checkpoint_of_nodes_with_many_tags_never_mismatches_after_a_reload() {
         live.insert_node(&me(), node);
         live.save_log(&slots, "log").await.unwrap();
         live.snapshot(&slots, "snap").await.unwrap();
-        // Each load builds the tag set again, in its own hash order.
         for _ in 0..8 {
             let loaded = GraphLog::<Container, Relation>::load_checkpointed(&slots, "log", "snap")
                 .await
@@ -173,11 +160,8 @@ fn checkpointed_load_equals_full_replay() {
             .connect(&me(), &"a".to_string(), &"c".to_string(), cites())
             .unwrap();
 
-        // Snapshot mid-history.
         live.snapshot(&slots, "snap").await.unwrap();
 
-        // Then more edits, including retracting a pre-snapshot edge and removing
-        // a pre-snapshot node (which reaps another pre-snapshot edge).
         live.remove_node(&me(), &"c".to_string());
         live.insert_node(&me(), Container::new("d"));
         let e_ad = live
@@ -219,7 +203,6 @@ fn checkpointed_load_equals_full_replay() {
             live_fp,
             "checkpoint + tail matches live"
         );
-        // Final state: nodes a, b, d; only the a->d edge survives.
         assert_eq!(checkpointed.graph().node_count(), 3);
         assert_eq!(checkpointed.graph().edge_count(), 1);
         for id in [e_ab, e_ac] {

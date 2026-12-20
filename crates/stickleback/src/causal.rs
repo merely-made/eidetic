@@ -1,29 +1,10 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Deterministic causal bookkeeping shared by replicated domains.
-//!
-//! Stickleback stores and reconciles signed operations. Domains still own
-//! their event grammar and fold, but they should not each reimplement the
-//! mechanics for exact observed frontiers, topological ordering, missing-parent
-//! diagnostics, and bounded causal metadata.
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use p2panda_core::{Extensions, Operation};
 
-/// Resource limits for one causally-addressed operation.
-///
-/// Profiles should choose tighter values where their carrier or grammar makes
-/// that useful. These defaults are a safe desktop ceiling, not a radio budget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CausalLimits {
-    /// Maximum cross-author parents declared by one operation.
     pub max_parents: usize,
-    /// Maximum signed operation-body size.
     pub max_payload_bytes: u64,
 }
 
@@ -36,25 +17,17 @@ impl Default for CausalLimits {
     }
 }
 
-/// One operation's domain-neutral causal metadata.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CausalEntry<L> {
-    /// Signed operation id.
     pub operation: [u8; 32],
-    /// Operation signing key.
     pub author: [u8; 32],
-    /// Domain log selected at admission.
     pub log_id: L,
-    /// Position in the author's selected log.
     pub seq_num: u32,
-    /// Previous operation in the same author/log, when present.
     pub backlink: Option<[u8; 32]>,
-    /// Exact observed cross-author frontier.
     pub parents: Vec<[u8; 32]>,
 }
 
 impl<L> CausalEntry<L> {
-    /// Build causal metadata from a retained operation and its decoded parents.
     pub fn from_operation<E: Extensions>(
         operation: &Operation<E>,
         log_id: L,
@@ -82,55 +55,38 @@ impl<L> CausalEntry<L> {
     }
 }
 
-/// One retained operation blocked on unavailable causal history.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingCausalOperation {
-    /// The blocked operation.
     pub operation: [u8; 32],
-    /// Missing root dependencies. Descendants report the same roots rather than
-    /// only naming an already-known but itself-blocked parent.
     pub missing: Vec<[u8; 32]>,
 }
 
-/// A causally closed projection prefix plus blocked-tail diagnostics.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CausalProjection {
-    /// Indices into the caller's entry slice, in deterministic causal order.
     pub order: Vec<usize>,
-    /// Operations excluded because a dependency is unavailable.
     pub pending: Vec<PendingCausalOperation>,
 }
 
-/// Invalid or unprojectable causal metadata.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CausalError {
-    /// Parent fan-out exceeds the configured profile limit.
     #[error("operation declares {actual} causal parents; maximum is {maximum}")]
     ParentLimit { actual: usize, maximum: usize },
-    /// The signed body exceeds the configured profile limit.
     #[error("operation payload is {actual} bytes; maximum is {maximum}")]
     PayloadLimit { actual: u64, maximum: u64 },
-    /// Repeated parents are rejected rather than spending wire and fold budget.
     #[error("operation repeats a causal parent")]
     DuplicateParent,
-    /// An operation cannot depend on its own signed id.
     #[error("operation names itself as a causal parent")]
     SelfParent,
-    /// One operation id appeared with two entries.
     #[error("operation id appears more than once")]
     DuplicateOperation,
-    /// A per-author log fork reused one sequence number for different ids.
     #[error("author/log sequence {seq_num} contains a fork")]
     ForkedSequence { seq_num: u32 },
-    /// The causally complete subset contains a dependency cycle.
     #[error("causal dependencies contain a cycle")]
     Cycle,
-    /// The author has exhausted p2panda's sequence space.
     #[error("author log sequence is exhausted")]
     SequenceExhausted,
 }
 
-/// Enforce parent fan-out, duplicate/self-parent, and payload-size limits.
 pub fn validate_causal_metadata<E: Extensions>(
     operation: &Operation<E>,
     parents: &[[u8; 32]],
@@ -159,11 +115,6 @@ pub fn validate_causal_metadata<E: Extensions>(
     Ok(())
 }
 
-/// Order the causally complete subset and report operations blocked by missing
-/// history.
-///
-/// Missing parents do not hide unrelated facts. A cycle among the complete
-/// subset remains an error because there is no deterministic legal fold.
 pub fn causal_projection<L: Clone + Ord>(
     entries: &[CausalEntry<L>],
 ) -> Result<CausalProjection, CausalError> {
@@ -190,7 +141,6 @@ pub fn causal_projection<L: Clone + Ord>(
         }
     }
 
-    // A child of a blocked operation is blocked on the same missing roots.
     let mut blocked = VecDeque::new();
     for (index, roots) in missing.iter().enumerate() {
         if !roots.is_empty() {
@@ -272,7 +222,6 @@ pub fn causal_projection<L: Clone + Ord>(
     })
 }
 
-/// Return the latest operation for every observed author/log.
 pub fn observed_frontier<L: Clone + Ord>(
     entries: &[CausalEntry<L>],
 ) -> Result<Vec<[u8; 32]>, CausalError> {
@@ -294,12 +243,6 @@ pub fn observed_frontier<L: Clone + Ord>(
         .collect())
 }
 
-/// Minimal frontier of the causally complete retained subset.
-///
-/// Unlike [`observed_frontier`], an author's head already covered by another
-/// complete operation is omitted. Pending records do not acknowledge missing
-/// history. The resulting references plus their ancestors cover every complete
-/// retained entry, without making parent fan-out grow with total membership.
 pub fn complete_frontier<L: Clone + Ord>(
     entries: &[CausalEntry<L>],
 ) -> Result<Vec<[u8; 32]>, CausalError> {
@@ -317,7 +260,6 @@ pub fn complete_frontier<L: Clone + Ord>(
         .collect())
 }
 
-/// Recover the next sequence and backlink for one author/log.
 pub fn author_head<L: Clone + Ord>(
     entries: &[CausalEntry<L>],
     author: [u8; 32],
@@ -340,19 +282,11 @@ pub fn author_head<L: Clone + Ord>(
     }
 }
 
-/// An operation-hash index over a causal entry set, reusable across queries.
-///
-/// [`happens_before`] answers one reachability question, and building the hash
-/// index is the expensive half of answering it. A caller asking the question
-/// once per operation over the same entries — a projection fold, a conflict
-/// scan — would otherwise rebuild the whole index per call and pay O(n^2 log n)
-/// to walk a graph that never changed. Build this once and ask it many times.
 pub struct CausalIndex<'a, L: Clone + Ord> {
     by_hash: BTreeMap<[u8; 32], &'a CausalEntry<L>>,
 }
 
 impl<'a, L: Clone + Ord> CausalIndex<'a, L> {
-    /// Index `entries` by operation hash. O(n log n), paid once.
     pub fn new(entries: &'a [CausalEntry<L>]) -> Self {
         Self {
             by_hash: entries
@@ -362,7 +296,6 @@ impl<'a, L: Clone + Ord> CausalIndex<'a, L> {
         }
     }
 
-    /// Whether `earlier` is in `later`'s transitive dependency set.
     pub fn happens_before(&self, earlier: [u8; 32], later: [u8; 32]) -> bool {
         let Some(later) = self.by_hash.get(&later) else {
             return false;
@@ -383,10 +316,6 @@ impl<'a, L: Clone + Ord> CausalIndex<'a, L> {
     }
 }
 
-/// Whether `earlier` is in `later`'s transitive dependency set.
-///
-/// Builds a fresh [`CausalIndex`] per call. Asking this repeatedly over one
-/// entry set is quadratic; hoist a `CausalIndex` out of the loop instead.
 pub fn happens_before<L: Clone + Ord>(
     entries: &[CausalEntry<L>],
     earlier: [u8; 32],

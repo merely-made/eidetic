@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::{CustodyScope, hash_slot, privacy_tag};
 use crate::{
     BlobFetcher, BlobManifest, BlobSource, Error, Hash, PayloadSealer, PrivacyClass, Result,
@@ -15,7 +9,6 @@ const PREFIX: &str = "eidetic/copies/v2/";
 const LOCATOR_PREFIX: &str = "eidetic/locators/v2/";
 const MAX_COPY_HEADER: usize = 4096;
 
-/// One actual storage binding, independent of any particular manifest or act.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct PhysicalCopy {
     pub scope: CustodyScope,
@@ -24,7 +17,6 @@ pub struct PhysicalCopy {
     pub stored_hash: Hash,
     pub stored_bytes: u64,
     pub seal: Option<SealedBlobRef>,
-    /// Digest of the scope-bound plaintext supplied to the host sealer.
     pub seal_input_hash: Option<Hash>,
 }
 
@@ -52,8 +44,6 @@ fn locator_prefix(manifest: &BlobManifest) -> String {
     )
 }
 
-/// Admit advisory locations independently of the immutable logical record.
-/// Protected transfer uses an authorized importer and the recipient's sealer.
 pub(crate) async fn store_scoped_locators(
     store: &dyn Store,
     manifest: &BlobManifest,
@@ -181,8 +171,6 @@ impl PhysicalCopy {
     }
 }
 
-/// Enumerate and hash-verify physical records currently present for a logical
-/// manifest. This is an inventory operation, not a claim of readable plaintext.
 pub async fn physical_copies(
     store: &dyn Store,
     manifest: &BlobManifest,
@@ -200,10 +188,6 @@ pub async fn physical_copies(
     Ok(copies)
 }
 
-/// Retire one old physical copy after resealing and opening its replacement.
-/// The custody owner must authorize the exact transition and keep its writer
-/// lock while checking the epoch obligations (decryption, authority, pending
-/// causality and offline recovery). This does not retire an epoch key.
 pub async fn retire_rotated_copy(
     store: &dyn crate::retention::CustodyStore,
     manifest: &BlobManifest,
@@ -289,9 +273,6 @@ pub(super) async fn store_copy(
         }
     }
     copy.open(manifest, sealer, &stored)?;
-    // Both the slot and the contents are immutable. A competing write with a
-    // different randomized ciphertext gets a different key, even on a store
-    // without transactions. A partial write cannot change another copy.
     store.put(&copy.key(), &copy.encode(&stored)?).await?;
     Ok(())
 }
@@ -339,8 +320,6 @@ pub(crate) async fn resolve_scoped(
         Ok((_, _, bytes)) => return Ok(bytes),
         Err(error) => error,
     };
-    // A protected receiver must authorize, decrypt/re-encrypt and import into
-    // its owning store. An unscoped fetcher is not that custody boundary.
     if scope != CustodyScope::Public {
         return Err(last_error);
     }

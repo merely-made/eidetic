@@ -1,25 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Fault-at-each-write and integrity tests for the promoted capture core,
-//! moved from Turnstone's `trail_memory` suites and run over a memory backend
-//! and every durable muniment backend (directory, fjall, redb).
-//!
-//! The capture path uses ordered single `put`s and content-addressed
-//! idempotent artifacts, never `transact`, so a failure (or a write whose
-//! acknowledgement is lost) after any single write must leave the earlier
-//! deposit verifiable. Unsealed captures then converge on retry. Sealed
-//! captures converge too, except in the one window where a sealed blob landed
-//! without its manifest (or the reverse): the sealed namespace never adopts a
-//! half-written artifact, so the retry refuses with "requires repair" and
-//! leaves the store as it found it.
-//!
-//! The directory backend is not exercised: it rejects `:` in keys, which every
-//! Eidetic `blob:` and `manifest:` key carries.
-
 #![allow(clippy::too_many_lines)]
 
 mod support;
@@ -31,7 +9,6 @@ use eidetic::{Backend, MemoryBackend};
 use std::path::Path;
 use support::*;
 
-/// A backend that can be dropped and opened again over the same bytes.
 trait Durability {
     type Store: Backend + Send + Sync;
     const NAME: &'static str;
@@ -42,8 +19,6 @@ struct Memory;
 struct Fjall;
 struct Redb;
 
-/// Memory has no path: "reopening" carries committed bytes into a new store,
-/// which is exactly what a restart preserves.
 type Kv = Vec<(String, Vec<u8>)>;
 static MEMORY_DISK: std::sync::Mutex<Vec<(std::path::PathBuf, Kv)>> =
     std::sync::Mutex::new(Vec::new());
@@ -80,7 +55,6 @@ impl Durability for Redb {
     }
 }
 
-/// Close a store: the memory variant snapshots its committed bytes first.
 fn close<D: Durability>(path: &Path, store: D::Store) {
     if D::NAME == "memory" {
         let kv = pollster::block_on(dump(&store));
@@ -283,8 +257,6 @@ fn sealed_failure_at_each_write<D: Durability>() {
         );
         close::<D>(root.path(), failing.inner);
 
-        // A blob without its manifest (or the reverse) is the one window the
-        // sealed namespace refuses to adopt.
         let key = error
             .to_string()
             .split(": ")
@@ -353,7 +325,6 @@ fn sealed_failure_at_each_write<D: Durability>() {
             assert_eq!(annotations.len(), 2, "{} write {fail_at}", D::NAME);
         });
     }
-    // Both halves of the window were exercised on every backend.
     assert!(refused.get() >= 2, "{}", D::NAME);
 }
 
@@ -448,7 +419,6 @@ fn sealed_namespace_and_custody<D: Durability>() {
     let mut store = D::open(root.path());
     let (doc, req) = (document("private"), request(7, &document("private")));
     pollster::block_on(async {
-        // A locked custody refuses before any write.
         sealer.set_open(false);
         assert!(
             sealed::capture_request(&mut store, &sealer, &annotator, &req, Some(&doc))
@@ -458,7 +428,6 @@ fn sealed_namespace_and_custody<D: Durability>() {
         assert!(store.list("").await.unwrap().is_empty(), "{}", D::NAME);
         sealer.set_open(true);
 
-        // Oversized input is refused before extraction or any write.
         let big = {
             let body = "x".repeat(512 * 1024 + 1);
             FetchedDocument {
@@ -479,7 +448,6 @@ fn sealed_namespace_and_custody<D: Durability>() {
         assert!(err.to_string().contains("custody payload limit"), "{err}");
         assert!(store.list("").await.unwrap().is_empty());
 
-        // An unsealed artifact at a sealed address is never adopted or replaced.
         let legacy = eidetic::models::OpaqueBlob(doc.bytes.clone());
         let id = eidetic::save_typed(
             &mut store,

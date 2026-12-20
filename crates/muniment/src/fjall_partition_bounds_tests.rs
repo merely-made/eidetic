@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use fjall::{bounded_budget::{Budget, ReadLimits}, bounded_read::ReadError, Config, PartitionCreateOptions};
 
 #[test]

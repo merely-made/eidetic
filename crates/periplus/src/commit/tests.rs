@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::container::{Container, Relation};
 use crate::edit::WriterId;
@@ -36,7 +30,7 @@ fn writer(tag: u8) -> WriterId {
 fn stale_revision_is_refused_with_the_current_revision() {
     let mut log = seeded();
     let read = log.revision();
-    log.insert_node(&Author::new("ui"), Container::new("c")); // concurrent edit
+    log.insert_node(&Author::new("ui"), Container::new("c"));
 
     let err = log
         .commit_batch(gate(), read, vec![EditSpec::RemoveNode("a".to_string())])
@@ -57,7 +51,6 @@ fn a_batch_applies_atomically_or_not_at_all() {
     let mut log = seeded();
     let before = (log.graph().node_count(), log.revision());
 
-    // The second spec references an unknown node: the whole batch refuses.
     let err = log
         .commit_batch(
             gate(),
@@ -315,8 +308,6 @@ fn batch_local_inserts_are_connectable_and_removable() {
 
 #[test]
 fn effects_enqueue_only_after_a_commit_lands() {
-    // The consumer discipline in miniature: effects carry the batch id and
-    // never enqueue on refusal.
     let mut log = seeded();
     let mut effects: Vec<(BatchId, &str)> = Vec::new();
 
@@ -343,7 +334,6 @@ fn a_pre_gate_edit_log_migrates_on_load() {
     pollster::block_on(async {
         let slots = JsonSlots::new(MemoryBackend::new());
 
-        // A legacy log: bare GraphEdit entries, as B0-era code wrote them.
         let mut legacy: Journal<GraphEdit<Container, Relation>> =
             Journal::with_id(LogId::new("old"));
         legacy.append(GraphEdit::InsertNode(Container::new("a")));
@@ -388,7 +378,6 @@ fn a_pre_gate_edit_log_migrates_on_load() {
             "migrated entries carry the synthetic pre-gate author"
         );
 
-        // And the next save writes the batch format.
         loaded.save_log(&slots, "log").await.unwrap();
         let reloaded = GraphLog::<Container, Relation>::load_full(&slots, "log")
             .await

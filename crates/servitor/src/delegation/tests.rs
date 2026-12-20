@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use identity::delegation::Issue;
 use identity::{IdentityProvider, InMemoryProvider};
@@ -24,8 +18,6 @@ fn subject_of(provider: &InMemoryProvider) -> Subject {
     Subject::new(provider.master_public_key().to_bytes())
 }
 
-/// The user delegates `trail` at `mode` to the helper, with `depth`
-/// further steps allowed.
 fn rooted(mode: Mode, depth: u16) -> (DelegationTable, InMemoryProvider, InMemoryProvider) {
     let user = provider(0);
     let helper = provider(1);
@@ -67,9 +59,6 @@ fn a_root_delegation_covers_within_its_scope() {
 
 #[test]
 fn powers_stay_closed_through_the_personae_encoding() {
-    // The F1 hazard, checked at the ENCODED layer: personae's path match
-    // requires a slash boundary, so `power/nav` cannot cover
-    // `power/navigate`.
     let user = provider(0);
     let helper = provider(1);
     let mut table = DelegationTable::new(root_key(&user));
@@ -144,7 +133,6 @@ fn facet_namespaces_keep_their_dot_hierarchy_through_personae_encoding() {
 
 #[test]
 fn a_forged_root_is_refused() {
-    // A certificate signed by someone who is not this table's root.
     let user = provider(0);
     let intruder = provider(5);
     let helper = provider(1);
@@ -172,8 +160,6 @@ fn a_forged_root_is_refused() {
 
 #[test]
 fn a_root_link_issued_by_another_key_is_refused() {
-    // The intruder names THIS table's root as parent but issues and signs
-    // as itself: well signed, but it holds no root authority.
     let user = provider(0);
     let intruder = provider(5);
     let helper = provider(1);
@@ -202,12 +188,10 @@ fn a_root_link_issued_by_another_key_is_refused() {
 
 #[test]
 fn a_child_narrows_and_a_widening_child_never_verifies() {
-    // The helper holds `trail` at Delegate with one step available.
     let (mut table, _user, helper) = rooted(Mode::Delegate, 1);
     let sub = provider(2);
     let parent_id = table.certificates().next().unwrap().certificate.id();
 
-    // A strict narrowing verifies.
     let narrow = DelegationCertificate::new(
         DelegationParent::Certificate(parent_id),
         helper.master_public_key().to_bytes(),
@@ -223,7 +207,6 @@ fn a_child_narrows_and_a_widening_child_never_verifies() {
     assert!(table.covers(subject_of(&sub), &scope("trail/step/a"), Mode::Write));
     assert!(!table.covers(subject_of(&sub), &scope("trail/other"), Mode::Write));
 
-    // A widening child (the root scope) does not verify, however well signed.
     let wide = DelegationCertificate::new(
         DelegationParent::Certificate(parent_id),
         helper.master_public_key().to_bytes(),
@@ -245,7 +228,6 @@ fn a_child_narrows_and_a_widening_child_never_verifies() {
 
 #[test]
 fn a_holder_without_delegation_depth_cannot_delegate() {
-    // depth 0: the helper may act, never grant.
     let (mut table, _user, helper) = rooted(Mode::Delegate, 0);
     let sub = provider(2);
     let parent_id = table.certificates().next().unwrap().certificate.id();
@@ -289,7 +271,6 @@ fn revoking_a_link_cascades_to_the_whole_subtree() {
     assert!(table.covers(subject_of(&helper), &scope("trail/x"), Mode::Write));
     assert!(table.covers(subject_of(&sub), &scope("trail/step/y"), Mode::Write));
 
-    // Revoke the ROOT link only.
     assert!(table.revoke(parent_id));
     assert!(!table.covers(subject_of(&helper), &scope("trail/x"), Mode::Write));
     assert!(
@@ -334,8 +315,6 @@ fn a_bounded_grant_stops_covering_when_the_clock_passes_it() {
 
 #[test]
 fn a_chain_verifies_from_a_cold_store_in_any_order() {
-    // Rebuild: certificates arrive out of order and validity is re-derived
-    // from the signatures, not trusted because they were stored.
     let (table, user, helper) = rooted(Mode::Delegate, 1);
     let sub = provider(2);
     let parent_id = table.certificates().next().unwrap().certificate.id();
@@ -354,7 +333,7 @@ fn a_chain_verifies_from_a_cold_store_in_any_order() {
     let root_signed = table.certificates().next().unwrap().clone();
 
     let mut cold = DelegationTable::new(root_key(&user));
-    cold.adopt(child_signed); // child first
+    cold.adopt(child_signed);
     cold.adopt(root_signed);
     cold.set_now(2_000);
     assert!(cold.covers(subject_of(&sub), &scope("trail/step/y"), Mode::Write));

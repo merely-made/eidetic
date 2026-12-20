@@ -1,15 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::typed::list_typed;
 use async_trait::async_trait;
 
-// The in-memory test store is muniment's (2026-07-12): eidetic's
-// hand-rolled one was the same map behind the same seam.
 use muniment::MemoryBackend as InMemoryStore;
 
 fn page(url: &str) -> PageRef {
@@ -77,7 +69,6 @@ fn reads_answer_over_flushed_and_open_segments_together() {
         let mut store = InMemoryStore::default();
         let mut memory = BrowsingMemory::new(2);
 
-        // Two events flush into a stored trace; a third stays open.
         assert!(!memory.record_traversal("mark", event(None, "https://a.example", 10)));
         assert!(memory.record_traversal(
             "mark",
@@ -90,18 +81,15 @@ fn reads_answer_over_flushed_and_open_segments_together() {
             event(Some("https://b.example"), "https://c.example", 30),
         );
 
-        // Corridor spans both: the last 2 of 3 events, chronological.
         let corridor = memory.recent_corridor(2);
         assert_eq!(corridor.len(), 2);
         assert_eq!(corridor[0].to.url, "https://b.example");
         assert_eq!(corridor[1].to.url, "https://c.example");
 
-        // Window slices and dedups.
         let window = memory.nodes_visited_in_window(15, 35);
         let urls: Vec<&str> = window.iter().map(|p| p.url.as_str()).collect();
         assert_eq!(urls, vec!["https://b.example", "https://c.example"]);
 
-        // Co-occurrence counts direct traversals in either direction.
         assert_eq!(
             memory.co_occurrence("https://a.example", "https://b.example"),
             1
@@ -177,7 +165,6 @@ fn quota_ages_out_the_oldest_stored_traces() {
         let deleted = memory.apply_quota(&mut store, 2).await.unwrap();
         assert_eq!(deleted, 1);
 
-        // The store keeps only the two newest; the corpus agrees.
         let remaining = list_typed::<BrowsingTrace>(&mut store).await.unwrap();
         assert_eq!(remaining.len(), 2);
         assert_eq!(memory.traces().count(), 2);
@@ -187,7 +174,6 @@ fn quota_ages_out_the_oldest_stored_traces() {
                 .all(|t| t.events[0].to.url != "https://one.example")
         );
 
-        // Under quota: nothing to delete.
         assert_eq!(memory.apply_quota(&mut store, 5).await.unwrap(), 0);
     });
 }
@@ -197,7 +183,6 @@ fn forget_url_removes_every_trace_mentioning_it() {
     pollster::block_on(async {
         let mut store = InMemoryStore::default();
         let mut memory = BrowsingMemory::new(1);
-        // An origin visit to the page, a hop *from* it, and an unrelated trace.
         memory.record_traversal("mark", event(None, "https://gone.example", 10));
         memory.flush(&mut store, 100).await.unwrap();
         memory.record_traversal(
@@ -215,8 +200,6 @@ fn forget_url_removes_every_trace_mentioning_it() {
             3
         );
 
-        // Forget the page: both the origin visit and the hop from it go; the
-        // unrelated trace stays.
         let forgotten = memory
             .forget_url(&mut store, "https://gone.example")
             .await
@@ -232,7 +215,6 @@ fn forget_url_removes_every_trace_mentioning_it() {
                     .is_none_or(|f| f.url != "https://gone.example")
         })));
 
-        // Idempotent: forgetting an already-absent url removes nothing.
         assert_eq!(
             memory
                 .forget_url(&mut store, "https://gone.example")
@@ -253,7 +235,6 @@ fn adopted_traces_join_reads_but_not_quota() {
             vec![event(None, "https://old.example", 5)],
         ));
         assert_eq!(memory.recent_corridor(5).len(), 1);
-        // Nothing stored, so quota deletes nothing and the adopted trace stays.
         assert_eq!(memory.apply_quota(&mut store, 0).await.unwrap(), 0);
         assert_eq!(memory.traces().count(), 1);
     });
@@ -301,7 +282,6 @@ fn a_failed_flush_keeps_the_open_segment_buffered() {
         let mut memory = BrowsingMemory::new(8);
         memory.record_traversal("", event(None, "https://a.example", 10));
         assert!(memory.flush(&mut store, 99).await.is_err());
-        // The segment is still open: a later flush stores it.
         store.failing.store(false, Ordering::SeqCst);
         let ids = memory.flush(&mut store, 100).await.unwrap();
         assert_eq!(ids.len(), 1);

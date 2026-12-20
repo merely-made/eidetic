@@ -1,36 +1,22 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The generated block inside a manifest's `[patch.crates-io]`: finding it,
-//! rendering it and splicing it in, leaving every other byte alone.
-
 use std::ops::Range;
 
 use super::upstream::Row;
 use crate::cycles::tree::{self, Toml};
 
-/// The block's first line, before its options.
 pub const HEADER: &str = "# house patches";
-/// The block's last line.
 pub const END: &str = "# end house patches";
-const NOTE: &str =
-    "# Written by `house patches` (eidetic, crates/house) from the upstream's [patch.crates-io]; `house patches --check` fails when they drift.";
 
-/// The block's lines for `options` (a command line with a leading space),
-/// joined with `eol` and ending with one.
 pub fn render(options: &str, rows: &[Row], eol: &str) -> String {
-    let mut lines = vec![format!("{HEADER}{options}"), NOTE.to_string()];
+    let mut lines = vec![format!("{HEADER}{options}")];
     lines.extend(rows.iter().map(Row::line));
     lines.push(END.to_string());
     lines.iter().map(|l| format!("{l}{eol}")).collect()
 }
 
-/// The line ending a file already uses: `\r\n` if any line has one.
 pub fn eol_of(text: &str) -> &'static str {
     if text.contains("\r\n") { "\r\n" } else { "\n" }
 }
 
-/// Each line's byte range, its ending included.
 fn lines(text: &str) -> Vec<Range<usize>> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -55,18 +41,12 @@ fn is_patch_table(line: &str) -> bool {
     t == "[patch.crates-io]" || t == "[patch.\"crates-io\"]"
 }
 
-/// A block found in a manifest: the options on its first line, its byte
-/// range, and its text.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Found {
     pub options: String,
     pub range: Range<usize>,
 }
 
-/// The manifest's block, if it has one.
-///
-/// # Errors
-/// Two blocks, a block with no end line, or one outside `[patch.crates-io]`.
 pub fn find(text: &str) -> Result<Option<Found>, String> {
     let ls = lines(text);
     let mut found = None;
@@ -93,13 +73,6 @@ pub fn find(text: &str) -> Result<Option<Found>, String> {
     Ok(found)
 }
 
-/// `text` with the block (rendered by `block`, which takes the line ending)
-/// in place of the old one, or at the end of `[patch.crates-io]`, or in a
-/// new `[patch.crates-io]` at the end of the file.
-///
-/// # Errors
-/// What [`find`] refuses, or a `patch.crates-io` table with no
-/// `[patch.crates-io]` header line to put the block under.
 pub fn splice(text: &str, block: impl Fn(&str) -> String) -> Result<String, String> {
     let eol = eol_of(text);
     let new = block(eol);
@@ -126,11 +99,6 @@ pub fn splice(text: &str, block: impl Fn(&str) -> String) -> Result<String, Stri
     Ok(format!("{text}{sep}{gap}[patch.crates-io]{eol}{new}"))
 }
 
-/// The crates the manifest patches outside the block that are also among
-/// `names`: hand-written rows the block would duplicate.
-///
-/// # Errors
-/// Text that is not TOML, with or without its block.
 pub fn hand_written(text: &str, names: &[&str]) -> Result<Vec<String>, String> {
     let outside = match find(text)? {
         Some(f) => format!("{}{}", &text[..f.range.start], &text[f.range.end..]),
@@ -141,10 +109,6 @@ pub fn hand_written(text: &str, names: &[&str]) -> Result<Vec<String>, String> {
     Ok(table.iter().map(|(k, _)| k.clone()).filter(|k| names.contains(&k.as_str())).collect())
 }
 
-/// The rows a block's text holds, parsed.
-///
-/// # Errors
-/// Text that is not TOML.
 pub fn rows_of(block: &str) -> Result<Vec<(String, Toml)>, String> {
     match tree::parse(block)? {
         Toml::Table(t) => Ok(t),

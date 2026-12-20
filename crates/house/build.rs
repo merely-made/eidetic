@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Embeds the short git commit hash (`HOUSE_GIT_SHA`) for `house --version`.
-
 use std::path::Path;
 use std::process::{Command, Stdio};
 

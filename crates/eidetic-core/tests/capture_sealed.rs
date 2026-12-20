@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Behaviour moved from Turnstone's `sealed_capture`, `sealed_records` and
-//! source-capture suites that does not need fault injection: acquisition
-//! refusals, exact-byte reopen, sealed structured round trips, and storage
-//! limits that must refuse before custody is asked.
-
 mod support;
 
 use eidetic::capture::{self, CaptureRequest, FetchedDocument, SourceIdentity, sealed};
@@ -53,7 +42,6 @@ fn source_capture_refuses_incomplete_acquisition_context() {
             "refusals write nothing"
         );
 
-        // The sealed path asks for the same observations.
         let sealer = FixtureSealer::open();
         for bad in [&missing_url, &missing_time, &not_html] {
             let request = CaptureRequest {
@@ -148,7 +136,6 @@ fn sealed_property_definition_requires_valid_round_trip() {
         assert_eq!(id, definition.manifest_id().unwrap());
         for (key, bytes) in dump(&store).await {
             let text = String::from_utf8_lossy(&bytes);
-            // Schema artifacts are public; the definition itself is sealed.
             if key.starts_with("blob:") && !text.contains("\"schema_id\"") {
                 assert!(!text.contains("fixture.departure"), "{key} holds cleartext");
             }

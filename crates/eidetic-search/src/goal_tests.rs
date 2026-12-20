@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use eidetic::models::recall::RecallSourceKind;
 
@@ -79,7 +73,6 @@ fn assessment_cites_version_hash_terms_and_scalar_selectors() {
     assert_eq!(assessed.matched_terms, ["harbour", "tide"]);
     assert!(assessed.missing_terms.is_empty());
     assert_eq!(assessed.coverage_permille, 1000);
-    // "Ébb: the " is nine scalars but ten bytes; selectors count scalars.
     assert_eq!(
         assessed.matches,
         [
@@ -109,7 +102,6 @@ fn coverage_below_threshold_continues_and_title_counts() {
     assert_eq!(record.assessments[0].coverage_permille, 333);
     assert_eq!(record.assessments[0].missing_terms, ["harbour", "tide"]);
     assert_eq!(record.assessments[1].matched_terms, ["harbour", "tide"]);
-    // Title matches count for coverage; selectors address the body only.
     assert_eq!(
         record.assessments[1].matches,
         [PassageSelector { start: 4, end: 8 }]

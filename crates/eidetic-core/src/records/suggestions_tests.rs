@@ -88,7 +88,6 @@ fn accept_cites_the_suggestion_and_reject_makes_no_assertion() {
         (s.concept.clone(), "rev-1")
     );
     assert_eq!(d.asserter, "me");
-    // A later rejection changes only review state; the earlier draft is unchanged.
     let before = d.clone();
     let rj = reject(&s, "me", 2, None);
     assert_eq!(rj.decision, ReviewDecision::Rejected { reason: None });
@@ -136,7 +135,6 @@ fn review_state_latest_wins_with_deterministic_ties() {
     let later = rv(&s, ReviewDecision::Accepted, "a", 11);
     let v = [rej.clone(), later, early];
     assert_eq!(review_state(&s.id(), &v).kind(), ReviewStateKind::Accepted);
-    // Other suggestions' reviews are ignored.
     let other = sug("run-2");
     assert_eq!(review_state(&other.id(), &v), ReviewState::Unreviewed);
 }

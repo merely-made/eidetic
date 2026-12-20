@@ -1,55 +1,22 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Representative muniment workloads, run through the [`Backend`] trait so
-//! redb-on-OPFS, IndexedDB, and memory are measured on the same code: small
-//! mutable slots, an ordered log, atomic batches, and large blobs. Each
-//! workload ends by digesting every key and value in the store, so two
-//! backends that report the same digest stored the same bytes.
-
 use muniment::{Backend, StoreError, WriteOp};
 use serde::{Deserialize, Serialize};
 
-/// Which backend a benchmark row ran on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BenchBackend {
-    /// redb 4.2 over the probe's OPFS storage backend (browser) or a native
-    /// file (fixture).
     RedbOpfs,
-    /// muniment's production `IndexedDbBackend` (browser only). Its `scan`
-    /// and `list` fetch every key and filter in Rust, so this row measures
-    /// the shipping adapter, not IndexedDB's range performance.
     IndexedDb,
-    /// The same store with `scan`/`list` on `IDBKeyRange` + `getAllKeys`, so
-    /// IndexedDB does the selection. The fair read baseline.
     IndexedDbRange,
-    /// muniment's `MemoryBackend`, the floor.
     Memory,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Workload {
-    /// 200 slots of 256 bytes: put, get, overwrite. The session/settings shape.
     SmallSlots,
-    /// 1000 fixed-width log keys inserted out of order **one `put` at a time**,
-    /// then the full ordered scan and 50 window scans. Deliberately unbatched:
-    /// it is the worst case for a store that commits durably per call, and it
-    /// is NOT how the shipping log writes. Compare against [`Self::LogBatched`].
     OrderedLog,
-    /// The **shipping** log shape: 1000 operations, each one `apply` of the
-    /// 2–3 keys `stickleback::MunimentStore::insert_operation` writes together
-    /// (log entry, id pointer, payload reference), then the same scans as
-    /// [`Self::OrderedLog`]. This is the row to read for a real write cost.
     LogBatched,
-    /// 100 `apply` batches of 8 ops (header + payload + index + a delete).
     AtomicBatches,
-    /// 8 blobs of 1 MiB and 2 of 8 MiB, content-addressed, put then read back
-    /// and verified.
     LargeBlobs,
 }
 
@@ -63,7 +30,6 @@ impl Workload {
     ];
 }
 
-/// One timed phase of a workload.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Phase {
     pub name: String,
@@ -72,20 +38,16 @@ pub struct Phase {
     pub ms: f64,
 }
 
-/// What a workload produced.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorkloadOutcome {
     pub ops: u64,
     pub bytes: u64,
-    /// blake3 over every (key, value) in the store, sorted by key.
     pub digest: String,
     pub keys: u64,
-    /// Every read-back check passed.
     pub checks_ok: bool,
     pub note: Option<String>,
 }
 
-/// Deterministic bytes for a seed.
 pub fn fill(seed: &str, len: usize) -> Vec<u8> {
     let mut out = vec![0u8; len];
     blake3::Hasher::new()
@@ -95,7 +57,6 @@ pub fn fill(seed: &str, len: usize) -> Vec<u8> {
     out
 }
 
-/// A monotonic millisecond clock supplied by the host.
 pub type Clock<'a> = &'a dyn Fn() -> f64;
 
 struct Timer<'a> {
@@ -136,8 +97,6 @@ impl<'a> Timer<'a> {
     }
 }
 
-/// blake3 over every (key, value) in the store, sorted by key, plus the key
-/// count. The cross-backend (and cross-host) content oracle.
 pub async fn digest<B: Backend>(backend: &B) -> Result<(String, u64), StoreError> {
     let mut keys = backend.list("").await?;
     keys.sort();
@@ -152,7 +111,6 @@ pub async fn digest<B: Backend>(backend: &B) -> Result<(String, u64), StoreError
     Ok((hasher.finalize().to_hex().to_string(), keys.len() as u64))
 }
 
-/// Run `workload` against `backend`, timing each phase with `clock`.
 pub async fn run<B: Backend>(
     backend: &B,
     workload: Workload,
@@ -183,8 +141,6 @@ pub async fn run<B: Backend>(
             timer.phase("overwrite");
         },
         Workload::OrderedLog => {
-            // A fixed permutation: stride through the sequence so insertion
-            // order is far from key order.
             let n = 1000u64;
             for j in 0..n {
                 let seq = (j * 617) % n;
@@ -213,12 +169,6 @@ pub async fn run<B: Backend>(
             timer.phase("scan_windows");
         },
         Workload::LogBatched => {
-            // stickleback::MunimentStore::insert_operation writes the log
-            // entry, the id → log-key pointer, and (when the header carries a
-            // payload hash) a payload reference, in ONE `apply` so a reader
-            // never sees one without the others. Same 1000 operations and the
-            // same scans as OrderedLog, so the two rows differ only in
-            // batching.
             let n = 1000u64;
             for j in 0..n {
                 let seq = (j * 617) % n;
@@ -234,7 +184,6 @@ pub async fn run<B: Backend>(
                         value: log_key.clone().into_bytes(),
                     },
                 ];
-                // Two operations in three carry a payload, as a mixed log does.
                 if seq % 3 != 0 {
                     ops.push(WriteOp::Put {
                         key: format!("payload/{seq:016}"),
@@ -372,8 +321,6 @@ mod tests {
         .unwrap()
     }
 
-    /// The same workload on muniment's memory floor and on redb-in-memory
-    /// must store the same bytes: the digest is the cross-backend oracle.
     #[test]
     fn every_workload_digests_identically_across_backends() {
         let started = Instant::now();

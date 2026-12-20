@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use fjall::bounded_recovery::{prepare_journal, RecoveryBudget, RecoveryError, RecoveryLimitKind, RecoveryLimits};
 use std::path::PathBuf;
@@ -57,7 +54,6 @@ fn truncated_large_value_does_not_request_declared_buffer() {
     let value = vec![7; 8192];
     let (_dir, path) = journal(&[("k", &value)]);
     let mut bytes = std::fs::read(&path).unwrap();
-    // The length field is present, but the declared body is incomplete.
     bytes.truncate(38);
     std::fs::write(&path, &bytes).unwrap();
     let mut budget = RecoveryBudget::new(RecoveryLimits { max_value_bytes: 8192, ..limits() });
@@ -107,7 +103,6 @@ fn journal_reports_count_mismatch_without_mutation() {
 fn journal_reports_checksum_mismatch_without_mutation() {
     let (_dir, path) = journal(&[("k", b"v")]);
     let mut bytes = std::fs::read(&path).unwrap();
-    // One-item batch: 15-byte start, 12-byte item, end tag then checksum.
     bytes[29] ^= 1;
     std::fs::write(&path, &bytes).unwrap();
     assert!(matches!(prepare_journal(&path, &mut RecoveryBudget::new(limits())), Err(RecoveryError::Corruption(_))));
@@ -118,7 +113,6 @@ fn journal_reports_checksum_mismatch_without_mutation() {
 fn journal_incomplete_tail_is_not_truncated_by_prepare() {
     let (_dir, path) = journal(&[("k", b"v")]);
     let mut bytes = std::fs::read(&path).unwrap();
-    // The journal is preallocated, so trim within the first batch trailer.
     bytes.truncate(39);
     std::fs::write(&path, &bytes).unwrap();
     assert_eq!(prepare_journal(&path, &mut RecoveryBudget::new(limits())).unwrap().item_count(), 0);
@@ -162,7 +156,6 @@ fn journal_malformed_marker_before_later_batch_is_corruption_without_mutation() 
     }
     let path = std::fs::read_dir(dir.path().join("journals")).unwrap().next().unwrap().unwrap().path();
     let original = std::fs::read(&path).unwrap();
-    // Each first batch is 15-byte start + 12-byte item + 13-byte end.
     for damaged in [0xff_u8, 0] {
         let mut bytes = original.clone();
         bytes[40] = damaged;
@@ -176,7 +169,6 @@ fn journal_malformed_marker_before_later_batch_is_corruption_without_mutation() 
 fn journal_malformed_item_and_trailer_are_corruption_without_mutation() {
     let (_dir, path) = journal(&[("k", b"v")]);
     let original = std::fs::read(&path).unwrap();
-    // One item: value type at 16, partition at 18, end trailer at 36.
     for index in [16_usize, 18, 36] {
         let mut bytes = original.clone();
         bytes[index] = 0xff;

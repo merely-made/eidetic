@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The recall index minted over a trace corpus, moved from Turnstone's
-//! `trail_memory` tests onto the promoted `recall_mint` module.
-
 use eidetic::{BrowsingMemory, BrowsingTrace, PageRef, PageTexts, TraceEvent, TraceTransition};
 use eidetic_search::recall_mint::{
     MintObserver, MintPhase, MintedRecall, RecallConfig, RecallSource, canonical_sources, index_dir,
@@ -23,8 +14,6 @@ fn synthetic_page(index: usize) -> (String, String) {
     )
 }
 
-/// `events` traversals cycling over `pages` distinct URLs, chained and chunked
-/// into segments exactly as the actor stores them.
 fn synthetic_traces(events: usize, pages: usize) -> Vec<BrowsingTrace> {
     let mut built = Vec::new();
     let mut segment = Vec::new();
@@ -147,7 +136,6 @@ fn two_urls_for_one_page_recall_once_with_one_frecency() {
         "the row opens the latest address"
     );
 
-    // One combined score, not three split ones — and it is the sum.
     let combined = index.frecency_score(addresses[0]).unwrap();
     let single = mint(
         &[BrowsingTrace::from_events(
@@ -198,7 +186,6 @@ fn recall_overlays_current_titles_and_remints_on_change() {
         assert_eq!(hits[0].url, url);
         assert_eq!(hits[0].title.as_deref(), Some(title));
     }
-    // The stored corpus was never rewritten.
     assert_eq!(memory.traces().next().unwrap().events[0].to.title, None);
 }
 

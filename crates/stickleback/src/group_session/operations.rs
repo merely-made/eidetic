@@ -1,14 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::{GroupEncryptionMode, GroupEncryptionProfile};
 
 impl GroupSession {
-    /// Prepare a local recipient and its publishable pre-key bundle.
     pub fn new(
         group: GroupSessionId,
         identity: &dyn IdentityProvider,
@@ -21,8 +14,6 @@ impl GroupSession {
             let attestation = identity
                 .attest_derived_key(&salt)
                 .map_err(|error| GroupSessionError::Identity(error.to_string()))?;
-            // Signed where the provider keeps the key (dramatis persona
-            // document D92).
             let (_, signature) = identity
                 .sign_derived(&salt, &bundle.identity_signing_bytes())
                 .map_err(|error| GroupSessionError::Identity(error.to_string()))?;
@@ -52,23 +43,10 @@ impl GroupSession {
         self.keyring.epoch_count()
     }
 
-    /// Serialize the retained data epochs for a domain replica opened beside
-    /// this group session.
-    ///
-    /// The returned bytes remain secret state and must stay within the same
-    /// Personae-sealed storage boundary as [`Self::to_bytes`].
     pub fn data_keyring_state(&self) -> Result<Vec<u8>, GroupSessionError> {
         self.keyring.to_bytes().map_err(GroupSessionError::Crypto)
     }
 
-    /// The recipient `root` is known by, from the pre-keys this session
-    /// registered plus its own. An unregistered root is `None`.
-    ///
-    /// A root that registered several recipients -- it reinstalled, or joined
-    /// twice -- resolves to the one that is a current member, and to `None`
-    /// when none or several of them are. A root with one recipient resolves to
-    /// it either way, so resolving is still not membership: a removed sole
-    /// member resolves, and callers check [`Self::members`].
     pub fn recipient_for_root(&self, root: [u8; 32]) -> Option<GroupRecipientId> {
         let bound: Vec<_> = self
             .prekey_roots
@@ -94,8 +72,6 @@ impl GroupSession {
         Ok(members.into_iter().collect())
     }
 
-    /// Register a cryptographically bound pre-key only after the containing
-    /// domain has established that its Personae root is eligible to join.
     pub fn register_prekey(&mut self, bundle: &GroupPrekeyBundle) -> Result<(), GroupSessionError> {
         self.same_group(bundle)?;
         if bundle.version == GROUP_PREKEY_LISTED_VERSION {
@@ -115,7 +91,6 @@ impl GroupSession {
         })
     }
 
-    /// Bind a verified pre-key to the root it stands under.
     pub(super) fn register(
         &mut self,
         bundle: &GroupPrekeyBundle,
@@ -143,7 +118,6 @@ impl GroupSession {
         Ok(())
     }
 
-    /// Create the initial group and return its broadcast and addressed frames.
     pub fn create(
         &mut self,
         initial_members: &[GroupRecipientId],
@@ -174,7 +148,6 @@ impl GroupSession {
         Ok(dispatch)
     }
 
-    /// Rotate the group epoch for all current members.
     pub fn update(&mut self) -> Result<GroupSessionDispatch, GroupSessionError> {
         self.require_active_author()?;
         let mut next = self.try_clone()?;
@@ -188,15 +161,10 @@ impl GroupSession {
         Ok(dispatch)
     }
 
-    /// Welcome a registered recipient with the retained data-epoch bundle.
     pub fn add(
         &mut self,
         added: GroupRecipientId,
     ) -> Result<GroupSessionDispatch, GroupSessionError> {
-        // One membership snapshot answers both the active-author check and the
-        // already-present check; `members()` walks the DCGKA state and rebuilds
-        // two sets on every call, so the checks share one view here rather than
-        // each asking for their own.
         let members = self.members()?;
         if !members.contains(&self.member) {
             return Err(GroupSessionError::LocalMemberInactive);
@@ -216,12 +184,10 @@ impl GroupSession {
         Ok(dispatch)
     }
 
-    /// Remove a member and rotate the epoch away from that recipient.
     pub fn remove(
         &mut self,
         removed: GroupRecipientId,
     ) -> Result<GroupSessionDispatch, GroupSessionError> {
-        // As in `add`: one membership snapshot serves both checks.
         let members = self.members()?;
         if !members.contains(&self.member) {
             return Err(GroupSessionError::LocalMemberInactive);
@@ -243,10 +209,6 @@ impl GroupSession {
         Ok(dispatch)
     }
 
-    /// Apply one frame after the domain has authenticated and causally ordered
-    /// it. `authenticated_author_root` must come from that verified domain
-    /// operation and must match the pre-key's Personae binding. State changes
-    /// commit only after the full crypto transition succeeds.
     pub fn process(
         &mut self,
         authenticated_author_root: [u8; 32],
@@ -260,8 +222,6 @@ impl GroupSession {
         Ok(output)
     }
 
-    /// Forget retained data epochs the host has released, all or nothing. The
-    /// exported keyring and later welcomes stop carrying them.
     pub fn forget_epochs(&mut self, epochs: &[GroupSecretId]) -> Result<(), GroupSessionError> {
         let mut next = self.try_clone()?;
         for epoch in epochs {
@@ -277,8 +237,6 @@ impl GroupSession {
         Ok(())
     }
 
-    /// Apply a durable profile's retention window: forget epochs older than
-    /// its newest `retained_data_epochs`, the current epoch always kept.
     pub fn enforce_retention(
         &mut self,
         profile: GroupEncryptionProfile,
@@ -307,12 +265,10 @@ impl GroupSession {
             .map_err(GroupSessionError::Crypto)
     }
 
-    /// Serialize secret session state for storage in a Personae-sealed record.
     pub fn to_bytes(&self) -> Result<Vec<u8>, GroupSessionError> {
         encode_cbor(self).map_err(|error| GroupSessionError::Encode(error.to_string()))
     }
 
-    /// Restore and validate secret session state loaded from a sealed record.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, GroupSessionError> {
         let session: Self =
             decode_cbor(bytes).map_err(|error| GroupSessionError::Decode(error.to_string()))?;
@@ -406,9 +362,6 @@ impl GroupSession {
             });
         }
 
-        // Only Update and Remove consult membership: Create and Add decide from
-        // the frame alone, so the membership snapshot is built inside the arms
-        // that read it instead of once for every frame processed.
         let needs_direct = match &control.action {
             GroupControlAction::Create { initial_members } => {
                 control.id.author != self.member && initial_members.contains(&self.member)

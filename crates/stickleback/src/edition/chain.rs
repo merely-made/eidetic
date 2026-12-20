@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Verified edition chains and the writer that extends one.
-
 use std::collections::BTreeMap;
 
 use p2panda_core::{Body, Hash, Header, SigningKey};
@@ -17,19 +9,13 @@ use super::{
 use crate::causal::{CausalEntry, CausalError, author_head, causal_projection};
 use crate::writer::{WriterKey, header_by};
 
-/// One verified edition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edition {
-    /// Operation hash.
     pub id: EditionId,
-    /// Position in the log, from 0.
     pub seq_num: u32,
-    /// Decoded body.
     pub body: EditionBody,
 }
 
-/// A log that verified end to end under one key: signatures, body hashes,
-/// contiguous sequence numbers and backlinks, no two editions at one position.
 #[derive(Clone, Debug)]
 pub struct EditionChain {
     key: [u8; 32],
@@ -38,53 +24,36 @@ pub struct EditionChain {
 }
 
 impl EditionChain {
-    /// The log key the chain verified under.
     pub fn key(&self) -> &[u8; 32] {
         &self.key
     }
 
-    /// Editions in order, oldest first.
     pub fn editions(&self) -> &[Edition] {
         &self.editions
     }
 
-    /// The newest edition this chain shows. It is the newest known, not
-    /// necessarily the newest that exists.
     pub fn head(&self) -> &Edition {
         self.editions.last().expect("verified chains are non-empty")
     }
 
-    /// The edition with this id, if the chain holds it.
     pub fn get(&self, id: &EditionId) -> Option<&Edition> {
         self.editions.iter().find(|edition| edition.id == *id)
     }
 
-    /// The source named by the first edition, when this log is a fork.
     pub fn fork_source(&self) -> Option<EditionId> {
         self.editions.first().and_then(|e| e.body.fork_of)
     }
 
-    /// Resolve this fork's source edition inside the source log's chain.
-    ///
-    /// # Errors
-    /// Fails when this log is not a fork or the source chain lacks the edition.
     pub fn resolve_fork<'a>(&self, source: &'a Self) -> Result<&'a Edition, EditionError> {
         let id = self.fork_source().ok_or(EditionError::NotAFork)?;
         source.get(&id).ok_or(EditionError::ForkSourceMissing)
     }
 
-    /// The signed operations, oldest first.
     pub fn operations(&self) -> &[EditionOperation] {
         &self.operations
     }
 }
 
-/// Verify operations as one log under `key`. Repeats of an operation are
-/// ignored; order of input is irrelevant.
-///
-/// # Errors
-/// Refuses the first bad operation, an equivocation (two editions at one
-/// sequence number), or a chain that does not run from 0 by backlink.
 pub fn verify_edition_chain(
     key: &[u8; 32],
     operations: &[EditionOperation],
@@ -132,7 +101,6 @@ pub fn verify_edition_chain(
     })
 }
 
-/// Signs the next edition of one log.
 pub struct EditionWriter {
     key: LogKey,
     next: u32,
@@ -140,8 +108,6 @@ pub struct EditionWriter {
     limits: EditionLimits,
 }
 
-/// The log key, in this process or held where it signs (dramatis persona
-/// document D92).
 enum LogKey {
     InProcess(SigningKey),
     Elsewhere(Box<dyn WriterKey>),
@@ -157,12 +123,10 @@ impl LogKey {
 }
 
 impl EditionWriter {
-    /// Start a new log. Its first edition may name a fork source.
     pub fn new(key: SigningKey) -> Self {
         Self::starting(LogKey::InProcess(key))
     }
 
-    /// Start a new log whose key signs where it is kept.
     pub fn elsewhere(key: Box<dyn WriterKey>) -> Self {
         Self::starting(LogKey::Elsewhere(key))
     }
@@ -176,18 +140,10 @@ impl EditionWriter {
         }
     }
 
-    /// Continue a verified log.
-    ///
-    /// # Errors
-    /// Fails if the chain belongs to another key or its sequence is exhausted.
     pub fn resume(key: SigningKey, chain: &EditionChain) -> Result<Self, EditionError> {
         Self::resuming(LogKey::InProcess(key), chain)
     }
 
-    /// Continue a verified log whose key signs where it is kept.
-    ///
-    /// # Errors
-    /// As [`EditionWriter::resume`].
     pub fn resume_elsewhere(
         key: Box<dyn WriterKey>,
         chain: &EditionChain,
@@ -215,16 +171,10 @@ impl EditionWriter {
         })
     }
 
-    /// The log key.
     pub fn public_key(&self) -> [u8; 32] {
         self.key.public()
     }
 
-    /// Sign and return the next edition.
-    ///
-    /// # Errors
-    /// Refuses a body that breaks the record rules for its position, or
-    /// a key held elsewhere that made no signature.
     pub fn append(&mut self, body: &EditionBody) -> Result<EditionOperation, EditionError> {
         let bytes = body.encode(self.limits)?;
         let payload = Body::from_bytes(&bytes);

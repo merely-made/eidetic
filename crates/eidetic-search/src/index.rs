@@ -1,24 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The trail index — an in-tree postings map over `BrowsingTrace` events.
-//!
-//! One document per traversal event, three scored fields (URL tokens, title,
-//! page text) weighted by [`FieldWeights`], plus the stored columns (domain,
-//! owner, at_ms, transition) the reports read directly — no re-index, no text
-//! scan.
-//!
-//! The index is derived state. [`TrailIndex::rebuild`] re-mints it from the
-//! trace corpus, and [`TrailIndex::open`] refuses a projection whose spec
-//! sidecar doesn't match this build ([`SearchError::FormatMismatch`]) so the
-//! caller re-mints instead. Persistence is a cache policy, not the engine's
-//! job: [`IndexConfig::persist`] turns the disk write off for the re-mint hot
-//! path, and the file itself holds the projected documents — postings are
-//! rebuilt on `open`, so `open` and `rebuild` cannot rank differently.
-
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -30,17 +9,13 @@ use crate::spec::SearchIndexSpec;
 use crate::tokenize::Tokenizer;
 use crate::{Result, SearchError};
 
-/// The persisted projection's file name inside an index directory.
 pub const PROJECTION_FILE: &str = "trail-projection.json";
 
-/// The scored fields, in postings-map order.
 const FIELD_URL: usize = 0;
 const FIELD_TITLE: usize = 1;
 const FIELD_TEXT: usize = 2;
 const FIELD_COUNT: usize = 3;
 
-/// Per-field weights: a title match outranks a body match, which outranks a
-/// URL-component match. Settings, not constants in the scorer.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FieldWeights {
     pub url: f32,
@@ -68,20 +43,15 @@ impl FieldWeights {
     }
 }
 
-/// How a [`TrailIndex`] is minted.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct IndexConfig {
     pub bm25: Bm25Config,
     pub weights: FieldWeights,
     pub tokenizer: Tokenizer,
-    /// Write the projection to disk so [`TrailIndex::open`] can read it back.
-    /// The consumer that re-mints on every recall wants this off.
     pub persist: bool,
 }
 
 impl IndexConfig {
-    /// The minting defaults: literature BM25, title over text over URL, and a
-    /// projection written to disk (what `rebuild` has always done).
     pub fn persistent() -> Self {
         Self {
             persist: true,
@@ -90,25 +60,20 @@ impl IndexConfig {
     }
 }
 
-/// One indexed traversal, and the columns the reports read.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct TrailDoc {
     url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     title: Option<String>,
-    /// Derived from the URL on every build, so it never reaches the file.
     #[serde(skip)]
     domain: String,
     owner: String,
     at_ms: u64,
     transition: String,
-    /// Page main text, retained only to persist the projection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     text: Option<String>,
 }
 
-/// The on-disk projection: the documents plus the scoring settings that made
-/// them. Postings are rebuilt from this on `open`.
 #[derive(Serialize, Deserialize)]
 struct Projection {
     bm25: Bm25Config,
@@ -116,9 +81,6 @@ struct Projection {
     docs: Vec<TrailDoc>,
 }
 
-/// The host of a URL, lowercased — good enough for report facets without a
-/// URL-crate dependency (canonical URLs come in already normalized by the
-/// import/capture paths).
 fn domain_of(url: &str) -> String {
     let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
     rest.split(['/', '?', '#'])
@@ -127,8 +89,6 @@ fn domain_of(url: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// A single absolute URL bypasses term scoring and takes the exact URL path,
-/// so a query that *is* an identity is answered as one.
 fn is_absolute_url_query(query: &str) -> bool {
     let Some((scheme, rest)) = query.split_once("://") else {
         return false;
@@ -141,7 +101,6 @@ fn is_absolute_url_query(query: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
 }
 
-/// One recall hit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
     pub url: String,
@@ -150,23 +109,15 @@ pub struct Hit {
     pub score: f32,
 }
 
-/// The lexical index over a trail, at a directory.
 pub struct TrailIndex {
     config: IndexConfig,
     postings: Bm25Index,
     docs: Vec<TrailDoc>,
-    /// Canonical URL to the documents that carry it, for the exact lane.
     by_url: HashMap<String, Vec<u32>>,
     path: PathBuf,
 }
 
 impl TrailIndex {
-    /// Open an existing projection, refusing on spec mismatch (re-mint instead
-    /// — the corpus is the source of truth) and `Missing` when there is none.
-    ///
-    /// The persisted settings come back with it; a stemming hook does not,
-    /// since it is a function pointer. An index minted with one is re-minted,
-    /// not reopened.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
         let on_disk = SearchIndexSpec::read_sidecar(&path)?;
@@ -189,7 +140,6 @@ impl TrailIndex {
         Ok(Self::from_docs(config, projection.docs, path))
     }
 
-    /// Re-mint the index at `path` from the trace corpus.
     pub fn rebuild<'a>(
         path: impl AsRef<Path>,
         traces: impl IntoIterator<Item = &'a BrowsingTrace>,
@@ -197,10 +147,6 @@ impl TrailIndex {
         Self::rebuild_with_text(path, traces, |_| None)
     }
 
-    /// Re-mint like [`rebuild`](Self::rebuild) but enrich each event's document
-    /// with the page's main text, so BM25 recall reaches the body, not just the
-    /// title/URL. `text_for(url)` supplies the extracted text for a visited URL,
-    /// or `None` when no body is cached. (Capture plan C5.)
     pub fn rebuild_with_text<'a>(
         path: impl AsRef<Path>,
         traces: impl IntoIterator<Item = &'a BrowsingTrace>,
@@ -209,8 +155,6 @@ impl TrailIndex {
         Self::rebuild_with_config(path, traces, text_for, IndexConfig::persistent())
     }
 
-    /// Re-mint under explicit settings — the BM25 knobs, the field weights, the
-    /// tokenizer, and whether the projection reaches disk at all.
     pub fn rebuild_with_config<'a>(
         path: impl AsRef<Path>,
         traces: impl IntoIterator<Item = &'a BrowsingTrace>,
@@ -239,9 +183,6 @@ impl TrailIndex {
         Ok(index)
     }
 
-    /// Build the postings map, the exact-URL lane and the domain column over a
-    /// document set — the one path `rebuild` and `open` both take, so a
-    /// reopened projection cannot rank differently from a fresh mint.
     fn from_docs(config: IndexConfig, mut docs: Vec<TrailDoc>, path: PathBuf) -> Self {
         let mut postings = Bm25Index::new(config.bm25, config.weights.to_vec());
         let mut by_url: HashMap<String, Vec<u32>> = HashMap::new();
@@ -268,7 +209,6 @@ impl TrailIndex {
                 .push(position as u32);
             doc.domain = domain_of(&doc.url);
             if !config.persist {
-                // Bodies are only held in order to write them out.
                 doc.text = None;
             }
         }
@@ -281,8 +221,6 @@ impl TrailIndex {
         }
     }
 
-    /// Write the projection and its spec sidecar into the index directory,
-    /// replacing whatever was there.
     fn write(&self) -> Result<()> {
         if self.path.exists() {
             std::fs::remove_dir_all(&self.path)?;
@@ -299,21 +237,14 @@ impl TrailIndex {
         SearchIndexSpec::current().write_sidecar(&self.path)
     }
 
-    /// Where the index lives.
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// How many traversal documents the index holds.
     pub fn doc_count(&self) -> Result<u64> {
         Ok(self.docs.len() as u64)
     }
 
-    /// BM25 recall over tokenized titles, page text, and URL components. A
-    /// single absolute-URL query takes the exact canonical-URL lane instead, so
-    /// an identity query is answered as an identity. Hits come back ranked,
-    /// newest-irrelevant — relevance is the ranking; time is a column the
-    /// caller can re-sort by.
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Hit>> {
         let query = query.trim();
         let limit = limit.max(1);
@@ -343,8 +274,6 @@ impl TrailIndex {
             .collect())
     }
 
-    /// Report: the most-visited domains, by traversal count, over the stored
-    /// columns (no re-index, no text scan).
     pub fn top_domains(&self, n: usize) -> Result<Vec<(String, u64)>> {
         let mut counts: BTreeMap<&str, u64> = BTreeMap::new();
         for doc in &self.docs {
@@ -359,9 +288,6 @@ impl TrailIndex {
         Ok(out)
     }
 
-    /// Report: traversals over time, bucketed at `interval_ms` (a day is
-    /// 86_400_000). Returns `(bucket_start_ms, count)` for non-empty
-    /// buckets, ascending.
     pub fn visits_histogram(&self, interval_ms: u64) -> Result<Vec<(u64, u64)>> {
         let interval = interval_ms.max(1);
         let mut buckets: BTreeMap<u64, u64> = BTreeMap::new();

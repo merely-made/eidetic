@@ -1,26 +1,10 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Mint and query cost for the in-tree engine, on a synthetic ladder.
-//!
-//! One document per page, which is what the consumer now feeds. Run
-//! optimized — the debug numbers are not the ones to quote:
-//!
-//! `python3 /Users/markik/Code/tools/build_storage.py build --lane eidetic-search --cwd . -- test -p eidetic-search --release --test mint_ladder -- --ignored --nocapture`
-
 use std::time::Instant;
 
 use eidetic::browsing::{BrowsingTrace, PageRef, TraceEvent, TraceTransition};
 use eidetic_search::{IndexConfig, TrailIndex};
 
-/// Events per trace, matching the rehearsal bin's segment size.
 const SEGMENT: usize = 512;
 
-/// A vocabulary wide enough that a query is selective but every term has
-/// company in the postings list.
 const WORDS: &[&str] = &[
     "vello",
     "scene",
@@ -54,8 +38,6 @@ const WORDS: &[&str] = &[
     "typography",
 ];
 
-/// Synthetic pages: a distinct URL each, a title drawn deterministically from
-/// the vocabulary, no bodies (the consumer's shape until W6c lands text).
 fn corpus(pages: usize) -> Vec<BrowsingTrace> {
     let events: Vec<TraceEvent> = (0..pages)
         .map(|page| {
@@ -125,7 +107,6 @@ fn mint_and_query_ladder() {
         TrailIndex::rebuild(&path, refs.iter().copied()).unwrap();
         let persisted_ms = started.elapsed().as_secs_f64() * 1_000.0;
 
-        // Warm, then sweep the query set.
         let mut hits = 0;
         for query in QUERIES {
             hits += index.search(query, 20).unwrap().len();

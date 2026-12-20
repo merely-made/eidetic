@@ -1,21 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Small, recoverable replacement for product-owned settings documents.
-//!
-//! Moved from Mere's `pandect` 2026-10-31 (Mere distillery-extraction D13), so
-//! a store-owning crate below Mere can use it.
-//!
-//! This module deliberately shares only write mechanics. Each product keeps
-//! its path, schema, validation, and load policy. Replacement first uses the
-//! platform's normal rename-overwrite behavior. A backup rename is used only
-//! when that operation reports that the existing destination blocks it.
-//! [`replace_bytes_if_unchanged`] adds the guard for read-modify-write
-//! callers: it writes only if the file still holds the bytes the caller read.
-
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -23,16 +5,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
-/// Fully write and sync `contents` to a uniquely created sibling temporary file,
-/// then replace `target`.
-///
-/// The direct rename preserves the filesystem's atomic replacement behavior
-/// where supported. If the platform rejects replacing an existing destination,
-/// the previous document moves to `<extension>.previous` until the temporary
-/// file is installed. That fallback restores the previous document on ordinary
-/// replacement errors; interruption during the two-rename fallback can leave
-/// the target absent with its old contents in the backup. A stale backup is
-/// removed as part of a successful replacement.
 pub fn write_bytes_with_backup(target: &Path, contents: &[u8]) -> io::Result<()> {
     let temporary = stage_bytes(target, contents)?;
     replace_temporary_with_backup(target, &temporary, &backup_path(target), |from, to| {
@@ -40,28 +12,13 @@ pub fn write_bytes_with_backup(target: &Path, contents: &[u8]) -> io::Result<()>
     })
 }
 
-/// How a guarded replacement ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use = "a conflict means nothing was written"]
 pub enum Replacement {
-    /// The target held the baseline and now holds the new contents.
     Installed,
-    /// The target no longer matched the baseline. Nothing was written.
     Conflict,
 }
 
-/// Replace `target` with `contents` only if it still holds `baseline`: the
-/// bytes the caller read before computing `contents`, or `None` if the file did
-/// not exist then. Otherwise report [`Replacement::Conflict`] and write nothing,
-/// so the caller can reload and reapply its change.
-///
-/// An advisory lock on the sibling `<target>.lock` file covers the compare and
-/// the rename, so two guarded writers cannot both pass the compare and then
-/// replace each other's result. Staging and syncing the new contents happen
-/// before the lock is taken. The lock excludes other guarded replacements only;
-/// readers and plain [`write_bytes_with_backup`] callers do not take it. The
-/// lock file stays on disk: removing it would let two writers lock different
-/// files.
 pub fn replace_bytes_if_unchanged(
     target: &Path,
     baseline: Option<&[u8]>,
@@ -87,7 +44,6 @@ fn install_if_unchanged(
         .truncate(false)
         .write(true)
         .open(target.with_file_name(lock_name))?;
-    // Dropping `lock` on any return releases it.
     lock.lock()?;
 
     let current = match fs::read(target) {
@@ -114,16 +70,6 @@ fn backup_path(target: &Path) -> PathBuf {
     ))
 }
 
-/// Fully write and sync `contents` to a uniquely created sibling temporary file,
-/// then install it with one direct rename to `target`.
-///
-/// On a filesystem where rename can replace an existing destination, readers
-/// observe either the old complete file or the new complete file. If the
-/// platform cannot replace an existing destination, this returns the rename
-/// error and leaves the old target in place. Staging cleanup is best-effort on
-/// ordinary errors. This guarantees atomic visibility only on rename-capable
-/// filesystems; it does not sync the containing directory or guarantee survival
-/// across power loss.
 pub fn write_bytes_atomic(target: &Path, contents: &[u8]) -> io::Result<()> {
     write_bytes_atomic_with(target, contents, |from, to| fs::rename(from, to))
 }

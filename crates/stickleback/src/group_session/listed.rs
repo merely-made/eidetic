@@ -1,37 +1,15 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A listed device's seat in a group (persona document D77, D83).
-//!
-//! The seat is made as an attested one is. Its pre-key carries no
-//! attestation: the device's writer, the author key its device document
-//! lists, signs the seat and the persona it names, and the caller's
-//! directory says whether that persona lists that author.
-
 use super::*;
 use crate::{SigningRefusal, Writer};
 
 const GROUP_PREKEY_SEAT_DOMAIN: &[u8] = b"stickleback/group-prekey-seat/v1";
 
-/// What a listed pre-key claims, once its writer's signature has verified.
-/// Whether `persona` lists `author` is the caller's directory's to say.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ListedSeat {
-    /// The persona master key the seat names.
     pub persona: [u8; 32],
-    /// The writer key that signed the seat.
     pub author: [u8; 32],
 }
 
 impl GroupPrekeyBundle {
-    /// The seat a listed pre-key claims; `None` for an attested one.
-    ///
-    /// # Errors
-    ///
-    /// The bundle does not decode, or its writer did not sign it.
     pub fn listed_seat(&self) -> Result<Option<ListedSeat>, GroupSessionError> {
         if self.version != GROUP_PREKEY_LISTED_VERSION {
             return Ok(None);
@@ -41,8 +19,6 @@ impl GroupPrekeyBundle {
         Ok(Some(ListedSeat { persona, author }))
     }
 
-    /// The persona a listed pre-key names, proven only as far as its
-    /// writer having signed it.
     pub(super) fn verify_seat(&self) -> Result<[u8; 32], GroupSessionError> {
         let (Some(persona), Some(author), None) = (self.persona, self.author, &self.attestation)
         else {
@@ -79,12 +55,6 @@ impl GroupPrekeyBundle {
 }
 
 impl GroupSession {
-    /// Prepare a listed device's recipient and pre-key, the seat signed by
-    /// `writer`, which names its persona.
-    ///
-    /// # Errors
-    ///
-    /// The writer names no persona, its signer refused, or the engine failed.
     pub fn new_listed(
         group: GroupSessionId,
         writer: &Writer,
@@ -105,8 +75,6 @@ impl GroupSession {
         })
     }
 
-    /// The shared start: keys, one pre-key, and the bundle `vouch` completes,
-    /// answering the root the seat stands under.
     pub(super) fn seated(
         group: GroupSessionId,
         identity_secret: &SecretKey,
@@ -150,13 +118,6 @@ impl GroupSession {
         Ok((session, public_bundle))
     }
 
-    /// Register a listed pre-key, once the caller's directory has said that
-    /// `persona` lists the seat's author for this group.
-    ///
-    /// # Errors
-    ///
-    /// The bundle is another group's, is not a listed one, does not verify,
-    /// or names another persona than `persona`.
     pub fn register_listed_prekey(
         &mut self,
         bundle: &GroupPrekeyBundle,
@@ -175,8 +136,6 @@ impl GroupSession {
         self.register(bundle, decoded, persona)
     }
 
-    /// Every recipient registered under `root`, members or not. A persona
-    /// with several listed devices has several.
     pub fn recipients_for_root(&self, root: [u8; 32]) -> Vec<GroupRecipientId> {
         self.prekey_roots
             .iter()

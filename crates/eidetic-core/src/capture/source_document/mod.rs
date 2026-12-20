@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Unsealed capture-source documents: exact raw bytes plus an annotation.
-//!
-//! Eidetic ids address payload bytes, not (schema, bytes). Every typed role is
-//! planned and checked before any deposit, so one role cannot replace another
-//! valid artifact's mutable manifest at the same content address.
-
 mod preflight;
 mod verify;
 
@@ -75,19 +63,6 @@ async fn deposit_raw(
     Ok(())
 }
 
-/// Store the exact acquired bytes and the annotation that describes a
-/// canonical-text projection of those bytes. Invoked only by an explicit
-/// action path, never by fetch enrichment or recall.
-///
-/// A retry after a failure (or an acknowledgement lost after a write) at any
-/// single write converges on the same identities and never invents a second
-/// artifact: raw and annotation deposits are skipped when an exact artifact is
-/// already present, and the resource association is rewritten idempotently.
-///
-/// # Errors
-/// A [`CaptureError`] when the document is not an observed HTML response with
-/// a final URL, roles would collide, an existing artifact is incompatible, a
-/// write fails, or the stored pair does not verify.
 pub async fn capture_source_document_in<A: SourceAnnotator>(
     store: &mut dyn crate::Store,
     annotator: &A,
@@ -159,9 +134,6 @@ pub async fn capture_source_document_in<A: SourceAnnotator>(
         .await
         .map_err(|error| error.context("Fleece schema bootstrap"))?;
     if annotation_exists {
-        // Reusing a complete annotation preserves its exact manifest metadata.
-        // Its resource association is independently idempotent and may have
-        // been the interrupted final write of the previous deposit attempt.
         let (source, capture_hash) = annotator.association(&record);
         crate::ResourceCaptureStore::new(&*store)
             .record(

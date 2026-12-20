@@ -1,28 +1,11 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Portable resident identity and run admission.
-//!
-//! This module admits a proposed run against a caller-supplied authority
-//! provider and returns a snapshot for the caller to revalidate. A ticket is
-//! not a capability or dispatch permission: callers must gate every action
-//! themselves. This layer does not persist tickets, replay effects, or own
-//! execution.
-
 use crate::{AuthorityProvider, Cap, Mode, Subject};
 
-/// Stable identity for one resident instance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ResidentId(pub [u8; 16]);
 
-/// Revision of the resident body bound to an instance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BodyRevision(pub [u8; 32]);
 
-/// Current lifecycle state of a resident binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lifecycle {
     Active,
@@ -30,23 +13,15 @@ pub enum Lifecycle {
     Revoked,
 }
 
-/// The identity and body snapshot against which a resident run is admitted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResidentBinding {
-    /// Host-assigned identity for this resident instance.
     pub id: ResidentId,
-    /// Subject whose authority is consulted for each admission.
     pub subject: Subject,
-    /// Host-supplied body digest or revision identifier; this type does not
-    /// hash, mint, or otherwise derive it.
     pub revision: BodyRevision,
-    /// Host-owned monotonic binding generation.
     pub generation: u64,
-    /// Current host-owned lifecycle state.
     pub lifecycle: Lifecycle,
 }
 
-/// Host-supplied reason for admitting a run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Trigger {
     Manual,
@@ -54,7 +29,6 @@ pub enum Trigger {
     Clock { at_ms: u64 },
 }
 
-/// Why a resident run could not be admitted or revalidated.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AdmissionError {
     Paused,
@@ -64,14 +38,10 @@ pub enum AdmissionError {
     InvalidTrigger,
 }
 
-/// A run admission snapshot. This is not a capability or dispatch permission.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunTicket {
-    /// The binding snapshot admitted by [`admit`].
     pub binding: ResidentBinding,
-    /// The host-supplied trigger admitted by [`admit`].
     pub trigger: Trigger,
-    /// Requirements captured at admission and always rechecked on revalidation.
     pub required: Vec<(Cap, Mode)>,
 }
 
@@ -108,7 +78,6 @@ fn check_authority(
     Ok(())
 }
 
-/// Admit a run from an active binding under the current explicit authority.
 pub fn admit(
     binding: &ResidentBinding,
     trigger: Trigger,
@@ -127,10 +96,6 @@ pub fn admit(
     })
 }
 
-/// Revalidate a ticket against the current binding and authority.
-///
-/// This checks current facts and does not certify that a prior admission or
-/// any action performed under it remains valid.
 pub fn revalidate(
     ticket: &RunTicket,
     current: &ResidentBinding,

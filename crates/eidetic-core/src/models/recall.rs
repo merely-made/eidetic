@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Exact retained source versions and passage selectors used by inference.
 use crate::{Hash, ManifestId, SchemaRef, TypedPayload};
 use serde::{Deserialize, Serialize};
 
@@ -19,12 +12,10 @@ pub enum RecallSourceKind {
     Fleece,
 }
 
-/// Identity belongs to the source owner. A URL is an address, never a version.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecallSourceId {
     pub kind: RecallSourceKind,
-    /// Source-owner namespace, such as an application session; absent for a local borrowed corpus.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
     pub source: String,
@@ -36,10 +27,8 @@ pub struct RecallSourceId {
 #[serde(deny_unknown_fields)]
 pub struct RetainedSourceText {
     pub source: RecallSourceId,
-    /// Page-text blob, capture content hash, immutable clip or source-owned version.
     pub version: String,
     pub title: Option<String>,
-    /// Exact extracted text stream to which selectors apply.
     pub text: String,
 }
 impl Drop for RetainedSourceText {
@@ -60,7 +49,6 @@ impl Drop for RetainedSourceText {
     }
 }
 
-/// Half-open Unicode scalar positions in the retained canonical text stream.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PassageSelector {

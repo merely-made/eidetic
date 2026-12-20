@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::schema::{
     ManifestId, ModerationState, ProvenanceOrigin, ProvenanceRecord, SchemaRef, Timestamp,
@@ -11,8 +5,6 @@ use crate::schema::{
 };
 use std::collections::HashMap;
 
-/// Test schema codicil id (just a fixed BLAKE3 hash; in real code a schema
-/// would be a separate manifest).
 fn test_schema_ref() -> SchemaRef {
     SchemaRef::from_id(ManifestId::of_blob(b"test-schema"))
 }
@@ -43,13 +35,8 @@ fn manifest_for(blob: &[u8], sources: Vec<BlobSource>) -> BlobManifest {
     }
 }
 
-// The in-memory test store is muniment's (2026-07-12): eidetic's
-// hand-rolled one was the same map behind the same seam.
 use muniment::MemoryBackend as InMemoryStore;
 
-/// Test fetcher that returns canned bytes for `Iroh` and `Https` sources
-/// keyed by their identifier. Returns `None` for any source it isn't
-/// configured for (so `resolve_blob` falls through).
 #[derive(Default)]
 struct CannedFetcher {
     iroh_responses: HashMap<String, Vec<u8>>,
@@ -152,8 +139,6 @@ fn resolve_falls_through_local_then_iroh_then_https() {
     pollster::block_on(async {
         let mut store = InMemoryStore::default();
         let blob: &[u8] = b"falls-through-target";
-        // Local key is empty (Store has no blob there). Iroh has no
-        // canned response. Https is the one that succeeds.
         let manifest = manifest_for(
             blob,
             vec![
@@ -179,7 +164,6 @@ fn resolve_falls_through_local_then_iroh_then_https() {
             .unwrap();
         assert_eq!(bytes, blob);
 
-        // Verify caching: a "blob:<hash>" key now exists in the store.
         let cache_key = format!("blob:{}", Hash::of(blob).to_hex());
         assert!(store.get(&cache_key).await.unwrap().is_some());
     });
@@ -189,7 +173,6 @@ fn resolve_falls_through_local_then_iroh_then_https() {
 fn resolve_rejects_hash_mismatch() {
     pollster::block_on(async {
         let mut store = InMemoryStore::default();
-        // Manifest declares a hash for "good"; we serve "evil" instead.
         let good_blob: &[u8] = b"good";
         let evil_blob: &[u8] = b"evil";
         store.put("blob:tampered", evil_blob).await.unwrap();
@@ -290,8 +273,6 @@ fn to_transferable_errors_when_only_local_only_refs_present() {
 
 #[test]
 fn local_only_ref_round_trips_through_serde_for_local_storage() {
-    // LocalOnlyRef is rejected only by `to_transferable`, not by serde.
-    // Local persistence of LocalOnlyRef-bearing manifests is fine.
     let blob: &[u8] = b"x";
     let manifest = manifest_for(
         blob,
@@ -306,8 +287,6 @@ fn local_only_ref_round_trips_through_serde_for_local_storage() {
 
 #[test]
 fn manifest_loads_with_default_version_when_field_missing() {
-    // Older manifests (pre-versioning) won't have a manifest_version
-    // field. Forward-compat default-on-read keeps them loadable.
     let json = r#"{
         "id": "0000000000000000000000000000000000000000000000000000000000000000",
         "schema": "1111111111111111111111111111111111111111111111111111111111111111",

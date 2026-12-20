@@ -26,9 +26,6 @@ workspace = true
 path = "src/lib.rs"
 
 [features]
-# Resolving an operation's writer through a directory of verified persona
-# and device documents (`writer::listed_writer`). Off by default: it brings
-# insigne's document tree.
 directory = ["insigne/document"]
 
 [dependencies]

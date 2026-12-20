@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::recovery_fixture::{inventory, limits, two_journals_with_repairable_tail};
 use fjall::bounded_recovery::{prepare_journal_set, RecoveryBudget, RecoveryError, RecoveryLimitKind};
 use fjall::Config;
@@ -189,7 +186,6 @@ fn partition_options_reject_blob_and_malformed_compression_before_mutation() {
     let plain = dir.path().join("partitions/plain");
     let blob = dir.path().join("partitions/blob");
     let mut malformed = std::fs::read(plain.join("config")).unwrap();
-    // Header(4), level/type(2), three u32 fields(12), then compression tag/padding.
     malformed[19] = 255;
     std::fs::write(plain.join("config"), malformed).unwrap();
     let before = inventory(dir.path());

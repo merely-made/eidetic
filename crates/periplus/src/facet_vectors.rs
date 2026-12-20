@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A fixed store's serde bytes, `Debug` text and equality, pinned so a change
-//! to how the store holds its entries cannot change what it writes or reads.
-
 use super::*;
 use serde_json::json;
 

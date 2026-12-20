@@ -1,12 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 
-/// A fresh directory under the system temp dir, removed on drop.
 struct Tree(PathBuf);
 
 impl Tree {

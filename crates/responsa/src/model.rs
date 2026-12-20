@@ -1,25 +1,15 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Keys, typed links and the fields line (DOC_POLICY, "Decisions and doctrine").
-
 use std::collections::BTreeSet;
 use std::fmt;
 
-/// A decision's key: a wing case by number, or a plan's decision by its plan
-/// keyword and D-number.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Key {
     Case(u32),
     Plan(String, u32),
-    /// A doctrine statement: its area's slug and number, `naming.1`.
     Statement(String, u32),
-    /// A key in another repository, by that repository's name: `mere:stack.1`.
     Foreign(String, Box<Key>),
 }
 
 impl Key {
-    /// Parses `975`, `sim-execution D5`, `naming.1` or `mere:stack.1`.
     pub fn parse(s: &str) -> Option<Key> {
         let s = s.trim();
         if let Some((repo, key)) = s.split_once(':') {
@@ -38,7 +28,6 @@ impl Key {
         valid_keyword(plan).then(|| Key::Plan(plan.to_string(), n))
     }
 
-    /// The impresa identity, `case:975` or `decision:sim-execution.D5`.
     pub fn id(&self) -> String {
         match self {
             Key::Case(n) => format!("case:{n}"),
@@ -64,8 +53,6 @@ pub fn valid_keyword(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// A plan's keyword from its file name: `2026-10-19_sim_execution_plan.md`
-/// gives `sim-execution`.
 pub fn plan_keyword(path: &str) -> Option<String> {
     let name = path.rsplit('/').next()?;
     let stem = name.strip_suffix("_plan.md")?;
@@ -74,7 +61,6 @@ pub fn plan_keyword(path: &str) -> Option<String> {
     valid_keyword(&k).then_some(k)
 }
 
-/// The typed links one entry declares in its fields line.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Links {
     pub area: Option<String>,
@@ -91,18 +77,11 @@ pub struct Links {
 pub const PREFIX: &str = "Links:";
 const SEP: &str = " · ";
 
-/// Parses one fields line:
-/// `Links: area Execution · draws on 975, 338 · plans sim-execution ·
-/// governs isocosm::stage::Stage · stack · summary <text>`.
-/// `summary` is last and takes the rest of the line. This form fails on the
-/// first bad part; the lenient form keeps what parsed.
 pub fn parse_links(line: &str) -> Result<Links, String> {
     let (links, mut errors) = parse_links_lenient(line);
     if errors.is_empty() { Ok(links) } else { Err(errors.remove(0)) }
 }
 
-/// Parses a fields line field by field: every part that parses is kept and
-/// every part that does not is reported, so one bad part loses nothing else.
 pub fn parse_links_lenient(line: &str) -> (Links, Vec<String>) {
     let mut links = Links::default();
     let mut errors = Vec::new();
@@ -152,9 +131,6 @@ pub fn parse_links_lenient(line: &str) -> (Links, Vec<String>) {
     (links, errors)
 }
 
-/// A `plans` item: a bare keyword, or a keyword and its phase
-/// (`engine-split P0`), which is kept as the keyword. A lone phase (`P3`) is
-/// not a plan.
 fn plan_ref(p: &str) -> Option<&str> {
     if valid_keyword(p) {
         return Some(p);
@@ -180,7 +156,6 @@ fn keys(v: &str, into: &mut BTreeSet<Key>, errors: &mut Vec<String>) {
     }
 }
 
-/// An anchor (`isocosm::stage::Simulation::stage`) as an impresa identity.
 pub fn anchor_id(anchor: &str) -> String {
     format!("anchor:{}", anchor.replace("::", "/"))
 }

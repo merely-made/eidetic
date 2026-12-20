@@ -1,64 +1,23 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Which records could a typed query mean — a token-prefix lookup.
-//!
-//! A ranking lane that is not the lexical one (the behavioural lane in
-//! `eidetic::browsing::frecency`, say) still has to narrow the corpus to the
-//! records a query could mean before it ranks them. Scanning every record per
-//! keystroke does not scale: at 42k pages a lowercase-and-substring scan cost
-//! three orders of magnitude more than the BM25 query beside it.
-//!
-//! [`CandidateIndex`] answers the same question from the same token stream the
-//! scorer uses ([`Tokenizer`]), so a candidate set and a BM25 hit agree about
-//! what a word is. Hosts need no special case: the tokenizer already splits
-//! `example.test` into `example` and `test`, so `ex` reaches both.
-//!
-//! **Semantics: token prefix, not substring.** Every query token must prefix
-//! *some* indexed token of a record (AND across query tokens, prefix on each).
-//! A mid-word substring therefore does not match — `zette` no longer finds
-//! `gazette`. That is the trade for the scale: prefix is what a typed address
-//! is, and it is answerable from a sorted token array.
-//!
-//! Field-agnostic and key-agnostic, so it can be exercised alone.
-
 use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::tokenize::Tokenizer;
 
-/// A sorted token array with a postings list per token, over caller keys.
-///
-/// The layout is four flat arrays, not a trie or a map of `Vec`s: at 42k pages
-/// a per-token `String` plus `Vec` header costs more than the tokens do. Token
-/// `i` is `token_blob[token_starts[i]..token_starts[i + 1]]` and its record ids
-/// are `postings[posting_starts[i]..posting_starts[i + 1]]`, both sorted, so a
-/// prefix range is two binary searches and a union is a slice walk.
-/// [`memory_bytes`](Self::memory_bytes) reports the whole of it.
 #[derive(Debug, Default)]
 pub struct CandidateIndex<K> {
     keys: Vec<K>,
     token_blob: String,
-    /// `tokens + 1` entries: byte offsets into `token_blob`.
     token_starts: Vec<u32>,
-    /// Record ids, ascending and deduplicated within each token's run.
     postings: Vec<u32>,
-    /// `tokens + 1` entries: offsets into `postings`.
     posting_starts: Vec<u32>,
     tokenizer: Tokenizer,
 }
 
 impl<K> CandidateIndex<K> {
-    /// Index `entries` with the default tokenizer. Each entry is a key and the
-    /// texts that should recall it — for a page, its address and its title.
     pub fn build<'a, T: AsRef<[&'a str]>>(entries: impl IntoIterator<Item = (K, T)>) -> Self {
         Self::build_with(entries, Tokenizer::new())
     }
 
-    /// The same, with the tokenizer the caller's scorer uses.
     pub fn build_with<'a, T: AsRef<[&'a str]>>(
         entries: impl IntoIterator<Item = (K, T)>,
         tokenizer: Tokenizer,
@@ -73,8 +32,6 @@ impl<K> CandidateIndex<K> {
             for text in texts.as_ref() {
                 tokenizer.tokens_into(text, &mut buf);
             }
-            // One posting per token per record: dedup here so the postings are
-            // ascending and unique by construction, never by a later pass.
             buf.sort_unstable();
             buf.dedup();
             for token in buf.drain(..) {
@@ -103,24 +60,16 @@ impl<K> CandidateIndex<K> {
         index
     }
 
-    /// The keys every query token prefixes a token of, in insertion order and
-    /// without repeats. An empty query, or one whose tokens are all unmatched,
-    /// yields nothing — an empty lane, not the whole corpus.
     pub fn candidates(&self, query: &str) -> impl Iterator<Item = &K> {
         self.candidate_ids(query)
             .into_iter()
             .map(|id| &self.keys[id as usize])
     }
 
-    /// The key behind a record id from [`candidate_ids`](Self::candidate_ids).
     pub fn key(&self, id: u32) -> &K {
         &self.keys[id as usize]
     }
 
-    /// [`candidates`](Self::candidates) as record ids, ascending: the ids are
-    /// the insertion order of `build`, so a caller that keeps a per-record
-    /// score in a `Vec` built in the same order scores a wide candidate set
-    /// by index rather than by key lookup.
     pub fn candidate_ids(&self, query: &str) -> Vec<u32> {
         let mut found: Option<Vec<u32>> = None;
         for token in self.tokenizer.tokens(query) {
@@ -136,7 +85,6 @@ impl<K> CandidateIndex<K> {
         found.unwrap_or_default()
     }
 
-    /// How many records the index covers.
     pub fn len(&self) -> usize {
         self.keys.len()
     }
@@ -145,13 +93,10 @@ impl<K> CandidateIndex<K> {
         self.keys.is_empty()
     }
 
-    /// Distinct tokens across every indexed text.
     pub fn token_count(&self) -> usize {
         self.token_starts.len().saturating_sub(1)
     }
 
-    /// Heap bytes the index itself holds. The keys are the caller's own values
-    /// and are not counted — a `CandidateIndex<K>` cannot size an arbitrary `K`.
     pub fn memory_bytes(&self) -> usize {
         self.token_blob.len()
             + size_of::<u32>()
@@ -170,7 +115,6 @@ impl<K> CandidateIndex<K> {
         &self.postings[start..end]
     }
 
-    /// The contiguous run of sorted tokens carrying `prefix`.
     fn prefix_range(&self, prefix: &str) -> Range<usize> {
         let count = self.token_count();
         let start = partition_point(0..count, |i| self.token(i) < prefix);
@@ -178,12 +122,10 @@ impl<K> CandidateIndex<K> {
         start..end
     }
 
-    /// Every record under `prefix`, ascending and deduplicated.
     fn matching(&self, prefix: &str) -> Vec<u32> {
         let range = self.prefix_range(prefix);
         match range.len() {
             0 => Vec::new(),
-            // The common case for a settled word: no merge, no sort.
             1 => self.ids(range.start).to_vec(),
             _ => {
                 let mut out = Vec::new();
@@ -198,8 +140,6 @@ impl<K> CandidateIndex<K> {
     }
 }
 
-/// The first index in `range` where `pred` stops holding. `pred` must be true
-/// for a prefix of the range and false after it.
 fn partition_point(range: Range<usize>, mut pred: impl FnMut(usize) -> bool) -> usize {
     let (mut low, mut high) = (range.start, range.end);
     while low < high {
@@ -213,7 +153,6 @@ fn partition_point(range: Range<usize>, mut pred: impl FnMut(usize) -> bool) -> 
     low
 }
 
-/// Intersection of two ascending, deduplicated id lists.
 fn intersect(left: &[u32], right: &[u32]) -> Vec<u32> {
     let mut out = Vec::with_capacity(left.len().min(right.len()));
     let (mut l, mut r) = (0, 0);
@@ -260,12 +199,9 @@ mod tests {
 
     #[test]
     fn a_host_component_matches_by_prefix() {
-        // The shared tokenizer already splits `example.test`, so the host
-        // parts are ordinary tokens and need no separate decomposition.
         let index = corpus();
         assert_eq!(found(&index, "ex"), [&"a", &"c"]);
         assert_eq!(found(&index, "elsewhere"), [&"b"]);
-        // Every record is on `.test`, and both hosts prefix-match `e`.
         assert_eq!(found(&index, "te"), [&"a", &"b", &"c"]);
     }
 
@@ -274,15 +210,12 @@ mod tests {
         let index = corpus();
         assert_eq!(found(&index, "example vello"), [&"c"]);
         assert_eq!(found(&index, "gaz morn"), [&"a"]);
-        // `elsewhere` and `rust` never share a record.
         assert!(found(&index, "elsewhere rust").is_empty());
         assert!(found(&index, "gazette nowhere").is_empty());
     }
 
     #[test]
     fn a_key_appears_once_however_many_tokens_match() {
-        // `example` occurs in a's URL and `e` prefixes `example`, `test` and
-        // `elsewhere`; the union still names each record once.
         let index = corpus();
         assert_eq!(found(&index, "e"), [&"a", &"b", &"c"]);
         let repeated = CandidateIndex::build([("solo", ["gazette gazette", "Gazette"])]);
@@ -304,14 +237,11 @@ mod tests {
 
     #[test]
     fn a_mid_word_substring_no_longer_matches() {
-        // The behaviour change from the whole-query substring scan this index
-        // replaces: prefixes reach a token, interior fragments do not.
         let index = corpus();
         assert_eq!(found(&index, "zette"), Vec::<&&str>::new());
         assert!(found(&index, "azette").is_empty());
         assert!(found(&index, "ello").is_empty());
         assert!(found(&index, "ncoding").is_empty());
-        // The same words reached by their prefixes still match.
         assert_eq!(found(&index, "gaz"), [&"a", &"b"]);
         assert_eq!(found(&index, "vell"), [&"b", &"c"]);
     }
@@ -329,8 +259,6 @@ mod tests {
         assert!(index.memory_bytes() > 0);
     }
 
-    /// Build and query at the corpus size W6e measured (41,822 pages), which
-    /// is where the scan this index replaces cost 20.8-22.7 ms per keystroke.
     #[test]
     #[ignore = "timing receipt; run with --release --nocapture"]
     fn candidate_index_at_corpus_scale() {
@@ -366,10 +294,6 @@ mod tests {
         );
         let build = started.elapsed();
 
-        // Two-character queries drawn from the corpus's own hosts and title
-        // words, the way W6e's receipt takes them from the busiest pages: a
-        // prefix nobody ever typed measures only the empty path. A host prefix
-        // spans all 97 host variants, so this is the wide-union case too.
         let queries: Vec<String> = (0..100)
             .map(|i| {
                 let word = if i % 2 == 0 {

@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Declared-lens §3.4 negatives for the COSE_Sign1 envelope, taken from RFC
-//! 9052's own rules (§3 headers, §3.1 `crit` and `alg`, §4.4 verification)
-//! and the cose-wg `sign1-tests` failure kinds, plus D3's acceptance policy.
-
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use coset::{
@@ -50,7 +40,6 @@ fn protected_ok(k: &Ed25519Keypair) -> HeaderBuilder {
         .key_id(did(k))
 }
 
-/// A detached Sign1 over `payload` with any headers, signed by `signer`.
 fn build(
     protected: Header,
     unprotected: Header,
@@ -87,7 +76,6 @@ fn broken(sign1: CoseSign1, payload: &[u8]) -> Broken {
 
 #[test]
 fn rfc8032_test_1_control() {
-    // RFC 8032 §7.1 TEST 1 through personae: the instrument signs as the RFC does.
     let seed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
     let mut s = [0u8; 32];
     for (i, b) in s.iter_mut().enumerate() {
@@ -110,7 +98,6 @@ fn a_signed_pack_is_trusted_and_unsigned_is_unsigned() {
     let verdict = verify_envelope(&bytes, &envelope(vec![sig.clone()]));
     assert_eq!(verdict, Verdict::Trusted(vec![author.public_key()]));
     assert_eq!(verdict.rung(), PackVerdict::Trusted);
-    // The emitted structure is the profile: tagged 18, detached, three protected labels.
     let raw = URL_SAFE_NO_PAD
         .decode(&sig.0[COSE_SIGN1_PREFIX.len()..])
         .unwrap();
@@ -186,7 +173,6 @@ fn a_tampered_or_swapped_payload_is_broken() {
         let mut h = fixture();
         tamper(&mut h);
         let Ok(changed) = h.to_canonical() else {
-            // A tampering the codec itself refuses never reaches the signature.
             assert_eq!(field, "format");
             continue;
         };
@@ -197,7 +183,6 @@ fn a_tampered_or_swapped_payload_is_broken() {
             "{field}"
         );
     }
-    // Detached payload mismatch: other bytes entirely, and a one-bit flip.
     assert_eq!(
         verify_envelope(b"other", &env),
         Verdict::Broken(Broken::Signature)
@@ -214,7 +199,6 @@ fn a_tampered_or_swapped_payload_is_broken() {
 fn wrong_key_and_wrong_kid_are_broken() {
     let bytes = canonical();
     let (author, intruder) = (key(7), key(99));
-    // kid names the author, the intruder signs.
     let forged = build(
         protected_ok(&author).build(),
         Header::default(),
@@ -222,13 +206,11 @@ fn wrong_key_and_wrong_kid_are_broken() {
         &intruder,
     );
     assert_eq!(broken(forged, &bytes), Broken::Signature);
-    // kid is not a did:key, as in the cose-wg examples ("11").
     let plain_kid = protected_ok(&author).key_id(b"11".to_vec()).build();
     assert_eq!(
         broken(build(plain_kid, Header::default(), &bytes, &author), &bytes),
         Broken::Kid
     );
-    // kid is a did:key of another family (the did:key spec's secp256k1 example).
     let secp = b"did:key:zQ3shQo6TF2moaqMTrUZEM1jeuYRQXeHEx4evX9751y2qPqRA".to_vec();
     let other_family = protected_ok(&author).key_id(secp).build();
     assert_eq!(
@@ -238,7 +220,6 @@ fn wrong_key_and_wrong_kid_are_broken() {
         ),
         Broken::Kid
     );
-    // kid absent from the protected header, present unprotected.
     let mut no_kid = protected_ok(&author).build();
     no_kid.key_id.clear();
     let unprot = HeaderBuilder::new().key_id(did(&author)).build();
@@ -254,12 +235,10 @@ fn wrong_alg_and_header_rules_are_broken() {
     let k = key(7);
     let none = Header::default;
     let with_alg = |alg: iana::Algorithm| protected_ok(&k).algorithm(alg).build();
-    // RFC 9864 deprecates the polymorphic EdDSA (-8): a valid signature under it is refused.
     let eddsa = build(with_alg(iana::Algorithm::EdDSA), none(), &bytes, &k);
     assert_eq!(broken(eddsa, &bytes), Broken::WrongAlg);
     let es256 = build(with_alg(iana::Algorithm::ES256), none(), &bytes, &k);
     assert_eq!(broken(es256, &bytes), Broken::WrongAlg);
-    // alg missing, and alg only in the unprotected header.
     let mut no_alg = protected_ok(&k).build();
     no_alg.alg = None;
     assert_eq!(
@@ -271,7 +250,6 @@ fn wrong_alg_and_header_rules_are_broken() {
         broken(build(no_alg, unprot_alg, &bytes, &k), &bytes),
         Broken::AlgNotProtected
     );
-    // The same label protected and unprotected (§3).
     let dup = HeaderBuilder::new()
         .content_type(PACK2_FORMAT.to_string())
         .build();
@@ -279,7 +257,6 @@ fn wrong_alg_and_header_rules_are_broken() {
         broken(build(protected_ok(&k).build(), dup, &bytes, &k), &bytes),
         Broken::DuplicateLabel
     );
-    // crit names a label this profile does not understand (§3.1).
     let crit = protected_ok(&k)
         .add_critical(iana::HeaderParameter::CounterSignature)
         .build();
@@ -287,7 +264,6 @@ fn wrong_alg_and_header_rules_are_broken() {
         broken(build(crit, none(), &bytes, &k), &bytes),
         Broken::Critical
     );
-    // content type absent, or another one.
     let mut no_ctyp = protected_ok(&k).build();
     no_ctyp.content_type = None;
     assert_eq!(
@@ -308,7 +284,6 @@ fn the_cose_wg_sign1_failure_kinds_on_ed25519() {
     let bytes = canonical();
     let k = key(7);
     let good = || build(protected_ok(&k).build(), Header::default(), &bytes, &k);
-    // sign-fail-01, wrong CBOR tag: COSE_Sign's 98 instead of 18; and no tag at all.
     let mut retagged = good().to_tagged_vec().unwrap();
     assert_eq!(retagged[0], 0xd2);
     retagged.splice(0..1, [0xd8, 0x62]);
@@ -322,21 +297,18 @@ fn the_cose_wg_sign1_failure_kinds_on_ed25519() {
         verify_envelope(&bytes, &untagged),
         Verdict::Broken(Broken::Structure)
     );
-    // sign-fail-02, changed signature; and a truncated one.
     let mut flipped = good();
     flipped.signature[0] ^= 0x80;
     assert_eq!(broken(flipped, &bytes), Broken::Signature);
     let mut short = good();
     short.signature.pop();
     assert_eq!(broken(short, &bytes), Broken::SignatureLength);
-    // sign-fail-03/04, algorithm changed after signing.
     let mut realg = good();
     realg.protected = coset::ProtectedHeader {
         original_data: None,
         header: protected_ok(&k).algorithm(iana::Algorithm::EdDSA).build(),
     };
     assert_eq!(broken(realg, &bytes), Broken::WrongAlg);
-    // sign-fail-06, a protected attribute added after signing.
     let mut added = good();
     added.protected = coset::ProtectedHeader {
         original_data: None,
@@ -345,7 +317,6 @@ fn the_cose_wg_sign1_failure_kinds_on_ed25519() {
             .build(),
     };
     assert_eq!(broken(added, &bytes), Broken::Signature);
-    // sign-fail-07, a protected attribute removed after signing.
     let mut removed = good();
     let mut header = protected_ok(&k).build();
     header.content_type = None;
@@ -354,7 +325,6 @@ fn the_cose_wg_sign1_failure_kinds_on_ed25519() {
         header,
     };
     assert_eq!(broken(removed, &bytes), Broken::ContentType);
-    // An attached payload is a different message.
     let mut attached = good();
     attached.payload = Some(bytes.clone());
     assert_eq!(broken(attached, &bytes), Broken::AttachedPayload);
@@ -373,7 +343,6 @@ fn encoding_faults_are_broken() {
     let k = key(7);
     let good = build(protected_ok(&k).build(), Header::default(), &bytes, &k);
     let tagged = good.to_tagged_vec().unwrap();
-    // The outer array made indefinite-length: decodes, but is not the bytes we write.
     assert_eq!(tagged[1], 0x84);
     let indefinite = [&[0xd2, 0x9f][..], &tagged[2..], &[0xff]].concat();
     assert_eq!(
@@ -386,8 +355,6 @@ fn encoding_faults_are_broken() {
         Verdict::Broken(Broken::Structure)
     );
 }
-
-// ---- D3: acceptance ----------------------------------------------------------
 
 struct Reviewed(&'static str, Ed25519PublicKey);
 
@@ -417,7 +384,6 @@ fn acceptance_follows_d3_and_d20() {
         policy.admit(&id, &verdict(&author), across),
         Ok(Admission::Reviewed(author.public_key()))
     );
-    // The review is per pack id: the same author on another pack is not accepted.
     assert_eq!(
         policy.admit("https://x.example/other", &verdict(&author), across),
         Err(Refusal::UnacceptedSigner(vec![author.public_key()]))

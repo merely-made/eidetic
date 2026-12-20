@@ -1,13 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Declared-lens L2 metrics for the typed `vocabulary` and `lens` bodies:
-//! byte-identity round trips, set-order independence, one refusal per body
-//! rule, and the CDDL's `vocabulary-body` and `lens-body` rules.
-
 use std::collections::BTreeMap;
 
 use cbor_core::{DecodeOptions, Value};
@@ -102,8 +92,6 @@ pub(super) fn header() -> PackHeader {
 
 pub(super) type Map = BTreeMap<Value<'static>, Value<'static>>;
 
-/// The header's body map as cbor-core values, to tamper with. Tampering here
-/// never needs an unsorted map; `v2_codec_tests` writes those by hand.
 pub(super) fn tamper_body(kind: &str, f: impl FnOnce(&mut Map)) -> Vec<u8> {
     let bytes = header().to_canonical().unwrap();
     let mut doc: Value<'static> = DecodeOptions::new().decode_owned(&bytes).unwrap();
@@ -130,7 +118,6 @@ pub(super) fn field<'a>(map: &'a mut Map, key: &str) -> &'a mut Value<'static> {
     map.get_mut(&Value::from(key.to_string())).unwrap()
 }
 
-/// The first term's first axis chain.
 fn first_axis(v: &mut Map) -> &mut Value<'static> {
     let terms = array(field(v, "terms"));
     let axes = map(field(map(&mut terms[0]), "axes"));
@@ -172,7 +159,6 @@ fn set_order_in_bodies_does_not_change_the_bytes() {
         (PackKind::Lens, l.to_value().unwrap()),
     ]);
     assert_eq!(h.to_canonical().unwrap(), expected);
-    // `select` is ordered: reversing it is another document.
     let mut l = lens();
     l.select.reverse();
     h.body.insert(PackKind::Lens, l.to_value().unwrap());
@@ -315,7 +301,6 @@ fn the_typed_bodies_validate_against_the_cddl() {
         (PackKind::Lens, LensBody::default().to_value().unwrap()),
     ]);
     assert!(accepts(&empty.to_canonical().unwrap()), "empty bodies");
-    // Negative controls: shapes the encoder never writes.
     let untyped = tamper_body("vocabulary", |v| {
         *field(v, "terms") = Value::array([Value::from(-3)]);
     });

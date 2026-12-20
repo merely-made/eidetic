@@ -1,6 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::ssh::{Target, parse_ssh_config};
 use super::{no_fleet_here, prepare_windows_exe_slot, restore_windows_exe_slot};
 
@@ -57,7 +54,6 @@ fn windows_exe_slot_renames_aside_and_restores_on_failure() {
     assert!(!exe.exists());
     assert_eq!(std::fs::read(&backup).unwrap(), b"v1");
 
-    // Simulate failed `cargo install`: backup restores cleanly.
     restore_windows_exe_slot(&exe, moved.as_deref());
     assert_eq!(std::fs::read(&exe).unwrap(), b"v1");
 
@@ -72,7 +68,6 @@ fn a_missing_default_ssh_config_means_no_fleet_and_is_not_an_error() {
     let cfg = dir.join("config");
 
     assert!(no_fleet_here(&[], false, &cfg));
-    // A path the caller passed, or a host they named, still goes to the resolver.
     assert!(!no_fleet_here(&[], true, &cfg));
     assert!(!no_fleet_here(&["box-alpha".to_string()], false, &cfg));
 

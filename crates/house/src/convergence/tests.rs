@@ -1,15 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
 const GRAPHSHELL: &str = "git+https://github.com/merely-made/graphshell.git?branch=main#0123abc";
 const FORK: &str = "git+https://github.com/mark-ik/oxigraph?branch=mark-ik/0.5#4567def";
 
-/// `cargo tree --prefix depth --format {p}` output: packages as (name,
-/// version, source in metadata's spelling), and (holder index, held index)
-/// edges; a package nobody holds is a root.
 fn tree_of(packages: &[(&str, &str, Option<&str>)], edges: &[(usize, usize)]) -> String {
     fn line(out: &mut String, depth: usize, (name, version, source): (&str, &str, Option<&str>)) {
         let group = match source {
@@ -47,8 +41,6 @@ fn granting(repo: &str, krate: &str, version: &str) -> List {
 fn the_shipped_list_reads_and_its_rows_match_by_name_or_prefix() {
     let list = List::shipped();
     assert!(list.grants.iter().all(|g| !g.repo.is_empty()));
-    // A grant names a set crate, or a crate that fails as family (a path or
-    // family git copy beside another source), such as freetype-sys's patch.
     const FAMILY_GRANTS: [&str; 1] = ["freetype-sys"];
     for g in &list.grants {
         assert!(list.group_of(&g.krate).is_some() || FAMILY_GRANTS.contains(&g.krate.as_str()), "a grant names a set crate: {}", g.krate);
@@ -206,7 +198,6 @@ fn a_grant_applies_only_in_its_workspaces_and_is_stale_only_where_checked() {
     let none = BTreeSet::new();
     assert!(stale(&list, "isocosm", &root(), &none).is_empty(), "a root-only run does not judge it");
     assert_eq!(stale(&list, "isocosm", &BTreeSet::from(["eponym".to_string()]), &none).len(), 1);
-    // eponym has converged and mesocosm has not: only eponym is named.
     let both = BTreeSet::from(["eponym".to_string(), "mesocosm".to_string()]);
     let used_in_mesocosm = BTreeSet::from([(0, "mesocosm".to_string())]);
     let left = stale(&list, "isocosm", &both, &used_in_mesocosm);
@@ -241,16 +232,11 @@ fn every_spelling_of_a_family_url_is_family() {
 
 #[test]
 fn a_family_crate_from_two_spellings_of_two_refs_fails_and_an_unknown_note_is_not_a_path() {
-    // cargo tree's output for `branch = "main"` beside the default ref: one
-    // commit, two sources, two copies (both are real; Cargo builds both).
     let text = "0app v0.1.0 (/w/app)\n1cambium v0.3.0 (ssh://git@github.com/merely-made/graphshell.git?branch=main#bd5025ad)\n1x v0.1.0 (/w/x)\n2cambium v0.3.0 (ssh://git@github.com/merely-made/graphshell.git#bd5025ad)\n";
     let found = check(&List::shipped(), "app", ".", &graph(text).unwrap()).0;
     assert_eq!((found.len(), found[0].kind), (1, Kind::Sources));
-    // One source and ref at two commits cannot come out of one resolve; if it
-    // did, it would read as one copy.
     let text = "0app v0.1.0 (/w/app)\n1cambium v0.3.0 (https://github.com/merely-made/graphshell.git?branch=main#aaaa)\n1x v0.1.0 (/w/x)\n2cambium v0.3.0 (https://github.com/merely-made/graphshell.git?branch=main#bbbb)\n";
     assert_eq!(graph(text).unwrap()["cambium"].len(), 1);
-    // An annotation cargo may add later is not read as a path, so it is not family.
     let g = graph("0app v0.1.0 (D:\\w\\app)\n1foo v1.0.0 (something-new)\n1bar v1.0.0 (\\\\server\\share\\bar)\n").unwrap();
     assert_eq!(g["foo"][0].source.as_deref(), Some(CRATES_IO));
     assert_eq!(g["bar"][0].source, None);

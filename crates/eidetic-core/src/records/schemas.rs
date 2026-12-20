@@ -172,7 +172,6 @@ pub(super) fn schema_ref(definition: SchemaDefinition) -> SchemaRef {
         &serde_json::to_vec(&definition).expect("schema serializes"),
     ))
 }
-/// Seed exact versioned schema payloads as ordinary schema codicils.
 pub async fn bootstrap_record_schemas(store: &mut dyn Store) -> crate::Result<()> {
     bootstrap_meta_schema(store).await?;
     for definition in [
@@ -212,8 +211,6 @@ pub async fn bootstrap_record_schemas(store: &mut dyn Store) -> crate::Result<()
     }
     Ok(())
 }
-/// Require the declared schema to resolve before validating, unlike tolerant reads.
-/// This checks the outer schema; hosts must also invoke intrinsic validators.
 pub async fn validate_required_schema<T: TypedPayload>(
     store: &mut dyn Store,
     fetcher: &mut dyn BlobFetcher,

@@ -1,20 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! What the v2 journal digest costs: append time and heap per entry, building
-//! a chain whole (what a reopen pays), and naming the newest and middle
-//! cursors, beside v1 recomputed at the same cursors.
-//!
-//! Each entry is 516 canonical bytes, near the 500 of Mere's graph journal
-//! entries, in two shapes: `mapped` holds an eight-pair map (the canonical
-//! encoder buffers and sorts each pair), `flat` holds strings only, so the
-//! two bracket what encoding adds to hashing. Run with `--release`; give entry counts as arguments (default
-//! 10000 100000 600000; 600000 is the journal of Mere's 100k-node scale).
-//! Each timing is checked against a recomputation from scratch.
-
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::BTreeMap;
 use std::hint::black_box;
@@ -25,23 +8,19 @@ use muniment::Journal;
 use muniment::journal::DigestChain;
 use serde::Serialize;
 
-/// Counts live heap bytes, so the chain's footprint is measured, not assumed.
 struct Counting;
 
 static LIVE: AtomicIsize = AtomicIsize::new(0);
 
 #[allow(unsafe_code)]
-// SAFETY: every call is forwarded unchanged to System; only a counter is added.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         LIVE.fetch_add(layout.size() as isize, Ordering::Relaxed);
-        // SAFETY: forwarded unchanged to the system allocator.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         LIVE.fetch_sub(layout.size() as isize, Ordering::Relaxed);
-        // SAFETY: `ptr` came from `alloc` above with this layout.
         unsafe { System.dealloc(ptr, layout) }
     }
 }
@@ -104,7 +83,6 @@ fn run<E: Serialize>(n: usize, shape: &str, make: fn(usize) -> E) {
         log.append(make(i));
     }
 
-    // Append: one push per entry, the chain grown as a holder grows it.
     let before = live();
     let mut chain = DigestChain::new();
     let t = Instant::now();
@@ -122,7 +100,6 @@ fn run<E: Serialize>(n: usize, shape: &str, make: fn(usize) -> E) {
         grown as f64 / n as f64
     );
 
-    // Build whole: what a reopen pays, with the vector reserved once.
     let before = live();
     let t = Instant::now();
     let whole = DigestChain::of(&log).unwrap();
@@ -136,7 +113,6 @@ fn run<E: Serialize>(n: usize, shape: &str, make: fn(usize) -> E) {
     );
     drop(whole);
 
-    // Lookups at the newest and middle cursors, against recomputing them.
     let reps = if n >= 100_000 { 5 } else { 11 };
     for (name, k) in [("newest", n), ("mid", n / 2)] {
         let lookups = 1_000_000u32;

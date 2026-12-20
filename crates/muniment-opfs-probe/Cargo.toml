@@ -1,7 +1,3 @@
-# muniment OPFS feasibility probe. Standalone, like crates/line-ceiling: an
-# evidence surface must not widen eidetic's ordinary product graph, and it pins
-# wasm-bindgen exactly, to the newest release the tree uses (0.2.129). It takes
-# redb 4, the same major as muniment's own `redb` feature, which it never enables.
 [package]
 rust-version = "1.97.1"
 name = "muniment-opfs-probe"
@@ -17,8 +13,6 @@ description = "Feasibility probe: redb 4 over an OPFS sync-access handle as a mu
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-# Native only: writes and verifies the portability fixture (lane 5). Built with
-# `cargo run --bin fixture`; the wasm build is `--lib`.
 [[bin]]
 name = "fixture"
 path = "src/bin/fixture.rs"
@@ -26,22 +20,15 @@ path = "src/bin/fixture.rs"
 [dependencies]
 async-trait = "0.1"
 blake3 = "1.5"
-# The storage seam under test, for the apples-to-apples workloads (lane 5).
-# `json` only: the probe never enables muniment's `redb` feature.
 muniment = { path = "../muniment", default-features = false, features = ["json"] }
-# The redb under test.
 redb = "4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-# The fair-baseline IndexedDB backend needs the same JS bridge muniment's own
-# does; muniment declares these for wasm32 only, so the probe restates them.
 async-trait = "0.1"
 futures-channel = "0.3"
 js-sys = "=0.3.106"
-# The browser realization muniment already ships, so the benchmark compares
-# redb-on-OPFS against the production IndexedDB backend through one trait.
 muniment = { path = "../muniment", default-features = false, features = ["json", "indexeddb"] }
 wasm-bindgen = "=0.2.129"
 wasm-bindgen-futures = "=0.4.79"

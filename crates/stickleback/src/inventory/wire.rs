@@ -1,15 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::filter::{CELLS, CuckooFilter};
 use super::{
     InventoryError, MAX_CANDIDATES, MAX_CONTROL_BYTES, MAX_ENTRIES, Namespace, ObjectDigest,
 };
 
-/// A page of one immutable exact snapshot; all pages share its digest/revision.
 #[derive(Clone, Debug)]
 pub struct ExactPage {
     pub(super) namespace: Namespace,
@@ -21,7 +14,6 @@ pub struct ExactPage {
 }
 
 impl ExactPage {
-    /// Sorted whole-record digests in this immutable page.
     pub fn ids(&self) -> &[ObjectDigest] {
         &self.ids
     }
@@ -44,8 +36,6 @@ pub struct CuckooSummary {
     pub(super) filter: CuckooFilter,
 }
 
-/// Authored v1 profile, not MemoryLAN wire compatibility. Fixed-size identifiers,
-/// explicit little-endian numbers, a 1 KiB receive ceiling and exact length checks.
 #[derive(Clone, Debug)]
 pub enum Summary {
     Exact(ExactPage),
@@ -89,8 +79,6 @@ impl Summary {
         bytes
     }
 
-    /// Structural validation only. Authenticate the peer and authorize inventory
-    /// access to this namespace before allocating/storing its decoded summary.
     pub fn decode(bytes: &[u8]) -> Result<Self, InventoryError> {
         if bytes.len() > MAX_CONTROL_BYTES || bytes.len() < 79 || &bytes[..4] != b"MIV1" {
             return Err(InventoryError::Wire);

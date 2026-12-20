@@ -1,37 +1,21 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A muniment [`Backend`] over a redb 4.2 [`Database`], whatever storage the
-//! database was opened on. Production muniment's `RedbBackend` is the same
-//! shape on redb 2; this copy exists only because the probe pins 4.2 and the
-//! two majors must not meet in one graph. Nothing here is browser-specific:
-//! the OPFS authority stays below `Database`, inside the storage backend.
-
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use muniment::{Backend, StoreError, WriteOp};
 use redb::{Database, ReadableDatabase, TableDefinition};
 
-/// The single key/value table: opaque string keys, raw byte values.
 const TABLE: TableDefinition<&str, &[u8]> = TableDefinition::new("muniment");
 
 fn backend(err: impl std::fmt::Display) -> StoreError {
     StoreError::Backend(err.to_string())
 }
 
-/// Cheap to clone; the database is shared behind an `Arc`.
 #[derive(Clone)]
 pub struct RedbBackend {
     db: Arc<Database>,
 }
 
 impl RedbBackend {
-    /// Wrap an open database, materializing the table so a read on a fresh
-    /// database sees an empty table rather than "table does not exist".
     pub fn from_database(db: Database) -> Result<Self, StoreError> {
         let txn = db.begin_write().map_err(backend)?;
         txn.open_table(TABLE).map_err(backend)?;
@@ -39,8 +23,6 @@ impl RedbBackend {
         Ok(Self { db: Arc::new(db) })
     }
 
-    /// The database, for callers that need redb directly. `check_integrity`
-    /// needs `&mut Database`, so run it before wrapping.
     pub fn database(&self) -> &Database {
         &self.db
     }

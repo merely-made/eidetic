@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Safe, authority-neutral proposals for retiring retained data epochs.
-//!
-//! A domain supplies checkpoint, authority, reachability, and offline-member
-//! facts. Stickleback applies the mechanical profile floor and key chronology,
-//! but never decides that a checkpoint or a member policy is authoritative.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use p2panda_encryption::data_scheme::GroupSecretId;
@@ -18,51 +6,34 @@ use serde::{Deserialize, Serialize};
 
 use crate::{DataKeyring, GroupEncryptionMode, GroupEncryptionProfile};
 
-/// A durable domain checkpoint on which an epoch-retention proposal relies.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EpochCheckpointBasis {
-    /// Stable identity of the checkpoint record.
     pub checkpoint: Digest,
-    /// Authority revision named by the checkpoint when it was accepted.
     pub authority_revision: Digest,
-    /// Authority revision converged by the domain at proposal time.
     pub current_authority_revision: Digest,
-    /// Whether checkpoint plus retained tail preserves every author frontier
-    /// needed to validate and continue writing.
     pub author_continuation_ready: bool,
 }
 
-/// Domain-owned reason that one retained epoch remains reachable.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum EpochHoldReason {
-    /// The checkpoint still needs ciphertext under this epoch to rebuild the
-    /// current projection.
     DecryptionReachability,
-    /// A retained fact may become effective after a later authority change.
     AuthorityReevaluation,
-    /// A causally incomplete fact cannot yet be represented safely by the
-    /// checkpoint.
     PendingCausality,
-    /// The governed offline-member policy still promises recovery to this
-    /// member.
     OfflineMember([u8; 32]),
 }
 
-/// One domain-provided hold on an exact epoch.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EpochHold {
     pub epoch: GroupSecretId,
     pub reason: EpochHoldReason,
 }
 
-/// Facts supplied by the replicated domain to the neutral proposal engine.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EpochRetentionFacts {
     pub checkpoint: Option<EpochCheckpointBasis>,
     pub holds: Vec<EpochHold>,
 }
 
-/// Mechanical or domain gate that prevents every destructive candidate.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EpochProposalBlocker {
     WrongEncryptionMode(GroupEncryptionMode),
@@ -74,25 +45,20 @@ pub enum EpochProposalBlocker {
     HoldNamesUnknownEpoch(GroupSecretId),
 }
 
-/// Why the proposal retains one present epoch.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum EpochRetentionReason {
     Current,
     ProfileFloor,
     Domain(EpochHoldReason),
-    /// A global blocker keeps otherwise eligible epochs untouched.
     ProposalBlocked,
 }
 
-/// The complete decision for one retained epoch.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RetainedEpoch {
     pub epoch: GroupSecretId,
     pub reasons: Vec<EpochRetentionReason>,
 }
 
-/// Reviewable dry-run artifact. `forget` is populated only when every global
-/// gate passes; execution and authorization remain domain-owned.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EpochPruningProposal {
     pub checkpoint: Option<Digest>,
@@ -107,7 +73,6 @@ impl EpochPruningProposal {
     }
 }
 
-/// Calculate an authority-neutral epoch-pruning proposal.
 pub fn propose_epoch_pruning(
     profile: GroupEncryptionProfile,
     keyring: &DataKeyring,
@@ -160,9 +125,6 @@ pub fn propose_epoch_pruning(
         }
     }
 
-    // With incomplete chronology, lexical ids are suitable only for a stable
-    // blocked report. `ProposalBlocked` below ensures they can never become
-    // destructive candidates.
     let lexical_fallback = keyring.epoch_ids();
     let ordered = order.unwrap_or(&lexical_fallback);
     let floor_start = ordered.len().saturating_sub(profile.retained_data_epochs);

@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Immutable content references under the common resource identity.
-//! Acquired representations and extracted text remain distinct evidence.
-
 use muniment::Backend;
 use serde::{Deserialize, Serialize};
 
@@ -30,10 +21,8 @@ impl CaptureContent {
     }
 }
 
-/// A content version belongs to a resource, independently of its surfaces.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResourceCaptureRef {
-    /// The common Chartulary UUIDv5, serialized in its canonical string form.
     pub resource_id: String,
     pub canonical_iri: String,
     pub content_hash: Hash,
@@ -64,7 +53,6 @@ impl ResourceCaptureRef {
     }
 }
 
-/// Addressable references beside existing blobs/manifests; no bytes are copied.
 pub struct ResourceCaptureStore<'a, B: ?Sized> {
     backend: &'a B,
 }
@@ -84,8 +72,6 @@ impl<'a, B: Backend + ?Sized> ResourceCaptureStore<'a, B> {
             .transpose()
     }
 
-    /// Retain an observation of this version, reusing an existing reference.
-    /// The caller supplies a hash of the representation it actually retained.
     pub async fn record(
         &self,
         url: &str,
@@ -132,7 +118,6 @@ impl<'a, B: Backend + ?Sized> ResourceCaptureStore<'a, B> {
             .await
     }
 
-    /// Remove references of the selected content kind; retained bytes use the existing GC.
     pub async fn forget(&self, url: &str, content: CaptureContent) -> Result<()> {
         for entry in self.for_url(url).await? {
             if entry.content == content {

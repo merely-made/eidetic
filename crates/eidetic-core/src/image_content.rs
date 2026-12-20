@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Content-addressed image bytes. Graph references, decoding and retention
-//! decisions belong to the consuming adapter. Existing storage keys are stable.
-
 use crate::{Hash, Result, Store};
 
 const IMAGE_PREFIX: &str = "content/image/";
@@ -25,8 +16,6 @@ pub async fn load_image_bytes(store: &mut dyn Store, hex: &str) -> Result<Option
     Ok(store.get(&image_key(hex)).await?)
 }
 
-/// Apply a caller-authorized removal. This function does not determine whether
-/// an image is still referenced or choose a garbage-collection policy.
 pub async fn delete_image_bytes(store: &mut dyn Store, hex: &str) -> Result<bool> {
     let key = image_key(hex);
     let existed = store.get(&key).await?.is_some();

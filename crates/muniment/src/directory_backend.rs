@@ -1,53 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A directory [`Backend`]: each key is a file, so the store is a folder a
-//! person can read.
-//!
-//! Like the [zip backend](crate::ZipBackend), it suits a consumer that names
-//! its keys after real files (`sessions/<id>/graph.json`): the folder is then
-//! the data, readable without the app that wrote it. Unlike zip it is
-//! incremental. A write touches only the files it names, so it also suits
-//! logs.
-//!
-//! **Logs.** A key shaped `<path>.jsonl/<seq>`, where `<seq>` is sixteen
-//! lowercase hex digits, is entry `seq` of the file `<path>.jsonl`, one entry
-//! per line. That is the shape [`Journal::append_entries`] writes under a
-//! `.jsonl` prefix, so appending an entry appends a line. A log is dense: entry
-//! `n` exists only after entries `0..n`. A write that would leave a hole is
-//! refused, while deleting a log's tail, or all of it, is fine. An entry's
-//! value must be one line, with no `\n` or `\r`.
-//!
-//! **Atomic batches.** [`apply`](Backend::apply) records a batch in a
-//! checksummed redo file before changing anything, applies it, then removes
-//! the redo file. Opening the store finishes a batch a crash cut short, so a
-//! reader sees all of a batch or none of it. A batch that changes one file in
-//! one step skips the redo file, since that step is atomic already: a file is
-//! replaced by writing a temporary sibling and renaming it over the original,
-//! and a single log line is appended in place, where a line a crash left
-//! without its newline is dropped because its write never finished. Appending
-//! several lines, or changing several files, goes through the redo file. If
-//! applying a recorded batch fails part-way, the backend refuses further calls
-//! until it is reopened, which completes the batch. Editing the store's files
-//! by hand while it is open is unsupported.
-//!
-//! **One owner.** Opening takes an exclusive lock on `.muniment-lock` in the
-//! root and holds it for the backend's lifetime, so a second opener, in this
-//! process or another, is refused at once.
-//!
-//! **Keys** are `/`-separated relative paths whose segments are portable file
-//! names: no `.` or `..`, no character Windows forbids, no trailing dot or
-//! space, and no reserved device name. A key cannot also be the directory of
-//! another key, and keys differing only in case collide on a case-insensitive
-//! file system. Names beginning `.muniment` belong to the store.
-//!
-//! Native only, behind the `directory` feature: it uses filesystem paths.
-//!
-//! [`Journal::append_entries`]: crate::Journal::append_entries
-
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -68,8 +18,6 @@ const TEMP_PREFIX: &str = ".muniment-tmp-";
 const LOG_EXTENSION: &str = ".jsonl";
 const REDO_MAGIC: &[u8] = b"muniment-redo/1\n";
 
-/// A durable store in a directory, one file per key; see the module docs.
-/// Cheap to clone: clones share one handle, one lock and one write lock.
 #[derive(Clone)]
 pub struct DirectoryBackend {
     inner: Arc<Inner>,
@@ -77,7 +25,6 @@ pub struct DirectoryBackend {
 
 struct Inner {
     root: PathBuf,
-    /// Held for the backend's lifetime; the lock is what refuses a second owner.
     _lock: File,
     state: Mutex<State>,
 }
@@ -85,21 +32,16 @@ struct Inner {
 #[derive(Default)]
 struct State {
     logs: LogCache,
-    /// Set when a recorded batch failed part-way; cleared only by reopening.
     poisoned: Option<String>,
 }
 
-/// Where each log file's lines start, loaded on first use.
 #[derive(Default)]
 struct LogCache(HashMap<PathBuf, LogIndex>);
 
 #[derive(Default)]
 struct LogIndex {
     starts: Vec<u64>,
-    /// One past the last complete line's newline.
     end: u64,
-    /// Kept open so reading a long log entry by entry does not reopen the
-    /// file each time. Dropped before the file is renamed over or removed.
     reader: Option<File>,
 }
 
@@ -108,7 +50,6 @@ impl LogIndex {
         self.starts.len() as u64
     }
 
-    /// Entry `index`'s bytes, without its newline.
     fn span(&self, index: u64) -> Option<(u64, u64)> {
         let at = usize::try_from(index).ok()?;
         let start = *self.starts.get(at)?;
@@ -122,13 +63,11 @@ impl LogIndex {
     }
 }
 
-/// What a key names on disk.
 enum Target {
     File(PathBuf),
     Entry { log: PathBuf, index: u64 },
 }
 
-/// A batch's effect on each file, worked out before anything is written.
 enum LogEffect {
     Unchanged,
     Append(Vec<Vec<u8>>),
@@ -143,10 +82,6 @@ struct Effects {
 }
 
 impl Effects {
-    /// Whether the batch needs the redo file to land whole. One file changes
-    /// atomically on its own (a rename, a truncation, a removal, or a one-line
-    /// append whose torn line is dropped), but a crash can stop a multi-line
-    /// append after some of its lines.
     fn needs_redo(&self) -> bool {
         let changed = self
             .logs
@@ -209,8 +144,6 @@ fn remove_if_present(path: &Path) -> Result<(), StoreError> {
     }
 }
 
-/// Make a rename or a new file durable. Windows has no directory handle to
-/// sync; its metadata journal covers the same ground.
 #[cfg(unix)]
 fn sync_dir(dir: &Path) -> Result<(), StoreError> {
     File::open(dir)
@@ -223,7 +156,6 @@ fn sync_dir(_dir: &Path) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Replace `path` with `bytes` through a temporary sibling and a rename.
 fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     let parent = path.parent().expect("a key's file has a parent");
     fs::create_dir_all(parent).map_err(|error| io_error(parent, error))?;
@@ -238,7 +170,6 @@ fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     sync_dir(parent)
 }
 
-/// Remove directories left empty below `root`, from `dir` upward.
 fn prune_empty(root: &Path, mut dir: &Path) {
     while dir != root && dir.starts_with(root) {
         if fs::remove_dir(dir).is_err() {
@@ -264,7 +195,6 @@ fn load_index(log: &Path) -> Result<LogIndex, StoreError> {
         }
     }
     if bytes.len() as u64 > index.end {
-        // A line without its newline: the append it belonged to never finished.
         let file = OpenOptions::new()
             .write(true)
             .open(log)
@@ -285,7 +215,6 @@ impl LogCache {
         Ok(self.0.get_mut(log).expect("just inserted"))
     }
 
-    /// Entry `seq` of `log`, or `None` past its end.
     fn read(&mut self, log: &Path, seq: u64) -> Result<Option<Vec<u8>>, StoreError> {
         let index = self.index(log)?;
         let Some((start, end)) = index.span(seq) else {
@@ -303,7 +232,6 @@ impl LogCache {
         Ok(Some(bytes))
     }
 
-    /// Drop what is cached for `log`, its read handle included.
     fn forget(&mut self, log: &Path) {
         self.0.remove(log);
     }
@@ -375,10 +303,6 @@ fn decode_redo(bytes: &[u8]) -> Option<Vec<WriteOp>> {
 }
 
 impl DirectoryBackend {
-    /// Open the store in `root`, creating the directory if it is missing.
-    ///
-    /// Refused at once while another handle holds the store. A batch a crash
-    /// cut short is finished before this returns.
     pub fn open(root: impl AsRef<Path>) -> Result<Self, StoreError> {
         let root = root.as_ref().to_path_buf();
         fs::create_dir_all(&root).map_err(|error| io_error(&root, error))?;
@@ -411,13 +335,11 @@ impl DirectoryBackend {
         })
     }
 
-    /// The directory this store lives in.
     pub fn root(&self) -> &Path {
         &self.inner.root
     }
 }
 
-/// A transaction's view: reads go straight to disk, under the write lock.
 struct Reader<'a> {
     inner: &'a Inner,
     logs: RefCell<&'a mut LogCache>,
@@ -481,14 +403,11 @@ impl Backend for DirectoryBackend {
         Ok(keys)
     }
 
-    /// Atomic across files through the redo file; see the module docs.
     async fn apply(&self, ops: &[WriteOp]) -> Result<(), StoreError> {
         let mut state = self.inner.locked()?;
         self.inner.apply(&mut state, ops)
     }
 
-    /// Honest under the write lock: it is held from `f`'s reads through the
-    /// writes it returns, so no other call lands between them.
     async fn transact(&self, f: TransactFn) -> Result<(), StoreError> {
         let mut state = self.inner.locked()?;
         let ops = {
@@ -501,8 +420,6 @@ impl Backend for DirectoryBackend {
         self.inner.apply(&mut state, &ops)
     }
 
-    /// The exclusive `.muniment-lock` refuses every other opener, in this
-    /// process or another; see the module docs.
     fn single_owner(&self) -> bool {
         true
     }

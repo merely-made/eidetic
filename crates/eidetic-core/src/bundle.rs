@@ -1,38 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! `Bundle` — a typed payload that carries a list of typed memory
-//! references. The composite-codicil pattern from the inherited
-//! `engram_spec.md` `TransferProfile`, narrowed to a stable Mere shape.
-//!
-//! ## Why a generic Bundle
-//!
-//! A bundle is what you reach for when a codicil naturally decomposes
-//! into multiple sub-codicils that share a common envelope:
-//!
-//! - A model codicil (config, weights, tokenizer)
-//! - A Moot-snapshot codicil (member set, accepted schemas, content corpus)
-//! - A federated `SearchIndex` contribution (segments, ranking config,
-//!   eval receipt)
-//!
-//! Rather than each domain inventing its own ad-hoc composite struct, the
-//! shared `Bundle` schema lets a recipient that knows nothing about
-//! "models" or "moots" still inspect the structure: walk the member list,
-//! verify required members exist, fetch each sub-codicil. Domain semantics
-//! land in the `kind` field on each member and in the bundle's
-//! `bundle_kind`.
-//!
-//! ## Composability
-//!
-//! Bundles compose: a bundle member can itself be another bundle. The
-//! recipient's load loop is the same regardless. Per the engram_spec
-//! "Sparse is valid" rule, a consumer is free to use only the members it
-//! cares about and ignore the rest, as long as `required: true` members
-//! are present.
-
 use serde::{Deserialize, Serialize};
 
 use crate::manifest::{BlobFetcher, BlobSource, load_manifest, resolve_blob};
@@ -45,48 +10,28 @@ use crate::{Error, Result, Store};
 mod closure;
 pub use closure::{BundleClosure, BundleLimits, VerifiedMember, verify_bundle_closure};
 
-/// Canonical bytes of the `Bundle` schema codicil payload.
-///
-/// Mere-native schema. Stable; its BLAKE3 hash is [`BUNDLE_SCHEMA_REF`]. The
-/// v1 description retains the former word "engram" so existing schema refs do
-/// not change.
 const BUNDLE_SCHEMA_PAYLOAD: &[u8] = br#"{"format":"mere-native","schema_id":"eidetic.Bundle/v1","body":{"version":1,"description":"A composite engram referencing other engrams by manifest id.","required":["bundle_id","bundle_kind","members"],"fields":{"bundle_id":{"type":"string"},"bundle_kind":{"type":"string"},"description":{"type":"string"},"members":{"type":"array"}}}}"#;
 
-/// Compute the well-known `Bundle` schema reference (lazy).
 pub fn bundle_schema_ref() -> SchemaRef {
     SchemaRef::from_id(ManifestId::from_hash(Hash::of(BUNDLE_SCHEMA_PAYLOAD)))
 }
 
-/// The well-known schema reference for `Bundle` codicils.
 pub static BUNDLE_SCHEMA_REF: std::sync::LazyLock<SchemaRef> =
     std::sync::LazyLock::new(bundle_schema_ref);
 
-/// One referenced member of a bundle.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BundleMember {
-    /// Domain-level kind tag (e.g. `"weights"`, `"tokenizer"`,
-    /// `"ranking-policy"`). Free-form; consumers branch on it.
     pub kind: String,
-    /// Pointer to the sub-codicil's manifest.
     pub manifest: ManifestId,
-    /// Whether the bundle is unusable without this member (per the
-    /// engram_spec "required_for_application" rule).
     #[serde(default)]
     pub required: bool,
-    /// Optional human-readable note.
     #[serde(default)]
     pub note: Option<String>,
 }
 
-/// Composite codicil payload. Carries a list of typed memory references
-/// under a shared envelope.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Bundle {
-    /// Human-readable id. Diagnostics-only; identity comes from the
-    /// codicil's content hash.
     pub bundle_id: String,
-    /// Domain category (e.g. `"model"`, `"moot-snapshot"`,
-    /// `"search-index"`). Free-form; consumers route on it.
     pub bundle_kind: String,
     #[serde(default)]
     pub description: String,
@@ -100,19 +45,15 @@ impl TypedPayload for Bundle {
 }
 
 impl Bundle {
-    /// Find a single member by `kind`. Returns `None` if no member has
-    /// the requested kind; the first match if multiple.
     pub fn member(&self, kind: &str) -> Option<&BundleMember> {
         self.members.iter().find(|m| m.kind == kind)
     }
 
-    /// Iterate the member references the bundle declares as required.
     pub fn required_members(&self) -> impl Iterator<Item = &BundleMember> {
         self.members.iter().filter(|m| m.required)
     }
 }
 
-/// Save a bundle and return its manifest id.
 #[allow(clippy::too_many_arguments)]
 pub async fn save_bundle(
     store: &mut dyn Store,
@@ -135,7 +76,6 @@ pub async fn save_bundle(
     .await
 }
 
-/// Load a bundle by manifest id.
 pub async fn load_bundle(
     store: &mut dyn Store,
     fetcher: &mut dyn BlobFetcher,
@@ -144,13 +84,6 @@ pub async fn load_bundle(
     load_typed::<Bundle>(store, fetcher, id).await
 }
 
-/// Verify that every `required` member is locally resolvable. Errors
-/// listing the missing required members on first failure.
-///
-/// The check loads each required member's manifest and attempts to
-/// resolve its blob — sources are tried in order, hash-verified per the
-/// usual `resolve_blob` machinery. Non-required members that are missing
-/// are tolerated.
 pub async fn verify_required_members(
     store: &mut dyn Store,
     fetcher: &mut dyn BlobFetcher,
@@ -192,8 +125,6 @@ mod tests {
     
     
 
-    // The in-memory test store is muniment's (2026-07-12): eidetic's
-    // hand-rolled one was the same map behind the same seam.
     use muniment::MemoryBackend as InMemoryStore;
 
     fn test_provenance() -> ProvenanceRecord {
@@ -285,7 +216,6 @@ mod tests {
             let mut store = InMemoryStore::default();
             let mut fetcher = NoFetcher;
 
-            // Save two opaque blobs the bundle will reference.
             let weights_bytes = b"weights".to_vec();
             let tokenizer_bytes = b"tokenizer".to_vec();
             let weights_id = save_opaque(&mut store, &weights_bytes).await;
@@ -323,7 +253,6 @@ mod tests {
             let mut store = InMemoryStore::default();
             let mut fetcher = NoFetcher;
 
-            // Bundle references members that were never saved.
             let bundle = Bundle {
                 bundle_id: "m".to_string(),
                 bundle_kind: "model".to_string(),
@@ -355,7 +284,6 @@ mod tests {
         });
     }
 
-    /// Helper: save raw bytes as an opaque manifest in the store.
     async fn save_opaque(store: &mut dyn Store, bytes: &[u8]) -> ManifestId {
         let hash = Hash::of(bytes);
         let id = ManifestId::from_hash(hash);

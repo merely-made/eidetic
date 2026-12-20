@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The host's half of `house remote`. `heads` lists the commits its
-//! standing clone holds. `receive` takes the bundle from stdin and the run
-//! lock, starts the detached run (`runner`), prints the run's id, follows
-//! its log and prints its record when it ends. `status` reports a run by id
-//! or the latest of a repository, waiting for it on request.
-
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -17,25 +8,19 @@ use super::record;
 use super::runner::{self, Job};
 use crate::args::Options;
 
-/// The first stdout line of a finished run's reply, before its record.
 pub const RUN_LINE: &str = "house-remote-run";
-/// The one stdout line for a run still going.
 pub const RUNNING_LINE: &str = "house-remote-running";
-/// Exit code for a run still going.
 pub const RUNNING_EXIT: u8 = 4;
 
-/// The standing tree's layout under its root (`~/lanes`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     pub root: PathBuf,
 }
 
 impl Layout {
-    /// The standing clone and worktree of `repo`.
     pub fn worktree(&self, repo: &str) -> PathBuf {
         self.root.join(repo)
     }
-    /// Its one build directory, reused run after run.
     pub fn build_dir(&self, repo: &str) -> PathBuf {
         self.root.join("build").join(repo)
     }
@@ -57,22 +42,14 @@ impl Layout {
     pub fn error(&self, id: &str) -> PathBuf {
         self.records().join(format!("{id}.error"))
     }
-    /// Held for a whole run, so the host builds one thing at a time
-    /// (long-runs D5 (8)).
     pub fn run_lock(&self) -> PathBuf {
         self.root.join(".run.lock")
     }
-    /// The id of the run that last took the lock. Not inside the lock file,
-    /// which Windows will not let another handle read while it is locked.
     pub fn run_id(&self) -> PathBuf {
         self.root.join(".run.id")
     }
 }
 
-/// `--root`, else `lanes` in the user's home directory.
-///
-/// # Errors
-/// No `--root` and no home directory.
 pub fn layout(o: &Options) -> Result<Layout, String> {
     if let Some(root) = o.value("root") {
         let root = std::path::absolute(root).map_err(|e| format!("--root {root}: {e}"))?;
@@ -83,11 +60,6 @@ pub fn layout(o: &Options) -> Result<Layout, String> {
     Ok(Layout { root: PathBuf::from(home).join("lanes") })
 }
 
-/// Runs git in `dir` with git's repository variables cleared; its trimmed
-/// stdout.
-///
-/// # Errors
-/// Git could not start or failed; the message carries its stderr.
 pub fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new("git");
     crate::resolved::elsewhere(&mut cmd).current_dir(dir).args(args).stdin(Stdio::null());
@@ -98,21 +70,10 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// Paths `git status --porcelain` lists in `dir`: changed tracked files and
-/// untracked ones, ignored ones not counted.
-///
-/// # Errors
-/// Git failed.
 pub fn dirty_count(dir: &Path) -> Result<u64, String> {
     Ok(git(dir, &["status", "--porcelain"])?.lines().filter(|l| !l.is_empty()).count() as u64)
 }
 
-/// `house remote heads --repo NAME [--root DIR]`: one commit per line for
-/// each ref the standing clone holds under `refs/lanes/`, nothing when there
-/// is no clone yet.
-///
-/// # Errors
-/// A bad repository name, or git failed on an existing clone.
 pub fn heads(args: &[String]) -> Result<(), String> {
     let o = Options::parse(args, &[], &["repo", "root"])?;
     let repo = super::checked_name(o.value("repo").ok_or("--repo is required")?)?;
@@ -124,8 +85,6 @@ pub fn heads(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// A run's id is `<repo>-<unix start>`, with `-<n>` from the second run
-/// started in the same second. The start and `n` (1 when absent).
 pub fn id_parts(repo: &str, id: &str) -> Option<(u64, u32)> {
     let rest = id.strip_prefix(repo)?.strip_prefix('-')?;
     let (secs, n) = match rest.split_once('-') {
@@ -135,7 +94,6 @@ pub fn id_parts(repo: &str, id: &str) -> Option<(u64, u32)> {
     secs.bytes().all(|b| b.is_ascii_digit()).then(|| secs.parse().ok()).flatten().map(|s| (s, n))
 }
 
-/// The id of `repo`'s latest run among the log file names given.
 pub fn latest_of<'a>(repo: &str, names: impl IntoIterator<Item = &'a str>) -> Option<String> {
     names
         .into_iter()
@@ -145,7 +103,6 @@ pub fn latest_of<'a>(repo: &str, names: impl IntoIterator<Item = &'a str>) -> Op
         .map(|(_, id)| id.to_string())
 }
 
-/// Claims a fresh id by creating its log file.
 fn allocate(l: &Layout, repo: &str) -> Result<String, String> {
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     for n in 1..1000u32 {
@@ -159,11 +116,6 @@ fn allocate(l: &Layout, repo: &str) -> Result<String, String> {
     Err("no free run id this second".into())
 }
 
-/// `house remote receive`: see the module doc. Returns the command's exit
-/// code (3 when the floor stopped it) once the run ends.
-///
-/// # Errors
-/// Arguments, the held lock, the bundle, or a run that ended with no record.
 pub fn receive(args: &[String]) -> Result<u8, String> {
     let job = runner::parse(args)?;
     let l = &job.layout;
@@ -179,7 +131,6 @@ pub fn receive(args: &[String]) -> Result<u8, String> {
     let bundle = intake(&job, &id)?;
     std::fs::write(l.run_id(), &id).map_err(|e| format!("{}: {e}", l.run_id().display()))?;
     let mut child = runner::spawn(&runner::run_args(&job, &id, bundle.as_deref()), &lock, &l.log(&id))?;
-    // The run's stdin is the same open lock: it stays held while the run lives.
     drop(lock);
     let mut out = std::io::stdout();
     let _ = writeln!(out, "{RUN_LINE} {id}").and_then(|()| out.flush());
@@ -187,7 +138,6 @@ pub fn receive(args: &[String]) -> Result<u8, String> {
     finished(l, &id)
 }
 
-/// Reads `--bundle-bytes` bytes of stdin into `inbox/<id>.bundle`.
 fn intake(job: &Job, id: &str) -> Result<Option<PathBuf>, String> {
     if job.bundle_bytes == 0 {
         return Ok(None);
@@ -203,7 +153,6 @@ fn intake(job: &Job, id: &str) -> Result<Option<PathBuf>, String> {
     Ok(Some(path))
 }
 
-/// Whether run `id` is going: the run lock is held and `.run.id` names it.
 pub fn running(l: &Layout, id: &str) -> bool {
     let Ok(file) = File::open(l.run_lock()) else { return false };
     if file.try_lock_shared().is_ok() {
@@ -213,8 +162,6 @@ pub fn running(l: &Layout, id: &str) -> bool {
     std::fs::read_to_string(l.run_id()).is_ok_and(|held| held.trim() == id)
 }
 
-/// A run that has ended: its record on stdout after the run line, and the
-/// record's exit code.
 fn finished(l: &Layout, id: &str) -> Result<u8, String> {
     if let Ok(text) = std::fs::read_to_string(l.record(id)) {
         let exit = record::summarize(&text).map_or(1, |s| s.exit);
@@ -228,10 +175,6 @@ fn finished(l: &Layout, id: &str) -> Result<u8, String> {
     Err(format!("run {id} ended without a record; see {}", l.log(id).display()))
 }
 
-/// `house remote status (--run ID | --latest --repo NAME) [--wait] [--root DIR]`.
-///
-/// # Errors
-/// No such run, a run that could not run, or one that ended with no record.
 pub fn status(args: &[String]) -> Result<u8, String> {
     let o = Options::parse(args, &["latest", "wait"], &["run", "repo", "root"])?;
     let l = layout(&o)?;

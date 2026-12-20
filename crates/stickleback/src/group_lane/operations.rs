@@ -1,14 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 impl<B: Backend + Clone> GroupKeyLane<B> {
-    /// Replica writing under this group's Personae-derived key, signed
-    /// where `identity` keeps it (dramatis persona document D92).
     pub fn for_identity(
         backend: B,
         group: GroupSessionId,
@@ -42,7 +34,6 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
         self.group
     }
 
-    /// Stable Personae root this replica authors under.
     pub fn stable_author(&self) -> [u8; 32] {
         self.stable_author
     }
@@ -51,7 +42,6 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
         self.store.clone()
     }
 
-    /// Give a receive task admission capability without the local signing seed.
     pub fn receiver(&self) -> GroupKeyReceiver<B> {
         GroupKeyReceiver {
             processor: self.processor(),
@@ -68,11 +58,6 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
         )
     }
 
-    /// Sign and store one dispatch the local session produced.
-    ///
-    /// The session applied the dispatch when it produced it, so persist the
-    /// session before authoring: a record on the lane whose transition the
-    /// author lost would fork the author's control sequence.
     pub async fn author_dispatch(
         &self,
         dispatch: &GroupSessionDispatch,
@@ -130,7 +115,6 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
         })
     }
 
-    /// Verify and store one received record.
     pub async fn accept(
         &self,
         operation: &Operation<GroupKeyExt>,
@@ -138,18 +122,6 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
         self.receiver().accept(operation).await
     }
 
-    /// Apply every ready, unsettled frame to `session` in causal order.
-    ///
-    /// When anything was applied, `persist` receives the advanced session
-    /// before the settled marks are written. The frames are applied to an
-    /// in-memory working copy. If persistence fails, the caller's live session
-    /// remains unchanged. An error can leave the save outcome uncertain, so the
-    /// callback must make a same-session retry safe (for example, by saving
-    /// idempotently), or the host must reload persisted state before retrying.
-    /// A successful return means the advanced session is recoverable. The live
-    /// session is then advanced before awaiting the settled-mark write, so it
-    /// continues to match persisted state if that write fails or the future is
-    /// cancelled.
     pub async fn drain_ready<S, F, E>(
         &self,
         session: &mut S,
@@ -166,8 +138,6 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
                 actual: session.group(),
             });
         }
-        // Keep the caller's session transactional across persistence failure.
-        // This codec copy contains secret state and remains in memory only.
         let mut working_session = session.try_clone()?;
         let operations = load_operations(&self.store, self.group).await?;
         let entries = causal_entries(&operations);

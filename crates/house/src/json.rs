@@ -1,14 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! JSON as Python's `json` module reads and writes it: objects keep their
-//! document order, and output is `json.dumps(indent=2)` with ASCII escapes.
-
 use std::fmt::{self, Write};
 
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
-/// A JSON value; an object is its entries in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Json {
     Null,
@@ -21,7 +14,6 @@ pub enum Json {
 }
 
 impl Json {
-    /// An object entry.
     pub fn get(&self, key: &str) -> Option<&Json> {
         self.as_obj()?.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
@@ -34,7 +26,6 @@ impl Json {
         if let Json::Str(s) = self { Some(s) } else { None }
     }
 
-    /// Python's truth value.
     pub fn truthy(&self) -> bool {
         match self {
             Json::Null => false,
@@ -47,7 +38,6 @@ impl Json {
         }
     }
 
-    /// Python's `int(value or 0)`, with 0 for what `int()` would refuse.
     pub fn py_int(&self) -> i64 {
         match self {
             Json::Bool(b) => i64::from(*b),
@@ -59,7 +49,6 @@ impl Json {
         }
     }
 
-    /// Python's `str(value)` for a scalar.
     pub fn py_str(&self) -> String {
         match self {
             Json::Null => "None".into(),
@@ -72,7 +61,6 @@ impl Json {
         }
     }
 
-    /// `json.dumps(value, indent=2)`.
     pub fn pretty(&self) -> String {
         let mut out = String::new();
         self.write(&mut out, 0);
@@ -120,7 +108,6 @@ fn indent(out: &mut String, depth: usize) {
     out.extend(std::iter::repeat_n(' ', depth * 2));
 }
 
-/// A string literal with `ensure_ascii`: everything outside space..`~` escaped.
 fn quote(out: &mut String, s: &str) {
     out.push('"');
     for c in s.chars() {
@@ -144,16 +131,10 @@ fn quote(out: &mut String, s: &str) {
     out.push('"');
 }
 
-/// Strings in a JSON array.
 pub fn strings<I: IntoIterator<Item = S>, S: Into<String>>(items: I) -> Json {
     Json::Arr(items.into_iter().map(|s| Json::Str(s.into())).collect())
 }
 
-/// Parses JSON, keeping object order; a repeated key keeps its first place
-/// and its last value, as `json.loads` does.
-///
-/// # Errors
-/// Text that is not JSON.
 pub fn parse(text: &str) -> Result<Json, String> {
     serde_json::from_str(text).map_err(|e| e.to_string())
 }

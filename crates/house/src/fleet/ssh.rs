@@ -1,48 +1,29 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! OpenSSH config discovery (`Host` stanzas and `HostKeyAlias` fallback routes)
-//! and non-interactive host probing for `house fleet`.
-
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-/// One fleet machine discovered from an SSH config or `--host` argument.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
-    /// Display name (the primary SSH alias).
     pub name: String,
-    /// Ordered SSH host aliases to try; primary first, then `HostKeyAlias` fallbacks.
     pub routes: Vec<String>,
-    /// Shared `HostKeyAlias`, if declared in `~/.ssh/config`.
     pub key_alias: Option<String>,
 }
 
-/// Capabilities reported by a reachable SSH host during probing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostProbe {
-    /// Which route from `Target::routes` answered.
     pub route: String,
-    /// `<uname -s> <uname -m>`, e.g. `Linux x86_64` or `Darwin arm64`.
     pub platform: String,
-    /// Whether `cargo` was found on the standard tool `PATH`.
     pub has_cargo: bool,
-    /// Whether a C compiler (`cc`, `gcc`, or `clang`) was found.
     pub has_cc: bool,
-    /// Output of `house --version` if `house` is already installed.
     pub installed_version: Option<String>,
-    /// `HEAD` SHA of `~/.cache/house-fleet/eidetic` if previously cached.
     pub cached_head: Option<String>,
 }
 
-/// Outcome of probing every route of a `Target`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProbeOutcome {
     Online(HostProbe),
     Unreachable(String),
 }
 
-/// Standard POSIX `PATH` preamble covering Linux and Intel/ARM macOS installs.
 pub const REMOTE_PATH: &str = "export PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"";
 
 fn is_concrete_alias(pattern: &str) -> bool {
@@ -77,8 +58,6 @@ fn flush_stanza(targets: &mut Vec<Target>, alias: Option<String>, key_alias: Opt
     targets.push(Target { name: primary.clone(), routes: vec![primary], key_alias });
 }
 
-/// Parses concrete `Host` stanzas from an OpenSSH config file, grouping stanzas
-/// that declare the same `HostKeyAlias` as fallback routes on one `Target`.
 pub fn parse_ssh_config(text: &str) -> Vec<Target> {
     let mut targets: Vec<Target> = Vec::new();
     let mut cur_alias: Option<String> = None;
@@ -101,10 +80,6 @@ pub fn parse_ssh_config(text: &str) -> Vec<Target> {
     targets
 }
 
-/// Reads targets from `config_path` and filters/creates entries when `requested` is non-empty.
-///
-/// # Errors
-/// Missing or unreadable `config_path` when `requested` is empty.
 pub fn resolve_targets(config_path: &Path, requested: &[String]) -> Result<Vec<Target>, String> {
     let parsed = match std::fs::read_to_string(config_path) {
         Ok(text) => parse_ssh_config(&text),
@@ -158,7 +133,6 @@ fn parse_probe_stdout(route: &str, text: &str) -> HostProbe {
     HostProbe { route: route.to_string(), platform, has_cargo, has_cc, installed_version, cached_head }
 }
 
-/// Probes each route in `target.routes` until one answers over SSH.
 pub fn probe_target(ssh_prog: &str, target: &Target, timeout_secs: u64) -> ProbeOutcome {
     let script = format!(
         "{REMOTE_PATH}; \

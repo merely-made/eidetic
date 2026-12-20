@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use crate::container::{Container, Relation};
 use crate::taxonomy::{Recognized, RelationClass};
@@ -11,9 +5,6 @@ use muniment::{JsonSlots, MemoryBackend};
 
 type Fingerprint = (Vec<String>, Vec<(String, String, String)>);
 
-/// A canonical, key-independent view of a graph: sorted node ids and sorted
-/// (from, to, relation) edge triples. Two graphs equal iff their fingerprints
-/// are equal, regardless of internal petgraph keys.
 fn fingerprint(graph: &Graph<Container, Relation>) -> Fingerprint {
     let mut nodes: Vec<String> = graph.nodes().map(|(_, n)| n.id.clone()).collect();
     nodes.sort();
@@ -158,8 +149,6 @@ fn legacy_snapshot_without_assertion_ledger_replays_history_from_journal() {
         live.disconnect(&me(), id);
         live.save_log(&slots, "log").await.unwrap();
 
-        // This is the old snapshot shape: it has only materialized nodes,
-        // held edges, derivations, facets, writer/counter and sequence.
         let legacy = Snapshot::<Container, Relation> {
             nodes: vec![Container::new("a"), Container::new("b")],
             edges: vec![],
@@ -258,9 +247,6 @@ fn malformed_assertion_snapshots_are_refused_instead_of_loaded_partially() {
             );
         }
 
-        // The retained assertion ledger owns the payload. A divergent
-        // compatibility tuple cannot override it or cause codec-dependent
-        // false refusal (notably for unordered payloads).
         let mut divergent_compatibility_payload = base;
         divergent_compatibility_payload["edges"][0][3]["label"] =
             serde_json::json!("compatibility payload must be ignored");
@@ -350,7 +336,6 @@ fn edge_ids_stay_stable_across_reload() {
             .unwrap();
         live.save_log(&slots, "log").await.unwrap();
 
-        // Reload, then retract the edge by the id assigned before the reload.
         let mut reloaded = GraphLog::<Container, Relation>::load_full(&slots, "log")
             .await
             .unwrap();
@@ -397,21 +382,17 @@ fn writer_scoped_counter_resumes_after_full_replay() {
 #[test]
 fn fork_carries_history_and_provenance_then_diverges() {
     let mut source = GraphLog::new();
-    // The source needs an identity for the fork to point back at it.
     source = GraphLog::replay(source.log().clone().fork(LogId::new("source")));
     source.insert_node(&me(), Container::new("a"));
     source.insert_node(&me(), Container::new("b"));
     source.connect(&me(), &"a".to_string(), &"b".to_string(), cites());
 
     let mut fork = source.fork(LogId::new("fork"));
-    // The fork is a self-contained copy.
     assert_eq!(fingerprint(fork.graph()), fingerprint(source.graph()));
-    // And it knows where it came from.
     let provenance = fork.provenance().expect("a fork has provenance");
     assert_eq!(provenance.source, Some(LogId::new("source")));
     assert_eq!(provenance.at, Seq(source.log().len() as u64));
 
-    // Diverging the fork leaves the source untouched.
     fork.insert_node(&me(), Container::new("c"));
     fork.connect(&me(), &"a".to_string(), &"c".to_string(), cites());
     assert_eq!(source.graph().node_count(), 2, "source unchanged");
@@ -427,7 +408,6 @@ fn derivation_records_survive_round_trip() {
 
         let mut live: GraphLog<Container, Relation> = GraphLog::new();
         live.insert_node(&me(), Container::new("clip"));
-        // The node was copied from node "orig" in another graph, "source".
         live.derive(
             &me(),
             &"clip".to_string(),
@@ -446,7 +426,6 @@ fn derivation_records_survive_round_trip() {
         assert_eq!(derivations.len(), 1, "the derivation survived reload");
         assert_eq!(derivations[0].source_node, "orig");
         assert_eq!(derivations[0].kind, DerivationKind::CopiedFrom);
-        // Natively-minted nodes have none.
         assert!(reloaded.derivations(&"absent".to_string()).is_empty());
     });
 }

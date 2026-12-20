@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::HashMap;
 
 use serde::Serialize;
@@ -19,7 +13,6 @@ struct Edit {
     fields: HashMap<String, String>,
 }
 
-/// A journal of `len` edits of varied authors and sizes.
 fn journal(len: usize) -> Journal<Edit> {
     let mut log = Journal::new();
     for n in 0..len {
@@ -42,8 +35,6 @@ fn hash(input: &[u8]) -> Hash {
 
 #[test]
 fn the_definition_written_out_by_hand_matches() {
-    // A u64 entry's canonical encoding is the UINT tag (2), then the value
-    // widened to sixteen little-endian bytes.
     let encode = |v: u64| {
         let mut bytes = vec![2u8];
         bytes.extend(u128::from(v).to_le_bytes());
@@ -111,7 +102,6 @@ fn catching_up_equals_building_whole() {
         full.chain_digest(90).unwrap().unwrap()
     );
     assert_eq!(chain, DigestChain::of(&full).unwrap());
-    // Caught up, a second call adds nothing.
     assert_eq!(chain.catch_up(&log).unwrap(), chain.newest());
     assert_eq!(chain.len(), 90);
 }

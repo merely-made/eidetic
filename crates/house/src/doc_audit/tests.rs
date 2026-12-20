@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The audit on small fixture trees built in a temp directory.
-
 use std::path::{Path, PathBuf};
 
 use super::{Paths, audit, records, text};
@@ -73,7 +68,6 @@ fn a_record_for_a_document_no_longer_active_is_reported() {
     let r = audit::audit(&t.paths()).unwrap();
     assert!(r.missing_active_records.is_empty());
     assert_eq!(r.unknown_supplemental_records, ["gone.md"]);
-    // A record whose document moved into archive_docs stays as history.
     assert_eq!(r.inactive_supplemental_records, ["old.md"]);
     assert_eq!(r.errors, ["supplemental record is not active: gone.md"]);
     assert_eq!(r.combined_claim_totals, [2, 1, 1, 0]);

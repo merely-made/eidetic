@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house remote`: runs a command on another host against a committed
-//! branch (long-runs D31, the harness plan's ruling 4). The branch goes as a
-//! git bundle over `ssh`, full on first contact and incremental after, into
-//! a standing clone and worktree on the host (`~/lanes/<repo>`, build
-//! directory `~/lanes/build/<repo>`, reused run after run). The host's own
-//! `house` checks it out, runs the command under the `house watch` floor and
-//! prints a versioned JSON record, which comes back on ssh's stdout. The
-//! run is detached on the host (D33), so it, its floor and its lock outlive
-//! a dropped connection, and `house remote fetch` brings its record back by
-//! the id printed first. A dirty or unknown branch is refused before
-//! anything is sent.
-
 pub mod client;
 pub mod host;
 pub mod record;
@@ -28,7 +13,6 @@ use crate::args::Options;
 
 const USAGE: &str = "usage: house remote --host HOST --floor-gb GB [--branch B] [--repo NAME] [--record PATH] [--interval SECS] [--ssh PROG] [--house PROG] -- COMMAND [ARGS]...\n       house remote fetch --host HOST (--run ID | --latest --repo NAME) [--wait] [--record PATH] [--ssh PROG] [--house PROG]\n       house remote tests LOG\n       (on the host) house remote heads | receive | run | status ...";
 
-/// The `remote` command line, without `remote` itself.
 pub fn run(args: &[String]) -> ExitCode {
     let rest = args.get(1..).unwrap_or_default();
     let done = match args.first().map(String::as_str) {
@@ -52,8 +36,6 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
-/// `house remote tests LOG`: the results JSON of a cargo test log read
-/// here, for comparing a local run with a host's record.
 fn tests_of(args: &[String]) -> Result<u8, String> {
     let [log] = args else { return Err("tests takes one LOG path".into()) };
     let text = std::fs::read(log).map_err(|e| format!("{log}: {e}"))?;
@@ -82,10 +64,6 @@ fn tests_of(args: &[String]) -> Result<u8, String> {
     Ok(0)
 }
 
-/// A repository or branch name safe to place in a host path.
-///
-/// # Errors
-/// Empty, a dot name, or a character outside `A-Za-z0-9._-`.
 pub fn checked_name(name: &str) -> Result<&str, String> {
     let ok = !name.is_empty()
         && name != "."
@@ -94,7 +72,6 @@ pub fn checked_name(name: &str) -> Result<&str, String> {
     if ok { Ok(name) } else { Err(format!("{name:?} is not a plain repository name")) }
 }
 
-/// A parsed `house remote` command line.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Send {
     pub host: String,
@@ -108,10 +85,6 @@ pub struct Send {
     pub command: Vec<String>,
 }
 
-/// Parses the options before `--` and takes the command after it.
-///
-/// # Errors
-/// A missing `--`, host, floor or command, or an unknown option.
 pub fn parse(args: &[String]) -> Result<Send, String> {
     let split = args.iter().position(|a| a == "--").ok_or("the command follows `--`")?;
     let o = Options::parse(
@@ -141,8 +114,6 @@ pub fn parse(args: &[String]) -> Result<Send, String> {
     })
 }
 
-/// Quotes one word for a POSIX shell. A leading `~/` stays outside the
-/// quotes so the host's shell expands it.
 pub fn sh_quote(word: &str) -> String {
     if let Some(rest) = word.strip_prefix("~/") {
         return format!("~/{}", sh_quote(rest));
@@ -153,12 +124,10 @@ pub fn sh_quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
 }
 
-/// The command line the host's shell runs, each word quoted.
 pub fn host_line(words: &[String]) -> String {
     words.iter().map(|w| sh_quote(w)).collect::<Vec<_>>().join(" ")
 }
 
-/// The host's `receive` words for this send.
 pub fn receive_words(s: &Send, repo: &str, branch: &str, commit: &str, bundle_bytes: u64) -> Vec<String> {
     let mut w: Vec<String> = [s.house.as_str(), "remote", "receive", "--repo", repo, "--branch", branch, "--commit", commit]
         .iter()
@@ -173,23 +142,16 @@ pub fn receive_words(s: &Send, repo: &str, branch: &str, commit: &str, bundle_by
     w
 }
 
-/// `ssh`'s arguments: no password prompts, then the host and the one
-/// quoted command line.
 pub fn ssh_args(host: &str, words: &[String]) -> Vec<String> {
     vec!["-o".into(), "BatchMode=yes".into(), host.into(), host_line(words)]
 }
 
-/// What to bundle: nothing when the host already holds the commit, else
-/// the branch less the host's commits known here (none on first contact:
-/// a full bundle).
 #[derive(Debug, PartialEq, Eq)]
 pub enum Bundle {
     None,
     Create { not: Vec<String> },
 }
 
-/// Chooses the bundle from the host's heads and those of them this
-/// repository knows.
 pub fn select(commit: &str, host_heads: &[String], known: &[String]) -> Bundle {
     if host_heads.iter().any(|h| h == commit) {
         return Bundle::None;
@@ -197,7 +159,6 @@ pub fn select(commit: &str, host_heads: &[String], known: &[String]) -> Bundle {
     Bundle::Create { not: known.iter().filter(|k| host_heads.contains(k)).cloned().collect() }
 }
 
-/// `git bundle create`'s arguments for `branch` into `path`, less `not`.
 pub fn bundle_args(path: &str, branch: &str, not: &[String]) -> Vec<String> {
     let mut args = vec!["bundle".to_string(), "create".into(), "-q".into(), path.into(), format!("refs/heads/{branch}")];
     if !not.is_empty() {
@@ -207,8 +168,6 @@ pub fn bundle_args(path: &str, branch: &str, not: &[String]) -> Vec<String> {
     args
 }
 
-/// Commits from `git cat-file --batch-check` output that are present
-/// (`<sha> commit <size>`); missing ones read `<sha> missing`.
 pub fn present(batch_check: &str) -> Vec<String> {
     batch_check
         .lines()
@@ -220,7 +179,6 @@ pub fn present(batch_check: &str) -> Vec<String> {
         .collect()
 }
 
-/// Worktrees holding `refs/heads/<branch>`, from `git worktree list --porcelain`.
 pub fn worktrees_on(porcelain: &str, branch: &str) -> Vec<PathBuf> {
     let want = format!("branch refs/heads/{branch}");
     porcelain
@@ -230,7 +188,6 @@ pub fn worktrees_on(porcelain: &str, branch: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The repository name from `origin`'s URL, else the top level's directory.
 pub fn repo_name(origin: Option<&str>, top: &Path) -> Option<String> {
     let from_url = origin.and_then(|u| {
         let last = u.trim_end_matches('/').rsplit(['/', ':']).next()?;
@@ -239,26 +196,18 @@ pub fn repo_name(origin: Option<&str>, top: &Path) -> Option<String> {
     from_url.filter(|n| !n.is_empty()).or_else(|| top.file_name().map(|n| n.to_string_lossy().into_owned()))
 }
 
-/// What a host's `receive` or `status` printed on stdout.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Reply {
-    /// The run ended: its id and record.
     Done { id: String, record: String },
-    /// The run is still going.
     Running { id: String },
-    /// No record: the connection dropped, or nothing ran. The id, if one
-    /// was printed.
     Partial { id: Option<String> },
 }
 
-/// The id on a reply line tagged `tag` (`house-remote-run ID`), the tag
-/// matched as a whole word.
 pub fn tagged_id<'a>(line: &'a str, tag: &str) -> Option<&'a str> {
     let id = line.strip_prefix(tag)?.strip_prefix(' ')?.trim();
     (!id.is_empty()).then_some(id)
 }
 
-/// Reads a reply: the record is what follows the last run line.
 pub fn parse_reply(text: &str) -> Reply {
     let id_of = |line: &str, tag: &str| tagged_id(line, tag).map(str::to_string);
     let mut id = None;

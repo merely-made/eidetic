@@ -1,33 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! redb's [`StorageBackend`] over one OPFS `FileSystemSyncAccessHandle`,
-//! kept worker-local.
-//!
-//! The honest answer to redb's `Send + Sync` bound: the value redb owns holds
-//! no JS value at all. It carries a **realm-qualified token** into a
-//! `thread_local!` registry where the sync-access handle lives, so
-//! [`OpfsBackend`] is `Send + Sync` by construction, with no `unsafe impl`.
-//!
-//! The realm qualifier is what makes the claim fail-closed rather than merely
-//! true-today. A bare index would be ambiguous across threads: thread B's
-//! registry has its own vector, and slot `n` there is a *different* file, so a
-//! backend that migrated to B would silently address the wrong database. Each
-//! thread's registry draws a distinct id from a process-global counter at
-//! first use, the token carries it, and a lookup whose realm does not match
-//! the calling thread's returns [`ErrorKind::NotConnected`]. That holds under
-//! any build, including a future `+atomics` one where real threads exist.
-//!
-//! wasm-bindgen itself declares `JsValue: Send + Sync` under
-//! `cfg(not(target_feature = "atomics"))`, so a struct holding the handle
-//! directly would also compile on today's target. The registry is chosen so
-//! the claim is ours by construction rather than upstream's by assertion, and
-//! so nothing above this file can reach the browser handle: the only browser
-//! authority redb ever sees is six storage calls.
-
 use std::cell::RefCell;
 use std::fmt;
 use std::io::{self, ErrorKind};
@@ -45,14 +15,8 @@ use web_sys::{
 
 use crate::IoStats;
 
-/// `FileSystemSyncAccessHandle` takes and returns `double`, so every offset
-/// and length crossing the JS boundary must be exactly representable. Beyond
-/// this a conversion would silently round, which on a *write offset* means
-/// writing to the wrong place. redb never reaches it (a 9 PB database is not
-/// a browser concern), so this is a guard, not a limit anyone will meet.
 const JS_SAFE_INTEGER: u64 = (1u64 << 53) - 1;
 
-/// A u64 that JS can hold exactly, or an error naming what overflowed.
 fn exact_f64(what: &str, value: u64) -> io::Result<f64> {
     if value > JS_SAFE_INTEGER {
         return Err(io::Error::new(
@@ -63,7 +27,6 @@ fn exact_f64(what: &str, value: u64) -> io::Result<f64> {
     Ok(value as f64)
 }
 
-/// A JS `double` back to a u64, refusing anything not a whole number in range.
 fn exact_u64(what: &str, value: f64) -> io::Result<u64> {
     if !value.is_finite() || value < 0.0 || value.fract() != 0.0 || value > JS_SAFE_INTEGER as f64 {
         return Err(io::Error::new(
@@ -74,12 +37,9 @@ fn exact_u64(what: &str, value: f64) -> io::Result<u64> {
     Ok(value as u64)
 }
 
-/// Distinct id per thread-local registry instantiation.
 static NEXT_REALM: AtomicU64 = AtomicU64::new(1);
 
 struct Registry {
-    /// This thread's realm. Tokens minted here carry it; a token presented on
-    /// another thread carries a different one and is refused.
     realm: u64,
     handles: Vec<Option<FileSystemSyncAccessHandle>>,
 }
@@ -94,20 +54,15 @@ impl Registry {
 }
 
 thread_local! {
-    /// Sync-access handles opened on this thread. A handle never leaves this
-    /// table; an `OpfsBackend` holds only a realm-qualified index.
     static REGISTRY: RefCell<Registry> = RefCell::new(Registry::new());
 }
 
-/// Which registry slot, in which thread's registry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Token {
     realm: u64,
     index: usize,
 }
 
-/// Storage-call counters, shared with whoever opened the backend so they can
-/// be read after redb has taken ownership.
 #[derive(Debug, Default)]
 pub struct IoCounters {
     reads: AtomicU64,
@@ -131,17 +86,12 @@ impl IoCounters {
     }
 }
 
-/// The value redb owns: a realm-qualified token, a path for diagnostics, and
-/// counters. No JS value, no `unsafe`.
 pub struct OpfsBackend {
     token: Token,
     path: String,
     counters: Arc<IoCounters>,
 }
 
-// The bound redb demands, met without an unsafe impl: every field is plain
-// data. If this stops compiling, something browser-owned has leaked into the
-// struct.
 const _: () = {
     const fn assert_send_sync<T: Send + Sync + 'static>() {}
     assert_send_sync::<OpfsBackend>();
@@ -157,8 +107,6 @@ impl fmt::Debug for OpfsBackend {
     }
 }
 
-/// A browser error, carried inside an `io::Error` so callers can recover the
-/// DOMException name.
 #[derive(Debug)]
 pub struct JsError {
     pub context: String,
@@ -178,7 +126,6 @@ impl fmt::Display for JsError {
 
 impl std::error::Error for JsError {}
 
-/// Map a JS error to an `io::Error`, keeping the DOMException name.
 pub fn js_io(context: &str, err: JsValue) -> io::Error {
     let (name, message) = match err.dyn_ref::<DomException>() {
         Some(exception) => (exception.name(), exception.message()),
@@ -190,8 +137,6 @@ pub fn js_io(context: &str, err: JsValue) -> io::Error {
     let kind = match name.as_str() {
         "QuotaExceededError" => ErrorKind::QuotaExceeded,
         "NotFoundError" => ErrorKind::NotFound,
-        // Another sync-access handle is open on the file: the browser's own
-        // exclusivity, the refusal a second writer must get.
         "NoModificationAllowedError" => ErrorKind::WouldBlock,
         "InvalidStateError" => ErrorKind::BrokenPipe,
         "NotAllowedError" | "SecurityError" => ErrorKind::PermissionDenied,
@@ -208,7 +153,6 @@ pub fn js_io(context: &str, err: JsValue) -> io::Error {
     )
 }
 
-/// The DOMException name inside an error produced by [`js_io`], if any.
 pub fn dom_exception_name(err: &io::Error) -> Option<String> {
     err.get_ref()?
         .downcast_ref::<JsError>()
@@ -283,10 +227,6 @@ async fn sync_handle(path: &str, create: bool) -> io::Result<FileSystemSyncAcces
 }
 
 impl OpfsBackend {
-    /// Open the file at `path` (creating it and its directories if `create`)
-    /// and take its exclusive sync-access handle. Refused with `WouldBlock`
-    /// (DOMException `NoModificationAllowedError`) while another worker or
-    /// tab holds the handle.
     pub async fn open(path: &str, create: bool) -> io::Result<Self> {
         let handle = sync_handle(path, create).await?;
         let token = REGISTRY.with(|registry| {
@@ -312,9 +252,6 @@ impl OpfsBackend {
         &self.path
     }
 
-    /// Run `f` against this backend's handle, refusing if the calling thread
-    /// is not the one that opened it (a different realm) or the handle has
-    /// been closed.
     fn with<T>(
         &self,
         what: &str,
@@ -420,15 +357,6 @@ impl StorageBackend for OpfsBackend {
         })
     }
 
-    /// Release the handle. redb calls this exactly once, including when an
-    /// open fails, so the browser-side exclusivity ends with the database.
-    ///
-    /// Fails **closed** on a realm mismatch. An earlier version returned
-    /// `Ok(())` there, which was the one place the registry still lied: the
-    /// exclusive handle stays open on its owning thread, the file stays
-    /// locked, and the caller was told the release succeeded. Today's
-    /// single-threaded build cannot reach it, but "the guard holds under a
-    /// future threaded build" is only true if this path reports the leak.
     fn close(&self) -> io::Result<()> {
         REGISTRY.with(|registry| {
             let mut registry = registry.borrow_mut();
@@ -452,7 +380,6 @@ impl StorageBackend for OpfsBackend {
     }
 }
 
-/// Delete the file at `path`. Returns whether it existed.
 pub async fn remove(path: &str) -> io::Result<bool> {
     let (dir, _, name) = match file_handle(path, false).await {
         Ok(found) => found,
@@ -467,7 +394,6 @@ pub async fn remove(path: &str) -> io::Result<bool> {
     Ok(true)
 }
 
-/// Whether the file at `path` exists.
 pub async fn exists(path: &str) -> io::Result<bool> {
     match file_handle(path, false).await {
         Ok(_) => Ok(true),
@@ -476,7 +402,6 @@ pub async fn exists(path: &str) -> io::Result<bool> {
     }
 }
 
-/// The file's length, through a fresh handle that is closed again.
 pub async fn size(path: &str) -> io::Result<u64> {
     let handle = sync_handle(path, false).await?;
     let size = handle.get_size().map_err(|e| js_io("getSize", e));
@@ -484,7 +409,6 @@ pub async fn size(path: &str) -> io::Result<u64> {
     exact_u64("getSize", size?)
 }
 
-/// Every byte of the file at `path`.
 pub async fn read_all(path: &str) -> io::Result<Vec<u8>> {
     let handle = sync_handle(path, false).await?;
     let outcome = (|| {
@@ -508,7 +432,6 @@ pub async fn read_all(path: &str) -> io::Result<Vec<u8>> {
     outcome
 }
 
-/// Replace the file at `path` with `bytes`, creating it if absent.
 pub async fn write_all(path: &str, bytes: &[u8]) -> io::Result<()> {
     let handle = sync_handle(path, true).await?;
     let outcome = (|| {
@@ -535,20 +458,11 @@ pub async fn write_all(path: &str, bytes: &[u8]) -> io::Result<()> {
     outcome
 }
 
-// ── progress side file ───────────────────────────────────────────────────────
-
-/// A worker-local side file the churn writes its progress to with
-/// synchronous, flushed writes: 8 bytes `committed`, 8 bytes `committing`.
-/// A page cannot learn where a forced kill landed from `postMessage` (it
-/// stops delivering at `terminate()`) nor from a `BroadcastChannel` (nothing
-/// posted by a never-yielding worker arrived), but it can read this file
-/// afterwards. Never touched by redb; it is probe evidence only.
 pub struct ProgressFile {
     handle: FileSystemSyncAccessHandle,
 }
 
 impl ProgressFile {
-    /// The side file's path for a database path.
     pub fn path_for(database: &str) -> String {
         format!("{database}.progress")
     }
@@ -576,7 +490,6 @@ impl ProgressFile {
         self.handle.flush().map_err(|e| js_io("progress flush", e))
     }
 
-    /// Read the side file through a fresh handle that is closed again.
     pub async fn read(database: &str) -> io::Result<Option<(u64, u64)>> {
         let bytes = match read_all(&Self::path_for(database)).await {
             Ok(bytes) => bytes,
@@ -598,12 +511,6 @@ impl Drop for ProgressFile {
     }
 }
 
-// ── staged creation ──────────────────────────────────────────────────────────
-
-/// Whether this browser exposes `FileSystemFileHandle.move()`. It is a
-/// vendor-implemented extension, not in the core WHATWG File System IDL, and
-/// web-sys 0.3.106 has no binding for it, so it is called through `Reflect`
-/// and feature-detected.
 pub async fn move_supported() -> bool {
     let Ok((_, file, _)) = file_handle("muniment-probe/.move-probe", true).await else {
         return false;
@@ -615,10 +522,6 @@ pub async fn move_supported() -> bool {
     supported
 }
 
-/// Rename `from` onto `to` within the same directory, atomically where the
-/// browser implements `move()`. Returns whether the atomic path was used;
-/// `false` means the byte-copy fallback ran, which is NOT atomic and is
-/// recorded as such in the receipt.
 pub async fn promote(from: &str, to: &str) -> io::Result<bool> {
     let (_, file, _) = file_handle(from, false).await?;
     let (to_segments, to_name) = split(to)?;
@@ -636,8 +539,6 @@ pub async fn promote(from: &str, to: &str) -> io::Result<bool> {
             .map_err(|e| js_io("FileSystemFileHandle.move", e))?;
         return Ok(true);
     }
-    // Fallback: copy then delete. Not atomic; a crash between the two leaves
-    // the staging file, which the next open discards.
     let bytes = read_all(from).await?;
     write_all(to, &bytes).await?;
     remove(from).await?;

@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 struct RemoteBody(Option<Vec<u8>>);
@@ -73,8 +67,6 @@ fn a_verified_remote_body_is_cached_in_its_scoped_namespace() {
 fn scoped_manifest_identity_uses_canonical_framing() {
     let content = Hash::of(b"content");
     let schema = schema("test-schema/v1");
-    // Fixed CBOR framing independent of the serializer under test:
-    // six array entries, ASCII strings with their canonical length headers.
     let mut expected = b"\x86\x70eidetic.manifest\x02\x78\x47".to_vec();
     expected.extend(content.to_string().bytes());
     expected.extend_from_slice(b"\x78\x47");

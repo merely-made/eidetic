@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Reproducible claim-to-passage evidence. These are structural and verbatim
-//! checks, never an entailment judgment or an owner assertion.
 use super::recall::{InferencePassage, PassageSelector};
 use super::requested::{RequestedFact, RequestedFactSet};
 use crate::{ManifestId, SchemaRef, TypedPayload};
@@ -18,8 +13,6 @@ pub enum ClaimStatus {
     Conflicting,
 }
 
-/// Model-authored interpretation. An insufficient claim does not prove absence
-/// from the corpus; a conflicting claim does not establish a true contradiction.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnswerDocument {
@@ -30,7 +23,6 @@ pub struct AnswerDocument {
 pub struct AnswerClaim {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fact: Option<RequestedFact>,
-    /// Model-authored relevance and agreement decisions, never an entailment proof.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<CandidateReview>,
     pub status: ClaimStatus,
@@ -44,8 +36,6 @@ pub struct ClaimEvidence {
     pub quote: String,
 }
 
-/// Every supplied candidate is considered in its retained order. This makes
-/// the model's relevance decisions inspectable, including rejected passages.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CandidateReview {
@@ -56,12 +46,8 @@ pub struct CandidateReview {
 #[serde(deny_unknown_fields)]
 pub struct CandidateDecision {
     pub handle: u32,
-    /// Repeat the exact requested property beside its candidate, without a
-    /// second interpretation or a new requested-fact identity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested: Option<String>,
-    /// Exact candidate text placed before the decision in quoted-review tasks.
-    /// Absent on historical handle-only reviews.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
     pub answers: bool,
@@ -82,8 +68,6 @@ pub enum CandidateAgreement {
     Different,
 }
 impl CandidateReview {
-    /// Checks completeness and the decision-to-claim relationship only. It
-    /// cannot establish that an `answers` or agreement judgment is correct.
     pub fn validate(
         &self,
         status: ClaimStatus,
@@ -164,7 +148,6 @@ pub struct PassageSupport {
     pub handle: u32,
     pub quote: String,
     pub passage: Option<ManifestId>,
-    /// Absolute Unicode scalar range in the source's canonical text stream.
     pub selector: Option<PassageSelector>,
     pub error: Option<String>,
 }
@@ -198,13 +181,9 @@ pub struct AnswerSupport {
     pub error: Option<String>,
 }
 impl AnswerSupport {
-    /// Strict whole-document parse; no extraction of a plausible JSON fragment
-    /// from otherwise unassessed output. Code fences must enclose the whole body.
     pub fn assess(raw: &str, passages: &[(u32, &InferencePassage)]) -> Self {
         Self::assess_requested(raw, passages, None)
     }
-    /// Validate exact count and ordered fact identities before admitting claims.
-    /// The caller validates the fact set against the retained question first.
     pub fn assess_requested(
         raw: &str,
         passages: &[(u32, &InferencePassage)],

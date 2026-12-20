@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Request identity and order, anchored to exact Unicode ranges in a question.
-//! This is a bounded request notation, not general natural-language parsing.
 use super::recall::PassageSelector;
 use crate::{ManifestId, SchemaRef, TypedPayload};
 use serde::{Deserialize, Serialize};
@@ -24,8 +19,6 @@ pub struct RequestedFactSet {
     pub facts: Vec<RequestedFact>,
 }
 impl RequestedFactSet {
-    /// Caller order is authoritative. Ranges must be disjoint, nonblank exact
-    /// excerpts. Repeated/missing/overlapping identities cannot name new slots.
     pub fn from_spans(question: &str, spans: &[PassageSelector]) -> Result<Self, String> {
         if question.chars().count() > 4096 || !(1..=8).contains(&spans.len()) {
             return Err("requested facts exceed question or count bounds".into());
@@ -66,10 +59,6 @@ impl RequestedFactSet {
             facts,
         })
     }
-    /// Existing question-only calls accept a single fact or an explicit list:
-    /// `What are A, B, and C? Give one claim for each, in that order.`
-    /// Quoted/nested lists, multiple questions and unmarked conjunctions require
-    /// caller-provided spans. No corpus text, answers or fixture names are used.
     pub fn derive(question: &str) -> Result<Self, String> {
         let error = || "ambiguous requested facts; provide explicit question ranges".to_string();
         let (head, tail) = question

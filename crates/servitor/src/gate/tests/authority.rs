@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 #[test]
@@ -188,8 +182,6 @@ fn a_web_namespace_grant_permits_web_and_refuses_denizen_on_the_same_node() {
 fn a_denizen_cannot_touch_its_own_grant_projection() {
     let gate = Gate::new();
     let sub = subject(1);
-    // Grant the participant the reserved namespace itself — the guard still bites.
-    // Grant the participant the reserved namespace as a scope; the guard still bites.
     let auth =
         GrantTable::new().with_grant(Grant::new(sub, Cap::scope("grant:").unwrap(), Mode::Write));
     let mut nested = GraphLog::<Container, Relation>::new();

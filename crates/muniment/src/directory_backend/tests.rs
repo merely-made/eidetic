@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
 fn store() -> (tempfile::TempDir, DirectoryBackend) {
@@ -44,7 +38,6 @@ fn a_key_is_a_file_holding_its_value() {
             Some(b"{\"n\":1}".to_vec())
         );
         assert_eq!(store.get("sessions/a/facets.json").await.unwrap(), None);
-        // A directory holds keys; it is not one.
         assert_eq!(store.get("sessions/a").await.unwrap(), None);
 
         store.delete("sessions/a/graph.json").await.unwrap();
@@ -103,7 +96,6 @@ fn a_log_stays_dense() {
         let middle = store.delete(&entry(log, 1)).await.unwrap_err();
         assert!(middle.to_string().contains("dense"), "{middle}");
 
-        // Rewriting an entry in place and trimming the tail are fine.
         store.put(&entry(log, 1), b"y").await.unwrap();
         store.delete(&entry(log, 2)).await.unwrap();
         assert_eq!(
@@ -111,7 +103,6 @@ fn a_log_stays_dense() {
             "x\ny\n"
         );
 
-        // Deleting every entry removes the file.
         store
             .apply(&[delete(&entry(log, 0)), delete(&entry(log, 1))])
             .await
@@ -174,9 +165,6 @@ fn a_key_cannot_also_be_a_directory() {
     });
 }
 
-/// The sorted placement check refuses what a scan of every planned path
-/// refused, across siblings that sort between a path and its descendants, and
-/// through a log's directory.
 #[test]
 fn placement_check_sees_past_sorted_siblings() {
     pollster::block_on(async {
@@ -270,7 +258,6 @@ fn a_batch_a_crash_cut_short_is_finished_on_open() {
             let store = DirectoryBackend::open(dir.path()).unwrap();
             store.put(&entry(log, 0), b"0").await.unwrap();
         }
-        // The crash: the batch was recorded, and only its first file written.
         let batch = [
             put("s/graph.json", "checkpoint"),
             put(&entry(log, 1), "1"),
@@ -278,7 +265,6 @@ fn a_batch_a_crash_cut_short_is_finished_on_open() {
         ];
         fs::write(dir.path().join(REDO_FILE), encode_redo(&batch)).unwrap();
         fs::write(dir.path().join("s").join("graph.json"), "checkpoint").unwrap();
-        // ...and entry 1 torn mid-append.
         let mut journal = OpenOptions::new()
             .append(true)
             .open(dir.path().join("s").join("journal.jsonl"))
@@ -343,7 +329,6 @@ fn only_single_step_batches_skip_the_redo_file() {
     assert!(!effects(0, vec![LogEffect::Append(vec![b"a".to_vec()])]).needs_redo());
     assert!(!effects(1, vec![LogEffect::Unchanged]).needs_redo());
     assert!(!effects(0, vec![LogEffect::Truncate(1)]).needs_redo());
-    // A crash can stop a multi-line append after some of its lines.
     assert!(
         effects(
             0,
@@ -364,7 +349,6 @@ fn a_multi_line_append_cut_short_is_finished_on_open() {
             put(&entry("j.jsonl", 1), "1"),
         ];
         fs::write(dir.path().join(REDO_FILE), encode_redo(&batch)).unwrap();
-        // Only the first line reached the disk.
         fs::write(dir.path().join("j.jsonl"), "0\n").unwrap();
 
         let store = DirectoryBackend::open(dir.path()).unwrap();

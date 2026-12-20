@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Whole-keyspace admission test; connect when the bounded-open API exists.
-
 use super::recovery_fixture::{inventory, limits, two_journals_with_repairable_tail};
 use super::*;
 use fjall::bounded_recovery::{RecoveryError, RecoveryLimitKind};
@@ -98,7 +93,6 @@ fn bounded_open_rejects_nonempty_uninitialized_directory_without_mutation() {
         Err(RecoveryError::Unsupported(_))
     ));
     let mut after = inventory(dir.path());
-    // The only allowed newly-created coordination artifact.
     after.remove(".fjall-owner.lock");
     assert_eq!(after, before);
 }
@@ -113,7 +107,6 @@ fn bounded_open_metadata_exhaustion_after_journals_preserves_repair_candidate() 
     let after_journals = measured.metadata_bytes();
     drop(journals);
     let mut ceilings = limits(32);
-    // Version-path setup fits; partition directory admission exceeds this.
     ceilings.max_metadata_bytes = after_journals + 2048;
     assert!(matches!(
         Config::new(dir.path()).open_with_recovery_limits(ceilings),

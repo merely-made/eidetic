@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! One witness per tick, and the first tick and label that diverge (F123).
-
 use std::cmp::Ordering;
 use std::fmt;
 
@@ -13,23 +5,17 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::{Divergence, FrameError, Witness, first_divergence};
 
-/// A framed trace's magic. The leading payload bytes cannot spell it: that
-/// would need a label beginning `TRC\0`, and labels hold no NUL.
 pub(crate) const MAGIC: [u8; 8] = *b"MERETRC\0";
 pub(crate) const VERSION: u16 = 1;
 
-/// Witnesses by tick, ticks strictly increasing. Serializes as a sequence of
-/// `(tick, witness)` pairs; loading refuses ticks out of order.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Deserialize)]
 #[serde(try_from = "Vec<(u64, Witness)>")]
 pub struct Trace {
     ticks: Vec<(u64, Witness)>,
 }
 
-/// Why a tick was refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TraceError {
-    /// The tick is not after the trace's last.
     TickNotIncreasing { last: u64, tick: u64 },
 }
 
@@ -79,13 +65,10 @@ impl Trace {
         self.ticks.is_empty()
     }
 
-    /// The trace as a framed postcard record.
     pub fn to_framed(&self) -> Result<Vec<u8>, FrameError> {
         framing::frame(MAGIC, VERSION, self)
     }
 
-    /// Reads a framed trace, refusing another magic, another version, ticks
-    /// out of order or an invalid witness.
     pub fn from_framed(bytes: &[u8]) -> Result<Self, FrameError> {
         framing::unframe(MAGIC, VERSION, bytes)
     }
@@ -109,8 +92,6 @@ impl TryFrom<Vec<(u64, Witness)>> for Trace {
     }
 }
 
-/// Where two traces first disagree. `divergence` is `None` when only one
-/// side holds the tick; [`Trace::get`] says which.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TraceDivergence {
     pub tick: u64,
@@ -126,7 +107,6 @@ impl fmt::Display for TraceDivergence {
     }
 }
 
-/// The first tick, in order, at which the traces disagree.
 pub fn first_trace_divergence(left: &Trace, right: &Trace) -> Option<TraceDivergence> {
     let (mut l, mut r) = (left.ticks.iter().peekable(), right.ticks.iter().peekable());
     loop {

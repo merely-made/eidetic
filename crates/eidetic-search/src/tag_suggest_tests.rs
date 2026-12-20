@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use eidetic::models::recall::RecallSourceKind;
 
@@ -54,7 +48,6 @@ fn scalars(text: &str, s: &PassageSelector) -> String {
 
 #[test]
 fn multi_word_label_is_suggested_with_provenance_and_scalar_evidence() {
-    // Leading non-ASCII shifts byte offsets away from scalar offsets.
     let text = "Éé: the harbour Tide turns at dawn.";
     let out = run(&[src("a", text)], &[concept("tag:tide", "Tide, harbour")]);
     assert_eq!(out.len(), 1);
@@ -84,7 +77,6 @@ fn multi_word_label_is_suggested_with_provenance_and_scalar_evidence() {
 fn case_and_non_ascii_lowercasing_follow_the_tokenizer() {
     let out = run(&[src("a", "CAFÉ ÉTÉ")], &[concept("c", "café été")]);
     assert_eq!(out.len(), 1);
-    // No diacritic folding: the unaccented label does not match.
     assert!(run(&[src("a", "CAFÉ")], &[concept("c", "cafe")]).is_empty());
 }
 

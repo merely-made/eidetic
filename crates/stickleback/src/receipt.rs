@@ -1,16 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Portable completion receipts for native drops.
-//!
-//! A receipt says that one local import transaction for a semantic [`DropId`]
-//! completed. It carries no peer identity or authority. A peer service must bind
-//! the framed bytes to its authenticated session before using the statement for
-//! resend coordination.
-
 use std::io::{Read, Write};
 
 use p2panda_core::cbor::{decode_cbor_strict, encode_cbor};
@@ -22,7 +9,6 @@ const MAGIC: [u8; 8] = *b"MERERCP\0";
 const VERSION: u16 = 1;
 const COVER_LEN: usize = 8 + 2 + 8 + 32;
 
-/// Caller-configured resource limit for a receipt control frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DropReceiptLimits {
     pub max_body_bytes: u64,
@@ -36,11 +22,6 @@ impl Default for DropReceiptLimits {
     }
 }
 
-/// Authority-neutral statement that a complete drop import committed locally.
-///
-/// The record counts describe the semantic manifest. They are useful for peer
-/// coordination, but a remote receipt must never be installed as this device's
-/// local import marker or used to bypass domain admission.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DropReceipt {
     pub drop_id: DropId,
@@ -57,12 +38,10 @@ impl DropReceipt {
         }
     }
 
-    /// Canonical semantic bytes used both in local storage and the wire frame.
     pub fn to_canonical_bytes(self) -> Result<Vec<u8>, DropReceiptError> {
         encode_cbor(&self).map_err(codec)
     }
 
-    /// Decode canonical semantic bytes. Non-canonical encodings fail closed.
     pub fn from_canonical_bytes(bytes: &[u8]) -> Result<Self, DropReceiptError> {
         let receipt: Self = decode_cbor_strict(bytes).map_err(codec)?;
         if receipt.to_canonical_bytes()? != bytes {
@@ -72,10 +51,6 @@ impl DropReceipt {
     }
 }
 
-/// Stable, transport-independent storage scope for one authenticated peer.
-///
-/// The peer service derives this from the identity authenticated by its current
-/// carrier. The original identity bytes are not stored in muniment keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ReceiptPeer(pub [u8; 32]);
 
@@ -88,7 +63,6 @@ impl ReceiptPeer {
     }
 }
 
-/// Framing, integrity, or resource-limit failure for a receipt control frame.
 #[derive(Debug, thiserror::Error)]
 pub enum DropReceiptError {
     #[error("drop receipt I/O: {0}")]
@@ -123,8 +97,6 @@ fn read_exact<R: Read>(reader: &mut R, bytes: &mut [u8]) -> Result<(), DropRecei
     })
 }
 
-/// Write one integrity-framed receipt for exchange over any authenticated
-/// carrier. The frame itself does not authenticate the peer that sent it.
 pub fn write_drop_receipt<W: Write>(
     mut writer: W,
     receipt: DropReceipt,
@@ -146,8 +118,6 @@ pub fn write_drop_receipt<W: Write>(
     Ok(COVER_LEN as u64 + body_len)
 }
 
-/// Read one integrity-framed receipt. The caller supplies authenticated peer
-/// context and decides how long remote coordination state is retained.
 pub fn read_drop_receipt<R: Read>(
     mut reader: R,
     limits: DropReceiptLimits,

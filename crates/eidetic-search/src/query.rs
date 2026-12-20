@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. SPDX-License-Identifier: MPL-2.0
-//! Deterministic search over a frozen, explicitly admitted research snapshot.
-//! This pure computation grants no authority: hosts recheck admission before
-//! publishing results and before reopening exact evidence.
 use crate::index::FieldWeights;
 use crate::tokenize::{SEGMENTATION_PROFILE, TOKENIZER_NAME, Tokenizer};
 use crate::{DocumentIndex, DocumentIndexConfig, SearchDocument};
@@ -19,7 +13,6 @@ pub enum ProducerKind {
     Note,
     Other,
 }
-/// The identity-owned tag concept reference, defined once in `eidetic::records`.
 pub use eidetic::records::TagIdentity as TagId;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ResearchSource {
@@ -76,11 +69,8 @@ pub struct SearchSettings {
     pub offset: usize,
     pub limit: usize,
     pub max_sources: usize,
-    /// Maximum canonical body characters in the supplied snapshot.
     pub max_corpus_chars: usize,
-    /// Maximum characters in snapshot metadata and identities.
     pub max_metadata_chars: usize,
-    /// Maximum characters in query text, filters and aliases.
     pub max_query_chars: usize,
 }
 impl Default for SearchSettings {
@@ -329,7 +319,6 @@ fn validate(
     Ok(())
 }
 
-// Visit matching byte spans in source order without retaining a token stream.
 fn visit_matches(
     text: &str,
     mode: &QueryMode,
@@ -404,8 +393,6 @@ fn metadata_match(source: &ResearchSource, mode: &QueryMode, terms: &[String]) -
         .any(|s| has_match(s, mode, terms))
 }
 
-/// Evaluate only the explicitly scoped sources. A complete result is limited to
-/// the supplied frozen inputs; callers must independently recheck authorization.
 pub fn search(
     snapshot: &ResearchSnapshot,
     query: &SearchQuery,

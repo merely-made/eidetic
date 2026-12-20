@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use std::collections::{BTreeMap, HashSet};
 
 use super::{Dictionary, Quad, QuadIndex, QuadMeta, TermId, View};
@@ -12,11 +6,8 @@ pub(super) fn id(raw: u32) -> TermId {
     TermId::from_u32(raw).expect("non-zero")
 }
 
-/// Named graph ids in the generated data; the last holds only withdrawn rows,
-/// like Mere's history graph.
 pub(super) const NAMED: [u32; 4] = [100_001, 100_002, 100_003, 100_004];
 const WITHDRAWN_ONLY: u32 = 100_004;
-/// An id no generated row uses.
 pub(super) const ABSENT: u32 = 999_999;
 
 pub(super) struct Rng(pub(super) u64);
@@ -30,9 +21,6 @@ impl Rng {
     }
 }
 
-/// `count` rows over `nodes` subjects, eight predicates, objects that are
-/// nodes or literals, the default graph and four named graphs. Every seventh
-/// row repeats exactly; every eleventh repeats its quad with another meta.
 pub(super) fn dataset(count: usize, nodes: u32) -> Vec<(Quad, QuadMeta)> {
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     let mut rows = Vec::with_capacity(count);
@@ -80,8 +68,6 @@ pub(super) type Pattern = (
     Option<Option<TermId>>,
 );
 
-/// The pattern binding the positions in `mask` (bit 0 subject, 1 predicate,
-/// 2 object, 3 graph) to `quad`'s values.
 pub(super) fn bind(mask: u32, quad: &Quad) -> Pattern {
     let graph = (!quad.graph.is_default_graph()).then_some(quad.graph);
     (
@@ -92,8 +78,6 @@ pub(super) fn bind(mask: u32, quad: &Quad) -> Pattern {
     )
 }
 
-/// What a pattern should yield, by brute force: each matching quad once,
-/// with its first visible meta in held, asserter, statement order.
 fn brute_force(rows: &[(Quad, QuadMeta)], pattern: Pattern, view: View) -> Vec<(Quad, QuadMeta)> {
     let (s, p, o, g) = pattern;
     let g = g.map(|graph| graph.unwrap_or(TermId::DEFAULT_GRAPH));
@@ -129,8 +113,6 @@ fn read(index: &QuadIndex, pattern: Pattern, view: View) -> Vec<(Quad, QuadMeta)
     got
 }
 
-/// Every one of the sixteen bound shapes, over probes taken from the data and
-/// one absent id, against the brute-force filter.
 fn sixteen_shapes_match(view: View) {
     let rows = dataset(3_000, 40);
     let index = QuadIndex::build(rows.iter().copied());

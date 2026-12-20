@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Retained inference evidence (P4). Execution and checkpoint mechanics stay
-//! with the inference host; these records describe what a run actually used.
 use crate::{Hash, ManifestId, SchemaRef, TypedPayload};
 use serde::{Deserialize, Serialize};
 
@@ -23,10 +15,8 @@ pub enum InferenceRunStatus {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InferenceContinuation {
     pub device: String,
-    /// Zero-based position of the first token produced on this device visit.
     pub at_token: usize,
     pub reason: String,
-    /// Filled only by an actual comparison, never inferred from a device change.
     pub first_differing_token: Option<usize>,
     pub compared_token_ids_hash: Option<String>,
 }

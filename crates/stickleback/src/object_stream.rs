@@ -1,34 +1,12 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! One bounded opaque object per asynchronous stream direction.
-//!
-//! The framing is a four-byte big-endian length, that many unchanged bytes,
-//! and EOF. This is an authored carriage profile, not an application record
-//! codec. The caller owns peer checks, record decoding, admission, and any
-//! acknowledgement. Each call has one deadline covering all its I/O,
-//! including the sender's shutdown or the receiver's EOF check.
-//!
-//! A refusal or timeout consumes part of the stream; discard that direction
-//! rather than attempting to resynchronize it. A successful write shuts down
-//! only the write half, leaving a duplex stream's reverse direction available
-//! for an owner-generated acknowledgement.
-
 use std::io;
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-/// Absolute ceiling for a configured object payload; the prefix is additional.
 pub const MAX_OBJECT_STREAM_BYTES: u32 = 65_536;
 
-/// Absolute ceiling for a configured full-transfer timeout.
 pub const MAX_OBJECT_STREAM_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Explicit resource bounds for one stream direction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ObjectStreamLimits {
     max_object_bytes: u32,
@@ -36,7 +14,6 @@ pub struct ObjectStreamLimits {
 }
 
 impl ObjectStreamLimits {
-    /// Choose nonzero bounds within the small-object carriage ceiling.
     pub fn new(
         max_object_bytes: u32,
         transfer_timeout: Duration,
@@ -57,18 +34,15 @@ impl ObjectStreamLimits {
         })
     }
 
-    /// Largest accepted opaque payload, excluding its four-byte prefix.
     pub fn max_object_bytes(self) -> u32 {
         self.max_object_bytes
     }
 
-    /// One deadline covering the complete call, including FIN/EOF.
     pub fn transfer_timeout(self) -> Duration {
         self.transfer_timeout
     }
 }
 
-/// A framing, resource, deadline, or stream error before application decoding.
 #[derive(Debug, thiserror::Error)]
 pub enum ObjectStreamError {
     #[error("invalid object stream limits: {0}")]
@@ -83,12 +57,6 @@ pub enum ObjectStreamError {
     Io(#[from] io::Error),
 }
 
-/// Read one object and require EOF within the same deadline.
-///
-/// The untrusted prefix is checked before reserving a payload buffer or
-/// reading any payload bytes. An empty payload is permitted here; its
-/// application meaning remains the caller's decision. No result is returned
-/// until the sender finishes the stream with no trailing bytes.
 pub async fn read_object<S>(
     stream: &mut S,
     limits: ObjectStreamLimits,
@@ -118,12 +86,6 @@ where
     .map_err(|_| ObjectStreamError::Timeout)?
 }
 
-/// Write the unchanged object and finish the write direction within one deadline.
-///
-/// An oversized local object is refused before writing its prefix. On QUIC
-/// adapters, shutdown may wait for the peer to acknowledge final stream
-/// bytes; that is transport delivery, not application admission. The peer must
-/// read the object and EOF before returning its separate owner-level result.
 pub async fn write_object<S>(
     stream: &mut S,
     object: &[u8],

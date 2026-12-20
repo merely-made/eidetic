@@ -1,40 +1,12 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Schema, identity, and three-axis classification types for Layer 2.
-//!
-//! These types are the vocabulary of the manifest layer:
-//!
-//! - [`Hash`] / [`ManifestId`] — content-addressed identity (BLAKE3, 32 bytes)
-//! - [`SchemaRef`] — a content-addressed pointer to a schema codicil
-//! - [`Timestamp`] — Unix milliseconds since epoch (portable, no chrono dep)
-//! - [`PrivacyClass`] / [`ProvenanceRecord`] / [`TrustEnvelope`] — the three
-//!   orthogonal classification axes (privacy / provenance / trust). Kept
-//!   separate, never bundled — see the eidetic design pass §8.
-
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// Multicodec-tagged hash function.
-///
-/// Per the event-DAG substrate brief §13, every digest field carries its hash
-/// function identifier alongside the digest, so a future hash migration
-/// (BLAKE4, post-quantum, ...) needs no flag day: new writes carry a new tag
-/// and old reads still parse. BLAKE3 is the default; SHA-256 is accepted for
-/// pack digests (declared-lens D22). Adding a function is the only change a
-/// migration requires here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HashFn {
-    /// BLAKE3-256. Multicodec `0x1e`, 32-byte digest.
     Blake3,
-    /// SHA2-256. Multicodec `0x12`, 32-byte digest.
     Sha256,
 }
 
 impl HashFn {
-    /// Multicodec code (encoded as an unsigned-varint in the binary multihash).
     pub const fn multicodec(self) -> u64 {
         match self {
             HashFn::Blake3 => 0x1e,
@@ -42,7 +14,6 @@ impl HashFn {
         }
     }
 
-    /// Short tag used in the self-describing string form `<fn>:<hex>`.
     pub const fn name(self) -> &'static str {
         match self {
             HashFn::Blake3 => "blake3",
@@ -50,7 +21,6 @@ impl HashFn {
         }
     }
 
-    /// Digest length in bytes.
     pub const fn digest_len(self) -> usize {
         match self {
             HashFn::Blake3 | HashFn::Sha256 => 32,
@@ -74,16 +44,11 @@ impl HashFn {
     }
 }
 
-/// Error parsing a [`Hash`] from its string or binary multihash form.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HashError {
-    /// Hash-function tag / multicodec is not one this build understands.
     UnknownFunction,
-    /// Digest length does not match the function's expected length.
     BadLength,
-    /// Hex string contained a non-hex byte.
     BadHex,
-    /// Binary multihash ended before a full code/length/digest could be read.
     Truncated,
 }
 
@@ -100,11 +65,6 @@ impl std::fmt::Display for HashError {
 
 impl std::error::Error for HashError {}
 
-/// Content hash, multihash-aware: a digest tagged with the function that
-/// produced it. BLAKE3-256 today (32 bytes). The string form is `<fn>:<hex>`
-/// (human-inspectable, the [`Display`](std::fmt::Display) form); the binary
-/// form ([`to_multihash_bytes`](Hash::to_multihash_bytes)) is a self-describing
-/// multihash (`uvarint(code) ++ uvarint(len) ++ digest`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Hash {
     func: HashFn,
@@ -112,7 +72,6 @@ pub struct Hash {
 }
 
 impl Hash {
-    /// Compute the BLAKE3 hash of a byte slice.
     pub fn of(bytes: &[u8]) -> Self {
         Self {
             func: HashFn::Blake3,
@@ -120,7 +79,6 @@ impl Hash {
         }
     }
 
-    /// Compute the digest of a byte slice under `func`.
     pub fn digest(func: HashFn, bytes: &[u8]) -> Self {
         let digest = match func {
             HashFn::Blake3 => *blake3::hash(bytes).as_bytes(),
@@ -132,15 +90,6 @@ impl Hash {
         Self { func, digest }
     }
 
-    /// Compute the BLAKE3 hash by streaming chunks through the incremental
-    /// hasher. Avoids materialising the full payload as a single contiguous
-    /// slice — useful for verifying large model weights or other multi-MB
-    /// blobs that arrive in chunks.
-    ///
-    /// ```ignore
-    /// let hash = Hash::from_chunks([b"first ", b"second"].into_iter());
-    /// assert_eq!(hash, Hash::of(b"first second"));
-    /// ```
     pub fn from_chunks<'a, I: IntoIterator<Item = &'a [u8]>>(chunks: I) -> Self {
         let mut hasher = blake3::Hasher::new();
         for chunk in chunks {
@@ -152,13 +101,6 @@ impl Hash {
         }
     }
 
-    /// Compute the BLAKE3 hash by streaming bytes from a `Read` source —
-    /// e.g. a file handle or HTTP response body. Reads in 64 KiB chunks
-    /// until EOF.
-    ///
-    /// This is the path that lets eidetic-side verification scale to
-    /// multi-GiB blobs without holding the full payload in memory at
-    /// once: pair it with a `BlobFetcher` that streams.
     pub fn from_reader<R: std::io::Read>(mut reader: R) -> std::io::Result<Self> {
         let mut hasher = blake3::Hasher::new();
         let mut buffer = [0u8; 65_536];
@@ -175,18 +117,14 @@ impl Hash {
         })
     }
 
-    /// The hash function that produced this digest.
     pub fn func(&self) -> HashFn {
         self.func
     }
 
-    /// The raw digest bytes (no function tag). BLAKE3 is 32 bytes.
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.digest
     }
 
-    /// Hex-encoded digest (no algorithm prefix). For the self-describing form
-    /// use [`Display`](std::fmt::Display) (`<fn>:<hex>`).
     pub fn to_hex(&self) -> String {
         let mut out = String::with_capacity(self.digest.len() * 2);
         for byte in &self.digest {
@@ -195,10 +133,6 @@ impl Hash {
         out
     }
 
-    /// Self-describing binary multihash: `uvarint(multicodec) ++ uvarint(len)
-    /// ++ digest`. Digest fields on the wire, in the event DAG, and in
-    /// capability scopes should use this form so a hash migration never needs a
-    /// flag day.
     pub fn to_multihash_bytes(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(2 + self.digest.len());
         write_uvarint(self.func.multicodec(), &mut out);
@@ -207,7 +141,6 @@ impl Hash {
         out
     }
 
-    /// Parse a [`Hash`] from its self-describing binary multihash form.
     pub fn from_multihash_bytes(bytes: &[u8]) -> Result<Self, HashError> {
         let (code, n1) = read_uvarint(bytes).ok_or(HashError::Truncated)?;
         let func = HashFn::from_multicodec(code).ok_or(HashError::UnknownFunction)?;
@@ -222,8 +155,6 @@ impl Hash {
         Ok(Self { func, digest })
     }
 
-    /// Parse a [`Hash`] from its string form `<fn>:<hex>`. A bare hex string
-    /// (no `<fn>:` prefix) is accepted as legacy BLAKE3 for backward reads.
     pub fn parse(s: &str) -> Result<Self, HashError> {
         let (name, hex) = match s.split_once(':') {
             Some((name, hex)) => (name, hex),
@@ -249,8 +180,6 @@ impl std::fmt::Display for Hash {
 }
 
 impl Serialize for Hash {
-    /// Serialize as the self-describing string `<fn>:<hex>` so manifests stay
-    /// human-inspectable and the hash function travels with the digest.
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&self.to_string())
     }
@@ -263,7 +192,6 @@ impl<'de> Deserialize<'de> for Hash {
     }
 }
 
-/// Unsigned-varint (LEB128) encoder for multihash code/length prefixes.
 fn write_uvarint(mut value: u64, out: &mut Vec<u8>) {
     loop {
         let mut byte = (value & 0x7f) as u8;
@@ -278,7 +206,6 @@ fn write_uvarint(mut value: u64, out: &mut Vec<u8>) {
     }
 }
 
-/// Unsigned-varint decoder; returns the value and the number of bytes read.
 fn read_uvarint(bytes: &[u8]) -> Option<(u64, usize)> {
     let mut value = 0u64;
     let mut shift = 0u32;
@@ -295,25 +222,19 @@ fn read_uvarint(bytes: &[u8]) -> Option<(u64, usize)> {
     None
 }
 
-/// Stable identifier for a manifest. V1 addresses the content directly; v2
-/// binds the same content to its schema, privacy class and custody scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ManifestId(pub Hash);
 
 impl ManifestId {
-    /// Construct from a content hash (typically the blob's BLAKE3 hash).
     pub fn from_hash(hash: Hash) -> Self {
         Self(hash)
     }
 
-    /// Compute the manifest id for a given blob.
     pub fn of_blob(bytes: &[u8]) -> Self {
         Self(Hash::of(bytes))
     }
 
-    /// Historical v1 manifest key. Use `manifest::load_manifest` and
-    /// `manifest::save_manifest` rather than constructing scoped store keys.
     pub fn store_key(&self) -> String {
         format!("manifest:{}", self.0.to_hex())
     }
@@ -325,9 +246,6 @@ impl std::fmt::Display for ManifestId {
     }
 }
 
-/// Content-addressed pointer to a schema codicil. A schema is itself an codicil
-/// (recursive); this is just a typed wrapper around a [`ManifestId`] that
-/// signals "the thing at this id is a schema definition."
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SchemaRef(pub ManifestId);
@@ -344,8 +262,6 @@ impl std::fmt::Display for SchemaRef {
     }
 }
 
-/// Unix milliseconds since epoch. Portable across native + wasm; no chrono
-/// dependency.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Timestamp(pub u64);
@@ -354,9 +270,6 @@ impl Timestamp {
     pub const ZERO: Self = Self(0);
 }
 
-/// Privacy axis — who is allowed to see this artifact. Default is `LocalOnly`;
-/// promotion to a wider audience is always an explicit operation, never
-/// automatic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PrivacyClass {
     LocalOnly,
@@ -371,49 +284,28 @@ impl Default for PrivacyClass {
     }
 }
 
-/// Where an artifact came from. The shape stays loose for Phase 2 — concrete
-/// origin enrichment lands when `identity` and the Distillery aspect
-/// surface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProvenanceOrigin {
-    /// Imported from outside the local system (HF Hub, peer, file). The
-    /// inner string identifies the source informally (e.g. an HF model URL).
     Imported { source: String },
-    /// Derived from one or more upstream codicils via a Distillery transform
-    /// or merge.
     Derived,
-    /// Generated by a local tool / pipeline (e.g. a vector index built from
-    /// existing codicils).
     Generated,
 }
 
-/// Tooling stamp on the schema seeds Eidetic writes. Frozen at the release
-/// that first wrote them: a stamp that followed the crate version would give
-/// the same content-addressed schema different manifest bytes in every
-/// release (memory_gates D24).
 pub(crate) const SEED_TOOLING: &str = "eidetic/0.0.3";
 
-/// Tooling stamp on the browsing-trace segments Eidetic writes, frozen like
-/// [`SEED_TOOLING`] (memory_gates D24).
 pub(crate) const BROWSING_TOOLING: &str = "eidetic-browsing/0.0.3";
 
-/// Provenance axis — origin, ancestry, generation context. Independent of
-/// privacy and trust; provenance enables payout/audit/lineage tracking.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProvenanceRecord {
     pub origin: ProvenanceOrigin,
-    /// Ancestor codicils (manifest ids) — for derivations / merges.
     #[serde(default)]
     pub upstream: Vec<ManifestId>,
-    /// Tooling identifier (e.g. crate name + version) that produced the
-    /// artifact, when known.
     #[serde(default)]
     pub tooling: Option<String>,
     pub generated_at: Timestamp,
 }
 
 impl ProvenanceRecord {
-    /// Convenience for "user explicitly imported this from <source>."
     pub fn self_imported(source: impl Into<String>) -> Self {
         Self {
             origin: ProvenanceOrigin::Imported {
@@ -426,10 +318,6 @@ impl ProvenanceRecord {
     }
 }
 
-/// Trust level — how confident the local node is in the artifact's contents.
-/// Independent of privacy: an codicil can be `LocalOnly` + `CheckpointAccepted`
-/// (validated upstream contribution kept private) or `PublicPortable` +
-/// `SelfAsserted` (something the user shares without external review).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TrustLevel {
     SelfAsserted,
@@ -444,8 +332,6 @@ impl Default for TrustLevel {
     }
 }
 
-/// Reference to a signature — opaque string for Phase 2; concrete shape
-/// (likely DID / VC envelope per the codicil_spec) lands with `identity`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SignatureRef(pub String);
@@ -465,7 +351,6 @@ impl Default for ModerationState {
     }
 }
 
-/// Trust axis — confidence level + signatures + moderation state.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrustEnvelope {
     pub level: TrustLevel,
@@ -475,8 +360,6 @@ pub struct TrustEnvelope {
 }
 
 impl TrustEnvelope {
-    /// Convenience — the trust level a user's own freshly-imported artifact
-    /// starts at: self-asserted, no signatures, unreviewed.
     pub fn self_asserted() -> Self {
         Self {
             level: TrustLevel::SelfAsserted,
@@ -492,19 +375,14 @@ mod tests {
 
     #[test]
     fn hash_of_known_input_matches_blake3_reference() {
-        // BLAKE3 of empty input is a fixed value; compare via to_hex stability.
         let h = Hash::of(b"");
         assert_eq!(h.to_hex().len(), 64);
-        // Re-hashing identical bytes returns identical digest.
         assert_eq!(Hash::of(b"hello"), Hash::of(b"hello"));
         assert_ne!(Hash::of(b"hello"), Hash::of(b"world"));
     }
 
     #[test]
     fn hash_from_chunks_matches_full_slice() {
-        // Streaming via from_chunks is bit-for-bit identical to a single
-        // call against the concatenated bytes — that's the property
-        // streaming verification depends on.
         let full = b"first chunk + second chunk + third";
         let chunks: Vec<&[u8]> = vec![b"first chunk ", b"+ second chunk ", b"+ third"];
         assert_eq!(Hash::from_chunks(chunks.into_iter()), Hash::of(full));
@@ -522,8 +400,6 @@ mod tests {
     fn hash_serializes_as_self_describing_string() {
         let h = Hash::of(b"abc");
         let json = serde_json::to_string(&h).unwrap();
-        // Quoted "blake3:<64 hex>" — the function identifier travels with the
-        // digest, so a future hash migration needs no flag day (§13).
         assert_eq!(json, format!("\"blake3:{}\"", h.to_hex()));
         let round: Hash = serde_json::from_str(&json).unwrap();
         assert_eq!(round, h);
@@ -533,7 +409,6 @@ mod tests {
     fn hash_multihash_bytes_round_trip() {
         let h = Hash::of(b"payload");
         let mh = h.to_multihash_bytes();
-        // BLAKE3 multihash = code 0x1e, length 0x20 (32), then 32 digest bytes.
         assert_eq!(mh[0], 0x1e);
         assert_eq!(mh[1], 0x20);
         assert_eq!(mh.len(), 2 + 32);
@@ -543,12 +418,8 @@ mod tests {
     #[test]
     fn hash_parse_accepts_tagged_and_legacy_bare_hex() {
         let h = Hash::of(b"legacy");
-        // Tagged form round-trips.
         assert_eq!(Hash::parse(&h.to_string()).unwrap(), h);
-        // The old serialized form was bare hex with no function prefix; still
-        // readable so pre-migration fixtures load.
         assert_eq!(Hash::parse(&h.to_hex()).unwrap(), h);
-        // An unknown function tag is rejected, not silently treated as BLAKE3.
         assert_eq!(
             Hash::parse(&format!("blake4:{}", h.to_hex())),
             Err(HashError::UnknownFunction)

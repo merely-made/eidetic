@@ -1,12 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house resolved record` and `show --write` against a fresh repository.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// A fresh directory under the system temp dir, removed on drop.
 struct Tree(PathBuf);
 
 impl Tree {
@@ -48,8 +42,6 @@ fn git(dir: &Path, args: &[&str]) -> Output {
     out
 }
 
-/// `record` also runs the daily checkout prune: a cargo home that does not
-/// exist keeps it off the real one.
 fn house(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_house"))
         .args(args)
@@ -75,7 +67,6 @@ fn record_then_show_write_restores_every_lock() {
     t.write("crates/b/Cargo.toml", "[package]\nname = \"b\"\n");
     t.write("Cargo.lock", &lock("root"));
     t.write("crates/a/Cargo.lock", &lock("a"));
-    // An untracked manifest's lock is not recorded.
     t.write("loose/Cargo.toml", "");
     t.write("loose/Cargo.lock", &lock("loose"));
     git(dir, &["add", "Cargo.toml", "crates/a/Cargo.toml", "crates/b/Cargo.toml"]);
@@ -91,7 +82,6 @@ fn record_then_show_write_restores_every_lock() {
     assert!(shown.status.success());
     assert_eq!(String::from_utf8(shown.stdout).unwrap(), want);
 
-    // Present locks are refused, and nothing is written.
     std::fs::remove_file(dir.join("crates/a/Cargo.lock")).unwrap();
     let refused = house(dir, &["resolved", "show", "HEAD", "--write"]);
     assert_eq!(refused.status.code(), Some(1));
@@ -108,7 +98,6 @@ fn record_then_show_write_restores_every_lock() {
     assert!(house(dir, &["resolved", "show", "HEAD", "--write", "--force"]).status.success());
     assert_eq!(t.read("Cargo.lock"), lock("root"));
 
-    // A second record replaces the note rather than failing.
     t.write("Cargo.lock", &lock("again"));
     assert!(house(dir, &["resolved", "record"]).status.success());
     let note = String::from_utf8(git(dir, &["notes", "--ref=resolved", "show", "HEAD"]).stdout).unwrap();
@@ -132,21 +121,18 @@ fn push_reports_a_failure_and_still_exits_zero() {
     let dir = &t.0.join("work");
     std::fs::create_dir_all(dir).unwrap();
     git(dir, &["init", "-q"]);
-    // Local config, so the children house runs see no hooks either.
     git(dir, &["config", "core.hooksPath", &dir.join(".no-hooks").display().to_string()]);
     std::fs::write(dir.join("Cargo.toml"), "").unwrap();
     std::fs::write(dir.join("Cargo.lock"), lock("root")).unwrap();
     git(dir, &["add", "Cargo.toml"]);
     git(dir, &["commit", "-q", "-m", "first"]);
 
-    // Positive control: a real remote takes the notes without a word.
     let bare = t.0.join("remote.git");
     git(&t.0, &["init", "-q", "--bare", "-b", "main", bare.to_str().unwrap()]);
     git(dir, &["remote", "add", "good", bare.to_str().unwrap()]);
     let ok = push(dir, "good");
     assert!(ok.status.success());
     assert!(ok.stderr.is_empty(), "{}", String::from_utf8_lossy(&ok.stderr));
-    // Only the notes ref went over, so name the commit by its id.
     let head = String::from_utf8(git(dir, &["rev-parse", "HEAD"]).stdout).unwrap();
     let sent = git(&bare, &["notes", "--ref=resolved", "show", head.trim()]);
     assert!(String::from_utf8(sent.stdout).unwrap().starts_with("# ---- Cargo.lock\n"));
@@ -164,7 +150,6 @@ fn push_reports_a_failure_and_still_exits_zero() {
 #[test]
 fn record_outside_a_repository_and_push_when_pushing_exit_zero() {
     let t = Tree::new("outside");
-    // GIT_DIR pointing nowhere keeps an enclosing repository out of reach.
     let record = Command::new(env!("CARGO_BIN_EXE_house"))
         .args(["resolved", "record"])
         .env("GIT_DIR", t.0.join("no-such-git"))
@@ -202,7 +187,6 @@ fn push_merges_conflicting_notes_with_ours_without_corrupting_toml() {
     let c1 = String::from_utf8(git(&a, &["rev-parse", "HEAD"]).stdout).unwrap().trim().to_string();
     assert!(house(&a, &["resolved", "record"]).status.success());
 
-    // Remote also holds a second commit's note that local lacks.
     std::fs::write(a.join("README.md"), "doc\n").unwrap();
     git(&a, &["add", "README.md"]);
     git(&a, &["commit", "-q", "-m", "c2"]);
@@ -211,7 +195,6 @@ fn push_merges_conflicting_notes_with_ours_without_corrupting_toml() {
     git(&a, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
     assert!(push(&a, "origin").status.success());
 
-    // Clone into `b` (notes are not cloned), check out `c1`, attach a distinct lock note, and push.
     let b = t.0.join("b");
     git(&t.0, &["clone", "-q", bare.to_str().unwrap(), b.to_str().unwrap()]);
     git(&b, &["config", "core.hooksPath", &b.join(".no-hooks").display().to_string()]);
@@ -222,7 +205,6 @@ fn push_merges_conflicting_notes_with_ours_without_corrupting_toml() {
     let ok = push(&b, "origin");
     assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
 
-    // `c1` keeps `b`'s valid uncorrupted note (`ours`), and `c2`'s remote note also survives.
     let c1_note = String::from_utf8(git(&bare, &["notes", "--ref=resolved", "show", &c1]).stdout).unwrap();
     assert_eq!(c1_note, format!("# ---- Cargo.lock\n{local_lock}"));
     let c2_note = String::from_utf8(git(&bare, &["notes", "--ref=resolved", "show", &c2]).stdout).unwrap();
@@ -265,14 +247,12 @@ fn record_reuses_parent_note_on_doc_commit_and_generates_missing_lock_on_cargo_c
     git(dir, &["add", "Cargo.toml", "src/lib.rs"]);
     git(dir, &["commit", "-q", "-m", "initial cargo commit without Cargo.lock on disk"]);
 
-    // Cargo inputs changed on initial commit and `Cargo.lock` is absent: `record` generates and attaches it.
     let rec1 = house(dir, &["resolved", "record"]);
     assert!(rec1.status.success(), "{}", String::from_utf8_lossy(&rec1.stderr));
     assert!(dir.join("Cargo.lock").exists(), "expected cargo generate-lockfile to write Cargo.lock");
     let c1_note = String::from_utf8(git(dir, &["notes", "--ref=resolved", "show", "HEAD"]).stdout).unwrap();
     assert!(c1_note.contains("name = \"solo\""), "{c1_note}");
 
-    // Remove on-disk `Cargo.lock` and make a pure Markdown commit: `record` reuses `HEAD~1`'s note without regenerating.
     std::fs::remove_file(dir.join("Cargo.lock")).unwrap();
     t.write("README.md", "# Docs only\n");
     git(dir, &["add", "README.md"]);

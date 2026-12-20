@@ -164,8 +164,6 @@ fn state_survives_a_real_reopen_on_redb_and_directory_backends() {
     reopen_cycle(|| muniment::DirectoryBackend::open(&root).unwrap());
 }
 
-/// Write through one handle, drop it entirely, reopen a fresh handle on the
-/// same storage and require identical state and a working accept.
 #[cfg(not(target_arch = "wasm32"))]
 fn reopen_cycle<B: Backend>(opener: impl Fn() -> B) {
     let mut l = open(opener());

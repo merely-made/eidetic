@@ -1,12 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
-/// List verified corpora awaiting retry or caller-directed disposal.
 pub async fn list_staged_drops<B, E>(
     store: &MunimentStore<B, E>,
 ) -> Result<Vec<StagedDrop>, DropIoError>
@@ -36,8 +29,6 @@ where
     Ok(staged)
 }
 
-/// Retry one verified staged corpus through current domain policy and frontier
-/// state.
 pub async fn resume_staged_drop<B, E, P>(
     drop_id: DropId,
     limits: DropLimits,
@@ -88,7 +79,6 @@ where
     import_drop_records(drop_id, records, processor).await
 }
 
-/// Remove a staged corpus selected by caller policy or settings.
 pub async fn discard_staged_drop<B, E>(
     drop_id: DropId,
     store: &MunimentStore<B, E>,
@@ -177,8 +167,6 @@ pub(super) fn assemble_chunks(
             digest: hex::encode(digest),
         });
     }
-    // This is the one hash of the assembled buffer; the store trusts it rather
-    // than walking these (often multi-megabyte) bytes again on the way in.
     Ok(VerifiedBytes::assume_verified(bytes))
 }
 

@@ -1,23 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A journal kept one entry per key.
-//!
-//! [`save`](Journal::save) writes a whole log to one slot, so every save
-//! rewrites all of it. This form keeps entry `n` at its own key,
-//! `<prefix>/<n>`, with `n` as sixteen lowercase hex digits: keys sort in log
-//! order and one [`scan`](Backend::scan) walks the log, the width
-//! stickleback's operation logs use. Appending is then one small write on
-//! every backend: a row on redb or IndexedDB, and one line of the file the
-//! prefix names on the directory backend, when that prefix ends in `.jsonl`.
-//!
-//! Each entry is stored with the causes recorded for it. The log's identity
-//! and provenance are not stored here. Whoever keeps the log records those (a
-//! session manifest does) and passes them back to [`Journal::load_entries`].
-
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{Backend, Codec, SlotStore, StoreError, WriteOp};
@@ -26,14 +6,10 @@ use super::fork::{LogId, Provenance};
 use super::log::Journal;
 use super::seq::Seq;
 
-/// The key of entry `seq` in a log kept under `prefix`.
 pub fn entry_key(prefix: &str, seq: Seq) -> String {
     format!("{prefix}/{:016x}", seq.0)
 }
 
-/// An entry as written: the entry and its causes. Both fields are always
-/// written, because a positional codec (postcard) cannot read back a field
-/// that was written conditionally.
 #[derive(Serialize)]
 struct StoredRef<'a, T> {
     entry: &'a T,
@@ -51,9 +27,6 @@ fn corrupt(prefix: &str, what: impl std::fmt::Display) -> StoreError {
 }
 
 impl<T> Journal<T> {
-    /// The writes that store entries from `from` onward, one per key under
-    /// `prefix`, for a caller committing them in its own batch (beside the
-    /// checkpoint they belong with, say).
     pub fn entry_writes<C: Codec>(
         &self,
         prefix: &str,
@@ -77,8 +50,6 @@ impl<T> Journal<T> {
             .collect()
     }
 
-    /// Store entries from `from` onward, one per key under `prefix`, in one
-    /// atomic batch.
     pub async fn append_entries<B, C>(
         &self,
         slots: &SlotStore<B, C>,
@@ -97,9 +68,6 @@ impl<T> Journal<T> {
         slots.backend().apply(&ops).await
     }
 
-    /// Load a log kept one entry per key under `prefix`, with the identity and
-    /// provenance its keeper recorded. A missing entry is an error, so a gap
-    /// never reads as a shorter log.
     pub async fn load_entries<B, C>(
         slots: &SlotStore<B, C>,
         prefix: &str,
@@ -111,7 +79,6 @@ impl<T> Journal<T> {
         C: Codec,
         T: DeserializeOwned,
     {
-        // '0' follows '/', so this range holds exactly the keys under prefix/.
         let keys = slots
             .backend()
             .scan(&format!("{prefix}/"), &format!("{prefix}0"))

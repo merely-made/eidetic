@@ -1,18 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Schema-tagged payload bytes, with the schema named at runtime.
-//!
-//! The typed layer ([`crate::typed`]) names a payload's schema through its
-//! type, [`TypedPayload::schema_ref`](crate::TypedPayload::schema_ref). A
-//! caller that decides the schema at runtime, such as a host choosing which
-//! schema its graph's snapshot binds to, saves, loads and lists through these
-//! instead. The typed functions are these with `T::schema_ref()`, so both
-//! store exactly the same manifests and blobs.
-
 use crate::manifest::{
     BlobFetcher, BlobManifest, BlobSource, NoFetcher, list_manifests, load_manifest, save_manifest,
 };
@@ -24,10 +9,7 @@ use crate::seal::{
 };
 use crate::{Error, Result, Store};
 
-/// Save `bytes` tagged with `schema`, sealing the private lane at rest as
-/// [`save_typed_sealed`](crate::save_typed_sealed) does, and return the
-/// manifest id: the BLAKE3 hash of `bytes`.
-#[allow(clippy::too_many_arguments)] // mirrors save_typed_sealed + the schema.
+#[allow(clippy::too_many_arguments)]
 pub async fn save_payload_sealed(
     store: &mut dyn Store,
     sealer: Option<&dyn PayloadSealer>,
@@ -43,8 +25,6 @@ pub async fn save_payload_sealed(
     let id = ManifestId::from_hash(hash);
     let local_key = format!("blob:{}", hash.to_hex());
 
-    // A legacy address cannot distinguish schemas, custodians, or seal modes.
-    // Do not overwrite an incompatible artifact at a previously issued ID.
     if let Some(existing) = load_manifest(store, id).await? {
         if existing.schema != schema
             || existing.privacy != privacy
@@ -86,23 +66,16 @@ pub async fn save_payload_sealed(
         manifest_version: BlobManifest::CURRENT_VERSION,
     };
 
-    // Seals + stamps the manifest marker for the private lane; passthrough
-    // otherwise. The stored bytes may be sealed; the manifest's content_hash
-    // stays the cleartext hash for the post-unseal integrity check.
     let stored = seal_payload_for_store(sealer, &mut manifest, bytes)?;
     store.put(&local_key, &stored).await?;
     save_manifest(store, &manifest).await?;
     Ok(id)
 }
 
-/// Every manifest in the Store tagged with `schema`.
 pub async fn list_payloads(store: &mut dyn Store, schema: SchemaRef) -> Result<Vec<BlobManifest>> {
     list_manifests(store, Some(schema)).await
 }
 
-/// The bytes stored under `id`, unsealed and hash-verified, refusing a
-/// manifest tagged with any schema but `schema`. `Ok(None)` if no manifest is
-/// stored under `id`.
 pub async fn load_payload_sealed(
     store: &mut dyn Store,
     fetcher: &mut dyn BlobFetcher,
@@ -216,7 +189,6 @@ mod tests {
             let runtime_id = save(&mut runtime, Note::schema_ref(), &bytes).await;
             assert_eq!(runtime_id, typed_id);
             assert_eq!(contents(&runtime).await, contents(&typed).await);
-            // Each form reads what the other wrote.
             let mut fetcher = NoFetcher;
             let read: Note = load_typed(&mut runtime, &mut fetcher, runtime_id)
                 .await
@@ -229,7 +201,6 @@ mod tests {
                     .unwrap(),
                 Some(bytes.clone())
             );
-            // Control: another schema tags a different manifest.
             let mut other = MemoryBackend::default();
             save(&mut other, schema(b"schema:test-other/v1"), &bytes).await;
             assert_ne!(contents(&other).await, contents(&typed).await);

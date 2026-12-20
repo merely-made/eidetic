@@ -1,15 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
-/// Read this device's durable completion receipt for peer exchange.
-///
-/// Receiving peers must keep exchanged receipts scoped to the authenticated
-/// peer. They must not write them into the local `drop-receipt/` namespace.
 pub async fn local_drop_receipt<B, E>(
     drop_id: DropId,
     store: &MunimentStore<B, E>,
@@ -30,11 +20,6 @@ where
     )))
 }
 
-/// Remember an advisory receipt from one authenticated peer.
-///
-/// This namespace is deliberately separate from local import receipts. A peer
-/// claim can suppress redundant sends to that same peer, but cannot make an
-/// import local, authorize retention, or bypass the operation processor.
 pub async fn store_peer_drop_receipt<B, E>(
     peer: ReceiptPeer,
     receipt: DropReceipt,
@@ -54,7 +39,6 @@ where
     Ok(())
 }
 
-/// Read one peer-scoped advisory receipt for resend coordination.
 pub async fn peer_drop_receipt<B, E>(
     peer: ReceiptPeer,
     drop_id: DropId,
@@ -80,8 +64,6 @@ where
     Ok(Some(receipt))
 }
 
-/// Remove every advisory receipt for one peer according to caller retention
-/// settings or identity lifecycle.
 pub async fn discard_peer_drop_receipts<B, E>(
     peer: ReceiptPeer,
     store: &MunimentStore<B, E>,

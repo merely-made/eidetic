@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Declared-lens D29 and D33: a term row's optional, language-tagged inverse
-//! and short labels. They round trip byte-identically, decode strictly, leave
-//! a row without them byte-for-byte as before, and refuse a malformed
-//! language tag.
-
 use std::collections::BTreeMap;
 
 use cbor_core::Value;
@@ -23,7 +12,6 @@ fn cited_by() -> BTreeMap<String, String> {
     ])
 }
 
-/// The header fixture with the inverse labels on the `cites` row.
 fn with_inverse() -> PackHeader {
     let mut v = vocabulary();
     v.terms[0].inverse_labels = Some(cited_by());
@@ -32,7 +20,6 @@ fn with_inverse() -> PackHeader {
     h
 }
 
-/// The `cites` row in a tampered vocabulary body.
 fn cites_row(v: &mut Map) -> &mut Map {
     let terms = array(field(v, "terms"));
     let at = terms
@@ -51,11 +38,9 @@ fn set_inverse(value: Value<'static>) -> Vec<u8> {
     set_labels("inverse-labels", value)
 }
 
-/// The fixture with `field` set to `value` on the `cites` row, as stored bytes.
 fn set_labels(field_name: &str, value: Value<'static>) -> Vec<u8> {
     tamper_body("vocabulary", |v| {
         cites_row(v).insert(Value::from(field_name.to_string()), value);
-        // A row's bytes change, so the term set is put back in order.
         array(field(v, "terms")).sort_by_key(Value::encode);
     })
 }

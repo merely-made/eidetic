@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Immutable logical manifests and independently replaceable physical copies.
-//!
-//! A caller supplies the owning namespace and its current epoch sealer. It
-//! authorizes requests before using this trusted storage layer. Access grants,
-//! acquisition provenance, and retention events belong to their owning logs.
-
 mod copies;
 pub mod holds;
 
@@ -25,7 +13,6 @@ use serde::{Deserialize, Serialize};
 
 const SCOPE_KEY: &str = "_eidetic_custody";
 
-/// Stable trust boundary. Epochs, user devices, and store paths are not scopes.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CustodyScope {
@@ -77,10 +64,6 @@ fn hash_slot(hash: Hash) -> String {
     format!("{}-{}", hash.func().name(), hash.to_hex())
 }
 
-/// V2 address: BLAKE3 over the canonical-CBOR array
-/// `["eidetic.manifest", 2, content multihash, schema multihash, privacy, scope]`.
-/// The digests use the `Hash` text form (`algorithm:hex`); scope uses
-/// `persona/<hex>`, `moot/<hex>`, or `public`.
 pub fn scoped_manifest_id(
     scope: CustodyScope,
     schema: SchemaRef,
@@ -105,7 +88,6 @@ pub fn scoped_manifest_id(
 }
 
 impl BlobManifest {
-    /// The explicitly declared v2 scope. V1 had no stable scope field.
     pub fn custody_scope(&self) -> Result<Option<CustodyScope>> {
         if self.manifest_version != Self::SCOPED_VERSION {
             return Ok(None);
@@ -120,11 +102,6 @@ impl BlobManifest {
     }
 }
 
-/// Save a scoped v2 payload. The same content and privacy in the same scope
-/// can share one physical copy across schemas; different scopes cannot.
-/// New private and group-scoped writes require the owner-selected epoch sealer.
-/// For a weaker disclosure use a distinct outgoing store and an explicitly
-/// selected scope; this call never edits the original manifest or acts.
 pub async fn save_scoped_payload(
     store: &mut dyn Store,
     sealer: Option<&dyn PayloadSealer>,
@@ -174,7 +151,6 @@ pub async fn save_scoped_payload(
     Ok(id)
 }
 
-/// Seal-aware, custody-scoped counterpart of `save_typed_sealed`.
 pub async fn save_scoped_typed<T: crate::TypedPayload>(
     store: &mut dyn Store,
     sealer: Option<&dyn PayloadSealer>,
@@ -193,13 +169,6 @@ pub async fn save_scoped_typed<T: crate::TypedPayload>(
     .await
 }
 
-/// Move one authorized, complete v2 closure into another device's store.
-/// The recipient seals with its own authorized current epoch. This is scoped
-/// replication, not disclosure: changing scope requires rebuilding references
-/// in the application-selected outgoing archive.
-///
-/// Only selected members are read or written. A lost acknowledgement can be
-/// retried without changing logical addresses or granting any sibling root.
 #[allow(clippy::too_many_arguments)]
 pub async fn replicate_scoped_bundle(
     source: &mut dyn Store,
@@ -226,7 +195,6 @@ pub async fn replicate_scoped_bundle(
         &authorize,
     )
     .await?;
-    // The root is published into the recipient's local namespace last.
     for member in closure.members.iter().rev() {
         copies::store_copy(
             recipient,

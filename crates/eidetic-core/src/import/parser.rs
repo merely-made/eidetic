@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use serde_json::Value;
 
@@ -69,9 +63,6 @@ fn collect_chrome_root(
     let Some(node) = node else {
         return;
     };
-    // The root folder itself (e.g. "Bookmarks Bar") is represented by the
-    // `location` discriminant, so its label should not appear in folder_path.
-    // Recurse into its children directly instead of pushing it as a folder.
     if let Some(children) = node.get("children").and_then(Value::as_array) {
         for child in children {
             collect_chrome_node(child, location, folder_path, items, notices);
@@ -252,7 +243,6 @@ pub(super) fn parse_netscape_bookmark_html_with_notices(
                 }
                 let decoded_url = decode_html_entities(raw_url);
                 let decoded_title = decode_html_entities(&title);
-                // Netscape exports stamp unix seconds on the anchor itself.
                 let created_at_unix_secs = tag
                     .attr("add_date")
                     .and_then(|v| v.trim().parse::<i64>().ok());
@@ -439,9 +429,6 @@ fn extract_attr<'a>(raw_tag: &'a str, attr_name: &str) -> Option<&'a str> {
         }
         rest = trimmed;
         let equals_index = rest.find('=')?;
-        // The segment before `=` may include the tag name (on the first attribute)
-        // or leading junk from prior parses; the attribute key is the last
-        // whitespace-separated token.
         let key = rest[..equals_index]
             .trim()
             .split_whitespace()

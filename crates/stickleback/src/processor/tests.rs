@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use muniment::MemoryBackend;
 use p2panda_core::{Body, Header, SigningKey};
@@ -55,8 +49,6 @@ impl OperationPolicy<TestExt> for RetentionPolicy {
             operation.header.extensions.space,
         );
         if operation.header.seq_num == 1 {
-            // Repeating an authorized id must not inflate the erased
-            // header count or apply the same erasure more than once.
             Ok(Admission::prune_before_current(target)
                 .erasing_payloads([self.erase.clone(), self.erase.clone()]))
         } else {
@@ -101,10 +93,6 @@ fn make_op(
     backlink: Option<p2panda_core::Hash>,
 ) -> Operation<TestExt> {
     let body = Body::from_bytes(format!("event-{seq_num}").as_bytes());
-    // p2panda 0.7.1 made the header's CBOR cache, size and digest private
-    // and folded signing into the builder: `build` encodes, signs and
-    // caches the digest in one step, so the struct-literal + `sign` pair
-    // has no equivalent. `body` sets payload_size and payload_hash.
     let header = Header::builder()
         .body(body.as_bytes())
         .seq_num(seq_num)
@@ -137,10 +125,6 @@ fn header_processor() -> OperationProcessor<MemoryBackend, TestExt, TestPolicy> 
     )
 }
 
-/// A checkpoint that both prunes sequence 0 and names its payload for
-/// erasure must leave the same durable keys through either processor path.
-/// Pruning removes the operation entirely, so it contributes one prune
-/// and zero retained-payload erasures to the single-operation outcome.
 #[test]
 fn retention_single_and_batch_compose_prune_with_overlapping_erasure() {
     pollster::block_on(async {
@@ -199,9 +183,6 @@ fn retention_single_and_batch_compose_prune_with_overlapping_erasure() {
     });
 }
 
-/// An erase target in another log survives prefix pruning and is stripped
-/// exactly once in both paths. BatchProcessOutcome intentionally reports
-/// admission totals only; retention counts remain on ProcessOutcome.
 #[test]
 fn retention_single_and_batch_erase_payload_outside_pruned_prefix() {
     pollster::block_on(async {
@@ -331,9 +312,6 @@ fn atomic_batch_reports_payload_hydration_of_a_duplicate_header() {
     });
 }
 
-/// The staging key a lane retires and the operation it stores commit
-/// together, and a refusal applies neither: the record stays staged
-/// instead of being stored and left staged by a crash in between.
 #[test]
 fn process_with_writes_applies_the_insert_and_the_writes_together() {
     pollster::block_on(async {
@@ -386,8 +364,6 @@ fn process_with_writes_applies_the_insert_and_the_writes_together() {
         );
         assert!(backend.get(&key).await.unwrap().is_none());
 
-        // The same record offered twice: stored once, and the writes of the
-        // second call still commit.
         let again = stage(&operation).await;
         assert!(
             !processor
@@ -428,10 +404,6 @@ fn an_invalid_operation_leaves_the_store_unchanged() {
     pollster::block_on(async {
         let processor = processor();
         let mut operation = make_op(&SigningKey::generate(), 7, 0, None);
-        // Mutating `extensions` no longer invalidates anything: since
-        // p2panda 0.7.1 the header re-encodes from its CBOR cache and the
-        // digest is cached too. Swapping the body is still caught, by the
-        // payload-commitment half of `validate_operation`.
         operation.body = Some(Body::from_bytes(b"not the signed payload"));
 
         assert!(matches!(
@@ -503,10 +475,6 @@ fn concurrent_forks_share_one_serialized_author_frontier() {
         let signing_key = SigningKey::generate();
         let left = make_op(&signing_key, 7, 0, None);
         let body = Body::from_bytes(b"different-root");
-        // p2panda 0.7.1 made the header's CBOR cache, size and digest private
-        // and folded signing into the builder: `build` encodes, signs and
-        // caches the digest in one step, so the struct-literal + `sign` pair
-        // has no equivalent. `body` sets payload_size and payload_hash.
         let header = Header::builder()
             .body(body.as_bytes())
             .seq_num(0)

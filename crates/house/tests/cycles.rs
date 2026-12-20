@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house cycles` and `house doc-audit` against fixture trees: manifest
-//! cycles, the allowlist, and each lock taken from the `HEAD` note, else
-//! from disk, else reported as missing.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -56,8 +49,6 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
-/// `resolved record` also runs the daily checkout prune: a cargo home that
-/// does not exist keeps it off the real one.
 fn house(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_house"))
         .args(args)
@@ -103,7 +94,6 @@ fn a_two_repository_cycle_fails_and_the_allowlist_clears_it() {
 fn locks_come_from_the_note_then_disk_and_a_missing_one_is_named() {
     let t = Tree::new("locks");
     let lock_cycle = "version = 4\n\n[[package]]\nname = \"a-crate\"\nversion = \"0.1.0\"\ndependencies = [\"b-crate\"]\n\n[[package]]\nname = \"b-crate\"\nversion = \"0.1.0\"\nsource = \"git+https://github.com/merely-made/b?branch=main#1\"\ndependencies = [\"a-crate 0.1.0 (git+https://github.com/merely-made/a?branch=main#2)\"]\n\n[[package]]\nname = \"a-crate\"\nversion = \"0.1.0\"\nsource = \"git+https://github.com/merely-made/a?branch=main#2\"\n";
-    // a: a committed note on HEAD, and no lock on disk.
     t.manifest("a", &format!("[dependencies]\nb-crate = {}\n", row("b")));
     let a = t.0.join("family/a");
     git(&a, &["init", "-q"]);
@@ -113,7 +103,6 @@ fn locks_come_from_the_note_then_disk_and_a_missing_one_is_named() {
     let rec = house(&a, &["resolved", "record"]);
     assert!(rec.status.success());
     std::fs::remove_file(a.join("Cargo.lock")).unwrap();
-    // b: a lock on disk only. c: neither.
     t.manifest("b", "");
     t.write("family/b/Cargo.lock", "version = 4\n");
     t.manifest("c", "[workspace]\n");

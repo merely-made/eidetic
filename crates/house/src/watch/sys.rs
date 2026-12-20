@@ -1,19 +1,8 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! What `house watch` asks of the platform: free bytes on a directory's
-//! volume, and a child process whose whole tree can be stopped and nothing
-//! else. Windows puts the child in a job object; Unix gives it its own
-//! process group. Nothing is found by image name, so other sessions'
-//! builds are never touched.
-
 use std::io;
 use std::process::{Child, Command, ExitStatus};
 
 pub use imp::{Tree, free_bytes};
 
-/// The bytes available in `df -Pk` output: the fourth field of the line
-/// after the header, in 1024-byte blocks.
 pub fn parse_df(out: &str) -> Option<u64> {
     let line = out.lines().nth(1)?;
     let blocks: u64 = line.split_whitespace().nth(3)?.parse().ok()?;
@@ -21,18 +10,10 @@ pub fn parse_df(out: &str) -> Option<u64> {
 }
 
 impl Tree {
-    /// Whether the child has exited, without blocking.
-    ///
-    /// # Errors
-    /// The child could not be polled.
     pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
         self.child.try_wait()
     }
 
-    /// Waits for the child to exit.
-    ///
-    /// # Errors
-    /// The child could not be waited on.
     pub fn wait(&mut self) -> io::Result<ExitStatus> {
         self.child.wait()
     }
@@ -59,12 +40,9 @@ mod imp {
         fn CloseHandle(handle: Handle) -> i32;
     }
 
-    /// `JobObjectExtendedLimitInformation`.
     const EXTENDED_LIMITS: i32 = 9;
-    /// `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
     const KILL_ON_JOB_CLOSE: u32 = 0x2000;
 
-    /// `JOBOBJECT_BASIC_LIMIT_INFORMATION`.
     #[repr(C)]
     #[derive(Default)]
     struct BasicLimits {
@@ -79,7 +57,6 @@ mod imp {
         scheduling_class: u32,
     }
 
-    /// `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`, its `IO_COUNTERS` as six u64s.
     #[repr(C)]
     #[derive(Default)]
     struct ExtendedLimits {
@@ -91,41 +68,26 @@ mod imp {
         peak_job_memory: usize,
     }
 
-    /// Bytes available to this user on the volume holding `dir`.
     pub fn free_bytes(dir: &Path) -> Option<u64> {
         let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
         let mut caller = 0u64;
-        // SAFETY: `wide` is NUL-terminated and outlives the call; `caller` is
-        // a valid u64 to write, and the two totals may be null.
         let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &raw mut caller, ptr::null_mut(), ptr::null_mut()) };
         (ok != 0).then_some(caller)
     }
 
-    /// A child in a job object of its own; every process it starts joins it.
-    /// The job ends with its handle, so the tree goes when `house watch` does,
-    /// however it dies (long-runs D25).
     pub struct Tree {
         pub(super) child: Child,
         job: Handle,
     }
 
     impl Tree {
-        /// Starts `cmd` and puts it in a new job object. A child that cannot
-        /// be placed is killed rather than run unwatched.
-        ///
-        /// # Errors
-        /// The job could not be made, or the command started or placed.
         pub fn spawn(cmd: &mut Command) -> io::Result<Tree> {
-            // SAFETY: null attributes and name ask for an unnamed job with
-            // default security; the result is checked before use.
             let job = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
             if job.is_null() {
                 return Err(io::Error::last_os_error());
             }
             let mut limits = ExtendedLimits::default();
             limits.basic.limit_flags = KILL_ON_JOB_CLOSE;
-            // SAFETY: `job` is live; `limits` is a JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-            // laid out by `repr(C)`, read for its own size during the call.
             let set = unsafe {
                 SetInformationJobObject(
                     job,
@@ -146,8 +108,6 @@ mod imp {
                     return Err(e);
                 }
             };
-            // SAFETY: `job` was just created and `child` owns a live process
-            // handle; neither is closed during the call.
             if unsafe { AssignProcessToJobObject(job, child.as_raw_handle()) } == 0 {
                 let e = io::Error::last_os_error();
                 let _ = child.kill();
@@ -158,12 +118,7 @@ mod imp {
             Ok(Tree { child, job })
         }
 
-        /// Terminates every process in the job: the child and all it started.
-        ///
-        /// # Errors
-        /// The job could not be terminated.
         pub fn stop(&mut self) -> io::Result<()> {
-            // SAFETY: `self.job` is a live job handle owned by this value.
             if unsafe { TerminateJobObject(self.job, 1) } == 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -178,7 +133,6 @@ mod imp {
     }
 
     fn close(job: Handle) {
-        // SAFETY: `job` is a live handle closed exactly once, here.
         unsafe { CloseHandle(job) };
     }
 }
@@ -197,40 +151,26 @@ mod imp {
     const SIGKILL: i32 = 9;
     const ESRCH: i32 = 3;
 
-    /// Bytes available to this user on the filesystem holding `dir`, from
-    /// POSIX `df -Pk`.
     pub fn free_bytes(dir: &Path) -> Option<u64> {
         let out = Command::new("df").arg("-Pk").arg(dir).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
         out.status.success().then(|| parse_df(&String::from_utf8_lossy(&out.stdout))).flatten()
     }
 
-    /// A child leading a process group of its own; what it starts joins it.
     pub struct Tree {
         pub(super) child: Child,
     }
 
     impl Tree {
-        /// Starts `cmd` as the leader of a new process group.
-        ///
-        /// # Errors
-        /// The command could not be started.
         pub fn spawn(cmd: &mut Command) -> io::Result<Tree> {
             Ok(Tree { child: cmd.process_group(0).spawn()? })
         }
 
-        /// Kills the child's process group: the child and all it started.
-        ///
-        /// # Errors
-        /// The group could not be signalled.
         pub fn stop(&mut self) -> io::Result<()> {
             let pgid = i32::try_from(self.child.id()).map_err(io::Error::other)?;
-            // SAFETY: `kill` takes no pointers; a negative pid names the process
-            // group `spawn` made the child lead, and nothing outside it.
             if unsafe { kill(-pgid, SIGKILL) } == 0 {
                 return Ok(());
             }
             let e = io::Error::last_os_error();
-            // The group may already be gone.
             if e.raw_os_error() == Some(ESRCH) { Ok(()) } else { Err(e) }
         }
     }

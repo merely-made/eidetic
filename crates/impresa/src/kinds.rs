@@ -1,10 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The kinds an association may have, as a world configures them. Closed, so
-//! a record cannot invent its own relation by spelling one; extensible by a
-//! pack, exactly as the glyph canon is, so a world is not stuck with six.
-
 use crate::{DEFAULT_MAX_KINDS, SCHEMA_VERSION, identifier};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -30,15 +23,11 @@ impl Default for KindSetLimits {
 pub struct KindSetSpec {
     pub version: u32,
     pub id: String,
-    /// Authored order is kept: a world lists its own kinds before the packs'
-    /// additions, and a file round-trips as it was written.
     pub kinds: Vec<String>,
     #[serde(default)]
     pub limits: KindSetLimits,
 }
 
-/// An admitted kind set: the immutable spec plus a lookup set, built the way
-/// every other value in the wing is built.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "KindSetSpec", into = "KindSetSpec")]
 pub struct KindSet {
@@ -52,9 +41,6 @@ impl KindSet {
             return Err("unsupported kind set version".into());
         }
         identifier(&spec.id)?;
-        // Empty is a refusal, not a world that happens to associate nothing:
-        // no record could ever be admitted against it, so the set is an
-        // authoring mistake rather than a configuration.
         if spec.kinds.is_empty() {
             return Err("kind set requires at least one kind".into());
         }
@@ -74,9 +60,6 @@ impl KindSet {
         })
     }
 
-    /// The seeded kinds, `datasheets/kinds.toml`, for a world that has
-    /// authored none of its own and for tests. A pack extends this by shipping
-    /// its own spec, never by mutating a set already in hand.
     pub fn seeded() -> Self {
         static SEEDED: OnceLock<KindSet> = OnceLock::new();
         SEEDED
@@ -107,13 +90,11 @@ impl From<KindSet> for KindSetSpec {
     }
 }
 
-/// The seeded kinds' datasheet, compiled in (wing design record, ruling 625).
 const SEEDED_SHEET: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/datasheets/kinds.toml"
 ));
 
-/// Livery's header over the seeded set, in a pack's own kind-set shape.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct KindsSheet {

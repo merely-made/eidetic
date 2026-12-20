@@ -1,21 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Materialize admitted operations as independently validated line revisions.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{CausalEntry, CausalError, CausalIndex, PendingCausalOperation, causal_projection};
 
-/// Hash of the signed operation that produced a revision.
 pub type RevisionId = [u8; 32];
 
-/// Domain-owned grammar and deterministic admission over the named bases.
-/// The author can run the same check before signing. Any external custody or
-/// profile lookup belongs to the author's admission path.
 pub trait DomainGrammar {
     type Line: Clone + Ord;
     type Event;
@@ -29,15 +17,12 @@ pub trait DomainGrammar {
     ) -> Result<Self::State, String>;
 }
 
-/// Decoded, authenticated body of one operation. Its explicit state inputs
-/// are distinct from the writer's observed causal frontier.
 pub struct LineEdit<L, E> {
     pub line: L,
     pub bases: Vec<RevisionId>,
     pub event: E,
 }
 
-/// One validated checkpoint. A fork may name a revision on another line.
 pub struct Revision<L, S> {
     pub id: RevisionId,
     pub line: L,
@@ -46,15 +31,11 @@ pub struct Revision<L, S> {
 
 pub struct DomainProjection<L, S> {
     pub revisions: BTreeMap<RevisionId, Revision<L, S>>,
-    /// Concurrent children remain distinct until an edit names both bases.
     pub heads: BTreeMap<L, BTreeSet<RevisionId>>,
     pub rejected: BTreeMap<RevisionId, String>,
     pub pending: Vec<PendingCausalOperation>,
 }
 
-/// Fold a single domain's structurally admitted log. Rejected candidates
-/// leave their accepted bases intact. Input order has no effect on the heads.
-/// The decoder returns an error for a body the installed grammar cannot read.
 pub fn fold_domain<G: DomainGrammar, L: Ord + Clone>(
     grammar: &G,
     entries: &[CausalEntry<L>],

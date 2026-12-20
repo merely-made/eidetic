@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Portable evidence: the signed operations of a log as one byte string.
-//!
-//! Framing only. Trust comes from [`verify_edition_chain`], never from the
-//! bytes arriving by any route.
-
 use p2panda_core::{Body, Header};
 
 use super::verify_edition_chain;
@@ -17,7 +6,6 @@ use super::{EditionChain, EditionError, EditionExt, EditionLimits, EditionOperat
 const MAGIC: &[u8; 4] = b"SEV1";
 const MAX_HEADER_BYTES: usize = 4096;
 
-/// Frame operations for storage or carriage.
 pub fn encode_evidence(operations: &[EditionOperation]) -> Vec<u8> {
     let mut out = MAGIC.to_vec();
     out.extend_from_slice(&(operations.len() as u32).to_be_bytes());
@@ -36,10 +24,6 @@ pub fn encode_evidence(operations: &[EditionOperation]) -> Vec<u8> {
     out
 }
 
-/// Unframe operations, bounded by `limits`. The result is unverified.
-///
-/// # Errors
-/// Refuses truncated, oversized, trailing or non-canonical input.
 pub fn decode_evidence(
     bytes: &[u8],
     limits: EditionLimits,
@@ -90,12 +74,6 @@ pub fn decode_evidence(
     Ok(operations)
 }
 
-/// Verify remembered and supplied evidence as one log. Older evidence merges
-/// into the newer rather than replacing it; two editions at one position
-/// refuse as equivocation.
-///
-/// # Errors
-/// Any failure of decoding or [`verify_edition_chain`] over the union.
 pub fn merge_evidence(
     key: &[u8; 32],
     remembered: Option<&[u8]>,

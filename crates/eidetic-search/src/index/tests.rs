@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use eidetic::browsing::{PageRef, TraceEvent, TraceTransition};
 
@@ -73,8 +67,6 @@ fn body_text_is_recallable_via_rebuild_with_text() {
     let index =
         TrailIndex::rebuild_with_text(dir.path().join("idx"), &traces, |u| texts.get(u).cloned())
             .unwrap();
-    // A term that appears only in the body — not the title or URL — still
-    // recalls the page (the C5 payoff).
     let hits = index.search("entanglement", 5).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].url, "https://a.test/page");
@@ -119,7 +111,6 @@ fn open_refuses_a_drifted_spec_and_rebuild_recovers() {
     let path = dir.path().join("idx");
     TrailIndex::rebuild(&path, &corpus()).unwrap();
 
-    // Sabotage the sidecar to an older format.
     let drifted = SearchIndexSpec {
         engine_version: "tantivy 0.1.0".to_string(),
         ..SearchIndexSpec::current()
@@ -134,12 +125,10 @@ fn open_refuses_a_drifted_spec_and_rebuild_recovers() {
         other => panic!("expected FormatMismatch, got {:?}", other.err()),
     }
 
-    // The re-mint path: rebuild from the corpus and search again.
     let index = TrailIndex::rebuild(&path, &corpus()).unwrap();
     let hits = index.search("wgpu", 5).unwrap();
     assert_eq!(hits[0].url, "https://news.example/wgpu");
 
-    // And a normal reopen now succeeds.
     let reopened = TrailIndex::open(&path).unwrap();
     assert_eq!(reopened.doc_count().unwrap(), 3);
     assert_eq!(
@@ -177,8 +166,6 @@ fn open_refuses_v3_fields_and_rebuild_recovers_url_recall() {
     );
 }
 
-/// A directory a tantivy build left behind refuses cleanly rather than
-/// being misread: the sidecar's engine string is the tell.
 #[test]
 fn a_tantivy_era_sidecar_refuses_as_a_format_mismatch() {
     let dir = tempfile::tempdir().unwrap();
@@ -215,7 +202,7 @@ fn a_transient_index_writes_nothing_and_still_recalls() {
         &path,
         &corpus(),
         |_| None,
-        IndexConfig::default(), // persist defaults to false
+        IndexConfig::default(),
     )
     .unwrap();
     assert_eq!(
@@ -276,7 +263,6 @@ fn reports_run_over_the_stored_columns() {
     );
     assert!(domains.iter().any(|(d, c)| d == "news.example" && *c == 1));
 
-    // Day buckets: two events fall in day 1 (86.4M..172.8M), one in day 0.
     let histogram = index.visits_histogram(86_400_000).unwrap();
     assert_eq!(histogram.len(), 2);
     assert_eq!(histogram[0], (0, 1));

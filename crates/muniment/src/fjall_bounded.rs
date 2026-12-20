@@ -1,8 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Bounded operations for the concrete Fjall owner.
-
 use super::{DEFAULT_PARTITION, FjallStore};
 use crate::{
     FjallBoundError, FjallOwnerLimits, FjallReadBudget, FjallReadLimits, StoreError,
@@ -185,7 +180,6 @@ impl FjallStore {
         }
         Ok(())
     }
-    /// Open a keyspace with owner recovery and read ceilings.
     pub fn open_with_limits(
         path: impl AsRef<Path>,
         limits: FjallOwnerLimits,
@@ -219,7 +213,6 @@ impl FjallStore {
                 .map_or_else(|| limits.clone(), |owner| owner.read.intersect(limits)),
         )
     }
-    /// Get a value under an individual call ceiling and shared operation ledger.
     pub fn get_bounded(
         &self,
         key: &str,
@@ -254,7 +247,6 @@ impl FjallStore {
             })
             .transpose()
     }
-    /// Return every key matching a prefix, or a typed refusal.
     pub fn list_bounded(
         &self,
         prefix: &str,
@@ -269,7 +261,6 @@ impl FjallStore {
             .map_err(read_error)?;
         strings(keys, &mut call, operation)
     }
-    /// Probe whether a prefix has a visible key, without creating an output list.
     pub fn exists_bounded(
         &self,
         prefix: &str,
@@ -282,7 +273,6 @@ impl FjallStore {
             .exists_bounded(prefix.as_bytes(), end.as_deref(), &mut call, operation)
             .map_err(read_error)
     }
-    /// Return every key in a half-open interval, or a typed refusal.
     pub fn scan_bounded(
         &self,
         start: &str,

@@ -1,16 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Decisions as written: the design record's §0 cases and each plan's
-//! Decisions entries, with their fields lines and what their text cites.
-
 use crate::cite::Citer;
 use crate::model::{self, Key, Links};
 use regex::Regex;
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-/// One decision as found in a document.
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub key: Key,
@@ -20,8 +13,6 @@ pub struct Entry {
     pub links: Links,
     pub mentions: BTreeSet<Key>,
     pub errors: Vec<String>,
-    /// Declared in a plan under `archive_docs/`: the ruling still exists and
-    /// resolves, but it is history, not live doctrine.
     pub archived: bool,
 }
 
@@ -29,14 +20,12 @@ static CASE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(\d{1,4})\. \*\*(.
 static STATEMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^### (.+?) (\d{1,3})\. (.+)$").unwrap());
 static DECISION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^- \*\*D(\d{1,3})\b[,:.]?\s*(.*?)(?::?\*\*|$)").unwrap());
 
-/// The case numbers a design record's §0 holds, cheaply, for the citer.
 pub fn case_numbers(record: &str) -> BTreeSet<u32> {
     section(record, "## 0.", "## 1.")
         .filter_map(|(_, l)| CASE.captures(l).and_then(|c| c[1].parse().ok()))
         .collect()
 }
 
-/// The design record's §0 cases.
 pub fn record_cases(path: &str, text: &str, citer: &Citer) -> Vec<Entry> {
     let lines: Vec<(usize, &str)> = section(text, "## 0.", "## 1.").collect();
     entries(path, &lines, citer, |l| {
@@ -44,9 +33,6 @@ pub fn record_cases(path: &str, text: &str, citer: &Citer) -> Vec<Entry> {
     })
 }
 
-/// A plan's keyed decisions, under any heading that starts "## Decisions".
-/// The key may be followed by `,`, `:` or `.` (`**D24. Title (Mark, date):**`);
-/// that mark is not part of the title.
 pub fn plan_decisions(path: &str, text: &str, keyword: &str, citer: &Citer) -> Vec<Entry> {
     let lines: Vec<(usize, &str)> = section(text, "## Decisions", "## ").collect();
     entries(path, &lines, citer, |l| {
@@ -54,13 +40,11 @@ pub fn plan_decisions(path: &str, text: &str, keyword: &str, citer: &Citer) -> V
     })
 }
 
-/// The doctrine's statements, `### Naming 1. The family`, keyed `naming.1`.
 pub fn doctrine_statements(path: &str, text: &str, citer: &Citer) -> Vec<Entry> {
     let lines: Vec<(usize, &str)> = text.lines().enumerate().map(|(i, l)| (i + 1, l)).collect();
     let mut found = entries(path, &lines, citer, |l| {
         STATEMENT.captures(l).and_then(|c| Some((Key::Statement(model::slug(&c[1]), c[2].parse().ok()?), title(&c[3]))))
     });
-    // A statement's text ends at the next heading of any level.
     for e in &mut found {
         if e.links.area.is_none() {
             e.links.area = lines.iter().take(e.line).rev().find_map(|(_, l)| l.strip_prefix("## ")).map(|a| a.trim().to_string());
@@ -69,8 +53,6 @@ pub fn doctrine_statements(path: &str, text: &str, citer: &Citer) -> Vec<Entry> 
     found
 }
 
-/// Lines from the heading starting `from` to the next heading starting
-/// `until`, numbered from 1.
 fn section<'a>(text: &'a str, from: &'a str, until: &'a str) -> impl Iterator<Item = (usize, &'a str)> + 'a {
     let mut inside = false;
     text.lines().enumerate().filter_map(move |(i, l)| {
@@ -119,7 +101,6 @@ fn entries(
             });
         }
         let Some(e) = out.last_mut() else { continue };
-        // A bold title that wraps: carry it on until its closing `**`.
         if e.line != n && body.matches("**").count() % 2 == 1 {
             let part = l.trim().split("**").next().unwrap_or("");
             e.title = title(&format!("{} {part}", e.title));

@@ -1,42 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The browser's durable byte store, as a [`Backend`].
-//!
-//! IndexedDB is the one storage API every browser exposes with a durable,
-//! transactional, origin-scoped guarantee, which is the contract [`Backend`]
-//! asks for. It sits beside [`RedbBackend`](crate::RedbBackend) and
-//! [`ZipBackend`](crate::ZipBackend) as the third host realization: redb for
-//! the desktop, zip for the portable archive, this for the browser.
-//!
-//! Keys are flat strings. `list` and `scan` narrow the fetch with an
-//! `IDBKeyRange` over `getAllKeys` when the bounds are safe (see
-//! [`key_range`](crate::key_range): IndexedDB orders strings by UTF-16 code
-//! units, Muniment by code point, and they agree only for bounds below
-//! U+D800), and otherwise fall back to enumerating every key. Either way the
-//! result is post-filtered with Rust's comparison, so it is identical.
-//!
-//! Writes go through a transaction that this awaits to completion, so `put`,
-//! `delete`, and `apply` resolve only once the browser has committed. `apply`
-//! puts every op in ONE transaction, which is what makes a multi-key write
-//! atomic: a tab closed mid-batch leaves the previous state, not half of it.
-//!
-//! # Version changes
-//!
-//! When another page opens the same database at a higher version, the browser
-//! fires `versionchange` here. This connection closes itself so the upgrade
-//! can proceed, and every later operation fails with a clear [`StoreError`]
-//! ("database closed for a newer version; reopen"); hosts poll
-//! [`IndexedDbBackend::is_closed_for_upgrade`] to reload. Conversely, if
-//! `open` itself is blocked by another connection holding an older version,
-//! it fails immediately with a typed error rather than waiting (an open
-//! request that is blocked can wait indefinitely); the abandoned request
-//! closes its connection if the browser later completes it. Browser behavior
-//! here is not covered by native unit tests; only the pure state is.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -58,15 +19,12 @@ use crate::{Backend, StoreError, WriteOp};
 
 const DATABASE_VERSION: u32 = 1;
 
-/// A cloneable handle to one IndexedDB object store.
 #[derive(Clone)]
 pub struct IndexedDbBackend {
     database: IdbDatabase,
     store_name: String,
     read_only: bool,
     closed: ClosedFlag,
-    /// Keeps the `onversionchange` closure alive for the life of the
-    /// connection (shared by clones) and unregisters it on drop.
     _version_guard: Rc<VersionChangeGuard>,
 }
 
@@ -82,8 +40,6 @@ impl Drop for VersionChangeGuard {
 }
 
 impl IndexedDbBackend {
-    /// Open or create a database whose one object store contains flat Muniment
-    /// byte keys.
     pub async fn open(database_name: &str, store_name: &str) -> Result<Self, StoreError> {
         let factory = indexed_db_factory()?;
         let request = factory
@@ -111,9 +67,6 @@ impl IndexedDbBackend {
                 value
             },
             Err(error) => {
-                // Blocked: the request is still pending and may yet fire
-                // `upgradeneeded`/`success`, so its closures must outlive
-                // this call. One-shot, rare path.
                 if matches!(&error, StoreError::Backend(m) if m == crate::idb_lifecycle::OPEN_BLOCKED)
                 {
                     on_upgrade.forget();
@@ -159,22 +112,15 @@ impl IndexedDbBackend {
         })
     }
 
-    /// Whether this connection was closed because another page requested a
-    /// newer database version. Once true every operation fails; the host
-    /// should reload (or reopen) to pick up the new version.
     pub fn is_closed_for_upgrade(&self) -> bool {
         self.closed.is_closed()
     }
 
-    /// This handle with every write refused. Reads are unchanged; `put`,
-    /// `delete`, `apply` and `transact` return a [`StoreError`] without
-    /// opening an IndexedDB transaction. The original handle is unaffected.
     pub fn read_only(mut self) -> Self {
         self.read_only = true;
         self
     }
 
-    /// Whether this handle refuses writes.
     pub fn is_read_only(&self) -> bool {
         self.read_only
     }
@@ -203,8 +149,6 @@ impl IndexedDbBackend {
         Ok((transaction, store))
     }
 
-    /// Keys inside `bounds` (a superset of the Rust-order answer; callers
-    /// post-filter). Unbounded enumerates every key.
     async fn keys_in(&self, bounds: &KeyBounds) -> Result<Vec<String>, StoreError> {
         let (_transaction, store) = self.transaction(IdbTransactionMode::Readonly)?;
         let lower = bounds.lower.as_deref().map(JsValue::from_str);
@@ -232,12 +176,6 @@ impl IndexedDbBackend {
             .collect())
     }
 
-    /// Every key and its bytes, fetched from an already-open `store`. Used by
-    /// [`transact`](Backend::transact) to snapshot the whole object store
-    /// before calling the caller's closure: `get_all_keys`/`get_all` are two
-    /// requests against the same store within the same transaction, so both
-    /// see the state the transaction opened with, before any of this call's
-    /// own writes land.
     async fn all_entries(store: &IdbObjectStore) -> Result<HashMap<String, Vec<u8>>, StoreError> {
         let keys_request = store.get_all_keys().map_err(js_backend_error)?;
         let keys_value = await_request(&keys_request).await?;
@@ -260,9 +198,6 @@ impl IndexedDbBackend {
     }
 }
 
-/// An in-memory snapshot of an object store, fetched up front so
-/// [`IndexedDbBackend::transact`]'s closure can read synchronously against a
-/// fixed point in time rather than awaiting a JS promise per read.
 struct SnapshotReader(HashMap<String, Vec<u8>>);
 
 impl TransactionReader for SnapshotReader {
@@ -381,14 +316,6 @@ impl Backend for IndexedDbBackend {
         await_transaction(&transaction).await
     }
 
-    /// Honest: one `Readwrite` transaction. `get_all_keys`/`get_all` (the
-    /// gets) resolve into an in-memory snapshot before `f` runs, and the
-    /// `put`/`delete` requests `f`'s writes describe are then issued against
-    /// the *same* still-open transaction, before this awaits its
-    /// `oncomplete`. No JS event-loop turn separates the reads from the
-    /// writes' commit, so nothing else can interleave: an IndexedDB
-    /// transaction only auto-closes once control returns to the browser event
-    /// loop with no pending request, which never happens here.
     async fn transact(&self, f: TransactFn) -> Result<(), StoreError> {
         self.check_writable()?;
         let (transaction, store) = self.transaction(IdbTransactionMode::Readwrite)?;
@@ -413,9 +340,6 @@ impl Backend for IndexedDbBackend {
     }
 }
 
-/// Await an open request. Unlike [`await_request`] this also resolves on
-/// `blocked` (with a typed error), so a held older connection cannot hang
-/// the caller.
 async fn await_open(request: &IdbRequest) -> Result<JsValue, StoreError> {
     let open: &web_sys::IdbOpenDbRequest = request.unchecked_ref();
     let (sender, receiver) = oneshot::channel::<Result<(), StoreError>>();

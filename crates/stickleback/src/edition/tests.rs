@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use p2panda_core::{Body, Header};
 
 use super::*;
@@ -84,7 +78,6 @@ fn tampered_body_and_forged_operation_refuse() {
         verify_edition_chain(&key_of(&key), &operations, limits),
         Err(EditionError::Invalid(_))
     ));
-    // Another key's valid edition is not a member of this log.
     let intruder = SigningKey::generate();
     let mut forged = log(&key, 1);
     forged.extend(log(&intruder, 2).into_iter().skip(1));
@@ -92,7 +85,6 @@ fn tampered_body_and_forged_operation_refuse() {
         verify_edition_chain(&key_of(&key), &forged, limits).unwrap_err(),
         EditionError::WrongAuthor
     );
-    // Altering a signed header breaks the signature.
     let mut header = log(&key, 1)[0].header.encode();
     let last = header.len() - 1;
     header[last] ^= 1;
@@ -239,7 +231,6 @@ fn a_key_held_elsewhere_writes_the_same_log_and_its_refusal_stops_it() {
     let elsewhere: Vec<_> = (1..=3)
         .map(|seed| writer.append(&snapshot_body(seed)).unwrap())
         .collect();
-    // Ed25519 is deterministic: the same key signs the same log.
     assert_eq!(elsewhere, in_process);
     let chain = verify_edition_chain(&public, &elsewhere, EditionLimits::default()).unwrap();
 

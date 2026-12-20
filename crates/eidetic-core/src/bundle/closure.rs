@@ -1,18 +1,9 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::Bundle;
 use crate::{
     BlobFetcher, BlobManifest, Error, ManifestId, PayloadSealer, Result, Store, TypedPayload,
 };
 use std::collections::{HashMap, HashSet};
 
-/// Limits count the root and all examined references, even unsuccessful ones.
-/// `max_bytes` bounds cumulative declared cleartext; a fetcher must enforce
-/// its own download limit before materializing remote bodies.
 #[derive(Clone, Copy, Debug)]
 pub struct BundleLimits {
     pub max_depth: usize,
@@ -36,8 +27,6 @@ pub struct VerifiedMember {
     pub bytes: Vec<u8>,
 }
 
-/// Authenticated closure in root-first discovery order. An optional subtree
-/// that is unavailable is excluded in full; repeated members appear once.
 #[derive(Debug)]
 pub struct BundleClosure {
     pub root: ManifestId,
@@ -156,10 +145,6 @@ impl Walk<'_> {
     }
 }
 
-/// Verify a bundle and all of its required parts with version-aware, seal-aware
-/// reads. The caller must authorize the root and each distinct member under the
-/// current grant, and may reject schemas its profile does not recognize. Pass
-/// [`crate::NoFetcher`] to require reconstruction without an origin service.
 pub async fn verify_bundle_closure(
     store: &mut dyn Store,
     fetcher: &mut dyn BlobFetcher,
@@ -204,8 +189,6 @@ pub async fn verify_bundle_closure(
     Ok(closure)
 }
 
-// A real back-edge would require a self-referential content hash. Enter at
-// the recursive boundary so this tests cycle rejection, not a bad digest.
 #[test]
 fn active_ancestor_is_a_cycle_even_before_fetch() {
     let root = ManifestId::of_blob(b"active root");

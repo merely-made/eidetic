@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Model-free retrieval over a borrowed, owner-authorized retained corpus.
-//! Passage selectors count Unicode scalar values, not UTF-8 bytes.
-
 use crate::{DocumentIndex, DocumentIndexConfig, SearchDocument};
 use eidetic::models::recall::{
     InferencePassage, PassageSelector, RecallSourceId, RetainedSourceText,
@@ -19,9 +10,6 @@ use std::{
 
 pub const CHUNKER_VERSION: &str = "mere.unicode-chunks/v1";
 
-/// The host owns storage and decides which sources are admitted. The revision
-/// must change on any session or admission change, including removal and
-/// readmission of the same version. Source head changes are observed separately.
 pub trait RetainedSourceOwner: Send + Sync {
     fn snapshot(&self) -> Result<Vec<RetainedSourceText>, String>;
     fn current_version(&self, source: &RecallSourceId) -> Result<Option<String>, String>;
@@ -48,8 +36,6 @@ pub struct StaleSource {
 pub struct SearchResult {
     pub passages: Vec<InferencePassage>,
     pub stale: Vec<StaleSource>,
-    /// Selected identities absent from the indexed snapshot; absence is not a
-    /// claim that the source has no matching text.
     pub unavailable_sources: Vec<RecallSourceId>,
 }
 
@@ -139,7 +125,6 @@ impl RecallIndex {
         &self.passages
     }
 
-    /// Observes each indexed selected source once. Empty scope selects nothing.
     pub fn observe_heads(&self, scope: &[RecallSourceId]) -> SourceHeads {
         scope
             .iter()
@@ -154,8 +139,6 @@ impl RecallIndex {
             .collect()
     }
 
-    /// Observe heads again, checking the snapshot session/admission revision.
-    /// This does not compare the new heads with an earlier observation.
     pub fn reobserve_heads(&self, scope: &[RecallSourceId]) -> Result<SourceHeads, String> {
         if self.owner.scope_revision()? != self.scope_revision {
             return Err("recall scope changed during operation".into());
@@ -167,9 +150,6 @@ impl RecallIndex {
         Ok(current)
     }
 
-    /// Rankings against supplied observations only, without a current-authority
-    /// guarantee. Callers emitting current-authorized results must recheck
-    /// admission and compare the observations with `reobserve_heads`.
     pub fn rankings_observed(
         &self,
         question: &str,
@@ -209,7 +189,6 @@ impl RecallIndex {
             .then_with(|| a.cmp(b))
     }
 
-    /// Search an explicit selection and revalidate the owner before returning.
     pub fn search(&self, question: &str, scope: &[RecallSourceId]) -> Result<SearchResult, String> {
         if self.owner.scope_revision()? != self.scope_revision {
             return Err("recall scope changed during operation".into());

@@ -1,11 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Focused proof that p2panda's prune law composes with the shared store.
-
 use muniment::MemoryBackend;
 use p2panda_core::prune::{PruneFlag, validate_prunable_backlink};
 use p2panda_core::{Body, Hash, Header, Operation, SigningKey, Topic, VerifyingKey};
@@ -77,10 +69,6 @@ where
     E: p2panda_core::Extensions,
 {
     let body = Body::from_bytes(b"fixture");
-    // p2panda 0.7.1 made the header's CBOR cache, size and digest private
-    // and folded signing into the builder: `build` encodes, signs and
-    // caches the digest in one step, so the struct-literal + `sign` pair
-    // has no equivalent. `body` sets payload_size and payload_hash.
     let header = Header::builder()
         .body(body.as_bytes())
         .seq_num(0)
@@ -96,10 +84,6 @@ fn operation(
     prune: bool,
 ) -> Operation<PrunableExtension> {
     let body = Body::from_bytes(format!("event-{seq_num}").as_bytes());
-    // p2panda 0.7.1 made the header's CBOR cache, size and digest private
-    // and folded signing into the builder: `build` encodes, signs and
-    // caches the digest in one step, so the struct-literal + `sign` pair
-    // has no equivalent. `body` sets payload_size and payload_hash.
     let header = Header::builder()
         .body(body.as_bytes())
         .seq_num(seq_num)

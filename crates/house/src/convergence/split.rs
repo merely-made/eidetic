@@ -1,29 +1,12 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! A lock that holds one git source at two revisions. A fresh resolve never
-//! writes one; a scoped `cargo update -p` or a hand-moved line does. Cargo
-//! still builds from it, so packages of one repository compile against each
-//! other at commits that never met upstream, and cargo-deny panics reading it.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// One git source and the packages a lock holds at each of its revisions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Split {
-    /// Cargo's source without `git+` or the commit.
     pub source: String,
-    /// Full revision to the names of the packages held there.
     pub revisions: BTreeMap<String, BTreeSet<String>>,
 }
 
-/// The git sources `lock` (a `Cargo.lock`'s text) holds at more than one
-/// revision, by source. A `branch` and a `rev` of one repository are two
-/// sources to cargo and are not compared.
-///
-/// # Errors
-/// Text that is not TOML.
 pub fn splits(lock: &str) -> Result<Vec<Split>, String> {
     let table: toml::Table = lock.parse().map_err(|e| format!("Cargo.lock: {e}"))?;
     let mut held: BTreeMap<String, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();
@@ -37,11 +20,9 @@ pub fn splits(lock: &str) -> Result<Vec<Split>, String> {
     Ok(held.into_iter().filter(|(_, r)| r.len() > 1).map(|(source, revisions)| Split { source, revisions }).collect())
 }
 
-/// How many package names a line lists per revision before counting.
 const NAMED: usize = 3;
 
 impl Split {
-    /// One line: the source, then each revision with the packages held there.
     pub fn line(&self, lock: &Path) -> String {
         let each: Vec<String> = self
             .revisions
@@ -63,8 +44,6 @@ impl Split {
     }
 }
 
-/// The splits in the lock beside `manifest`, one line each. A missing or
-/// unreadable lock gives none: cargo writes one before any check reads it.
 pub fn lines(manifest: &Path) -> Vec<String> {
     let dir = manifest.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let lock = dir.join("Cargo.lock");

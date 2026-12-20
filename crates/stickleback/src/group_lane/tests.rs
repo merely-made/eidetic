@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use identity::InMemoryProvider;
 use muniment::MemoryBackend;
 use pollster::block_on;
@@ -18,7 +12,6 @@ struct Member {
     backend: MemoryBackend,
     lane: GroupKeyLane<MemoryBackend>,
     session: GroupSession,
-    /// What the last drain's persist step saved.
     persisted: Vec<u8>,
 }
 
@@ -77,9 +70,6 @@ fn applied(drain: &GroupKeyDrain) -> Vec<[u8; 32]> {
     drain.applied.iter().map(|frame| frame.operation).collect()
 }
 
-/// A founds alone, as Turnstone does, then invites B and C. Each welcome
-/// travels by invitation; the lane carries the same dispatch to everyone.
-/// B registers only A's pre-key, as an invitee does.
 fn founded() -> Founded {
     let (mut a, a_prekey) = Member::new(0xa1);
     let (mut b, b_prekey) = Member::new(0xb2);
@@ -102,7 +92,6 @@ fn founded() -> Founded {
     Founded { a, b, c, adds }
 }
 
-/// Every member has drained the two add records.
 fn caught_up() -> Founded {
     let mut founded = founded();
     founded.b.receive(&founded.adds);
@@ -113,7 +102,6 @@ fn caught_up() -> Founded {
     founded
 }
 
-/// A removes C and rotates, authoring both dispatches on its lane.
 fn remove_and_rotate(founded: &mut Founded) -> (Operation<GroupKeyExt>, Operation<GroupKeyExt>) {
     let removal = founded
         .a
@@ -126,7 +114,6 @@ fn remove_and_rotate(founded: &mut Founded) -> (Operation<GroupKeyExt>, Operatio
     (removal, rotation)
 }
 
-/// Hosts copy this value into their overlay tags; it must never move.
 #[test]
 fn the_sync_topic_is_pinned_and_is_the_topic_records_store_under() {
     let expected = "c9e8ae9fc574d4a2612db89bf5e15958e57ec31f2fce04701fa7f1ca55802236";
@@ -205,7 +192,6 @@ fn rotation_after_removal_reaches_b_and_not_c() {
         f.c.session.open(&after),
         Err(GroupSessionError::Crypto(GroupCryptoError::UnknownEpoch(_)))
     ));
-    // Positive control in the same run: C still opens what it was sent.
     assert_eq!(f.c.session.open(&before).unwrap(), b"before removal");
     assert_eq!(f.b.session.current_epoch(), f.a.session.current_epoch());
     assert_ne!(f.c.session.current_epoch(), f.a.session.current_epoch());
@@ -239,7 +225,7 @@ fn out_of_order_delivery_applies_in_causal_order() {
 #[test]
 fn a_frame_ahead_of_its_author_sequence_stays_pending() {
     let mut f = caught_up();
-    f.a.session.update().unwrap(); // never carried on the lane
+    f.a.session.update().unwrap();
     let rotation = f.a.session.update().unwrap();
     let rotation = block_on(f.a.lane.author_dispatch(&rotation)).unwrap();
     f.b.receive([&rotation]);
@@ -278,7 +264,6 @@ fn a_reopened_store_does_not_reprocess_frames() {
     assert_eq!(f.b.drain().applied.len(), 2);
     let after = f.a.session.seal_random(b"after reopen").unwrap();
 
-    // Drop B's lane and live session; reopen both from what was persisted.
     let Member {
         identity,
         backend,
@@ -292,7 +277,6 @@ fn a_reopened_store_does_not_reprocess_frames() {
     assert_eq!(reopened, GroupKeyDrain::default());
     assert_eq!(session.open(&after).unwrap(), b"after reopen");
 
-    // Positive control: without settled marks the same records are judged.
     let unmarked = GroupKeyLane::for_identity(MemoryBackend::new(), GROUP, identity.clone()).unwrap();
     for operation in f.adds.iter().chain([&removal, &rotation]) {
         block_on(unmarked.accept(operation)).unwrap();
@@ -316,7 +300,6 @@ fn failed_persist_can_retry_same_live_session_before_settling() {
     assert!(matches!(failed, Err(GroupKeyLaneError::Persist(_))));
     assert_eq!(f.b.session.to_bytes().unwrap(), before);
 
-    // The same live session must apply and save the transition on retry.
     let mut saved = None;
     let retried = block_on(f.b.lane.drain_ready(&mut f.b.session, |session| {
         saved = Some(session.to_bytes()?);
@@ -327,8 +310,6 @@ fn failed_persist_can_retry_same_live_session_before_settling() {
     assert!(retried.superseded.is_empty());
     let saved = saved.expect("retry must persist before settling");
 
-    // A fresh lane/session sees the settled marks and can decrypt data in
-    // the epoch installed by the retried transition.
     let after = f.a.session.seal_random(b"after retry").unwrap();
     let Member {
         identity, backend, ..
@@ -371,7 +352,6 @@ fn a_record_whose_author_attestation_does_not_verify_is_refused() {
         );
         assert!(!block_on(f.b.lane.store.has_operation(&forged.hash)).unwrap());
     }
-    // Positive control: the genuine record is admitted by the same replica.
     assert_eq!(
         block_on(f.b.lane.accept(&removal)).unwrap(),
         GroupKeyAdmission::Inserted { released: 0 }

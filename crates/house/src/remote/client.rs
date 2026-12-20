@@ -1,9 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The calling side of `house remote`: `send` checks the branch, ships it
-//! and follows the run; `fetch` asks the host for a run's record later.
-
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -13,8 +7,6 @@ use super::{Bundle, Reply, bundle_args, checked_name, host, host_line, parse, pa
 use super::{record, repo_name, select, ssh_args, worktrees_on};
 use crate::args::Options;
 
-/// Checks the branch here, ships it, runs the command on the host and
-/// brings the record back.
 pub(super) fn send(args: &[String]) -> Result<u8, String> {
     let s = parse(args)?;
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
@@ -62,8 +54,6 @@ pub(super) fn send(args: &[String]) -> Result<u8, String> {
     finish(&s.host, &text, code, s.record.as_deref())
 }
 
-/// `house remote fetch`: a run's record by id, or the latest of a
-/// repository; `--wait` follows a run still going until it ends.
 pub(super) fn fetch(args: &[String]) -> Result<u8, String> {
     let o = Options::parse(args, &["latest", "wait"], &["host", "run", "repo", "record", "ssh", "house"])?;
     let host = o.value("host").ok_or("--host is required")?;
@@ -80,8 +70,6 @@ pub(super) fn fetch(args: &[String]) -> Result<u8, String> {
     finish(host, &text, code, o.value("record").map(Path::new))
 }
 
-/// Acts on a host's reply: a record is checked, written to `record` if
-/// given, printed, and summed up; its exit code comes back.
 fn finish(host: &str, text: &str, ssh_code: Option<i32>, record: Option<&Path>) -> Result<u8, String> {
     match parse_reply(text) {
         Reply::Done { record: rec, .. } => {
@@ -125,9 +113,6 @@ fn batch_check(top: &Path, shas: &[String]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Runs `words` on the host with `stdin` (a bundle) or none, the host's
-/// stderr passed through. A run's id is printed as soon as its line
-/// arrives; the whole stdout and ssh's exit code come back.
 fn ssh_reply(ssh: &str, host: &str, words: &[String], stdin: Option<&Path>) -> Result<(String, Option<i32>), String> {
     let input = match stdin {
         Some(path) => Stdio::from(File::open(path).map_err(|e| format!("{}: {e}", path.display()))?),

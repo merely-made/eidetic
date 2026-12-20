@@ -1,14 +1,6 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 use std::collections::{HashMap, HashSet};
 
-/// Hash order is not navigation state: a snapshot lists what a map or set holds
-/// by snapshot index, so equal state always writes an equal snapshot.
 fn sorted_by_key<T, I: Ord>(items: impl Iterator<Item = T>, key: impl Fn(&T) -> I) -> Vec<T> {
     let mut items: Vec<T> = items.collect();
     items.sort_by_key(key);

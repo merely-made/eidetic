@@ -1,13 +1,7 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Limits for the opt-in bounded Fjall owner.
-
 use crate::StoreError;
 pub use crate::StoreLimitKind as FjallLimitKind;
 pub use fjall::bounded_budget::{Budget as FjallReadBudget, ReadLimits as FjallReadLimits};
 
-/// Limits applied to recovery of the complete keyspace.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FjallRecoveryLimits {
     pub max_value_bytes: usize,
@@ -19,14 +13,12 @@ pub struct FjallRecoveryLimits {
     pub max_alloc_bytes: u64,
 }
 
-/// Recovery and per-call ceilings installed on a bounded owner.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FjallOwnerLimits {
     pub recovery: FjallRecoveryLimits,
     pub read: FjallReadLimits,
 }
 
-/// A bounded operation refused a resource request or encountered a store error.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FjallBoundError {
     Limit { kind: FjallLimitKind, limit: u64 },

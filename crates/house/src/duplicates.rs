@@ -1,14 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house duplicates [--manifest PATH]... [--repo NAME]`: the watch list.
-//! Writes `duplicates.toml` beside each workspace manifest: every duplicated
-//! crate the convergence check lets pass, and each holder of an older copy
-//! with its class (family, a newer release drops it, a newer release still
-//! needs it, at its latest release). Holders' releases come from the
-//! crates.io sparse index through `curl`. No hook reads the file; the weekly
-//! sweep rewrites it. Prints the actionable holders.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -20,32 +9,17 @@ use crate::convergence::{self, Copy, List};
 use crate::json::{self, Json};
 
 const USAGE: &str = "usage: house duplicates [--manifest PATH]... [--repo NAME]";
-/// The file written beside each workspace manifest.
 pub const FILE: &str = "duplicates.toml";
 const INDEX: &str = "https://index.crates.io";
-const HEADER: &str = "# The watch list: duplicated crates outside the convergence set, and each holder of an
-# older copy with its class. Written by `house duplicates` (eidetic, crates/house);
-# the weekly sweep rewrites it and no hook reads it. Eidetic's convergence plan D4.
-";
 
-/// What keeps an older copy in the graph.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Class {
-    /// A family crate: update it in its own repository.
     Family,
-    /// Its newest release no longer admits the older version.
     DropsIt(String),
-    /// Its newest release still requires the older version.
     StillNeeds(String),
-    /// It is at its newest release.
     Latest,
-    /// A git source outside the family, such as a fork, with no crates.io
-    /// releases to read.
     Git,
-    /// It is itself an older copy of a duplicated crate, and goes when that
-    /// copy's own holders move.
     Follows,
-    /// Its releases could not be read.
     Unknown,
 }
 
@@ -69,25 +43,18 @@ impl Class {
         }
     }
 
-    /// Whether the class names work someone can do now.
     pub fn actionable(&self) -> bool {
         matches!(self, Class::Family | Class::DropsIt(_))
     }
 }
 
-/// One release of a crate as the sparse index records it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
     pub version: Version,
     pub yanked: bool,
-    /// Normal and build requirements: (crate, requirement).
     pub requires: Vec<(String, String)>,
 }
 
-/// Reads a sparse-index file: one JSON object per line.
-///
-/// # Errors
-/// A line that is not an index entry.
 pub fn releases(text: &str) -> Result<Vec<Release>, String> {
     let mut out = Vec::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
@@ -112,9 +79,6 @@ pub fn releases(text: &str) -> Result<Vec<Release>, String> {
     Ok(out)
 }
 
-/// The class of a registry holder at `held_by` that requires `krate` at
-/// `old`, given the holder's releases. A pre-release holder may move to a
-/// newer pre-release; a release holder moves only to releases.
 pub fn classify(krate: &str, old: &str, held_by: &str, releases: &[Release]) -> Class {
     let (Ok(held_by), Ok(old)) = (Version::parse(held_by), Version::parse(old)) else { return Class::Unknown };
     let newest = releases
@@ -131,16 +95,13 @@ pub fn classify(krate: &str, old: &str, held_by: &str, releases: &[Release]) -> 
     }
 }
 
-/// One holder of an older copy.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Holder {
     pub holds: String,
-    /// `name version`.
     pub holder: String,
     pub class: Class,
 }
 
-/// One duplicated crate on the watch list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Duplicate {
     pub name: String,
@@ -152,9 +113,6 @@ fn newest_version(copies: &[Copy]) -> Option<Version> {
     copies.iter().filter_map(|c| Version::parse(&c.version).ok()).max()
 }
 
-/// The watch list for one workspace: every duplicated crate the check lets
-/// pass, and each holder of a copy older than the newest, classed with
-/// `index` (crate name to its releases; a name missing reads as unknown).
 pub fn watch_list(
     list: &List,
     repo: &str,
@@ -199,9 +157,6 @@ fn holder_class(
     }
 }
 
-/// The holders `classify` reads crates.io for: registry holders, and git
-/// holders, whose crate may also be released there. The family filter is
-/// the caller's: a family holder is never classed from the index.
 pub fn registry_holders(graph: &BTreeMap<String, Vec<Copy>>) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for copies in graph.values().filter(|c| c.len() > 1) {
@@ -221,11 +176,13 @@ fn quoted(s: &str) -> String {
     toml::Value::String(s.to_string()).to_string()
 }
 
-/// The file's text for one workspace.
 pub fn render(duplicates: &[Duplicate]) -> String {
-    let mut out = HEADER.to_string();
+    let mut out = String::new();
     for d in duplicates {
-        out.push_str(&format!("\n[[duplicate]]\ncrate = {}\n", quoted(&d.name)));
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&format!("[[duplicate]]\ncrate = {}\n", quoted(&d.name)));
         let copies: Vec<String> = d.copies.iter().map(|c| quoted(&format!("{} from {}", c.version, c.place()))).collect();
         out.push_str(&format!("copies = [{}]\n", copies.join(", ")));
         if d.holders.is_empty() {
@@ -246,8 +203,6 @@ pub fn render(duplicates: &[Duplicate]) -> String {
     out
 }
 
-/// A double-quoted curl config value: curl reads backslash escapes there,
-/// and TOML's quoting may pick a single-quoted literal curl does not read.
 fn curl_quoted(s: &str) -> String {
     let mut out = String::from('"');
     for c in s.chars() {
@@ -260,7 +215,6 @@ fn curl_quoted(s: &str) -> String {
     out
 }
 
-/// The sparse-index path of a crate.
 pub fn index_path(name: &str) -> String {
     let n = name.to_ascii_lowercase();
     match n.len() {
@@ -271,11 +225,6 @@ pub fn index_path(name: &str) -> String {
     }
 }
 
-/// Fetches the index files of `names` with one `curl` run; a crate whose
-/// file did not arrive is left out.
-///
-/// # Errors
-/// `curl` failing to start, or the scratch directory failing.
 pub fn fetch(names: &BTreeSet<String>) -> Result<BTreeMap<String, Vec<Release>>, String> {
     if names.is_empty() {
         return Ok(BTreeMap::new());
@@ -316,7 +265,6 @@ fn target(manifest: &str) -> PathBuf {
     Path::new(manifest).parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).join(FILE)
 }
 
-/// The `duplicates` command line, without `duplicates` itself.
 pub fn run(args: &[String]) -> ExitCode {
     let options = match Options::parse(args, &[], &["manifest", "repo"]) {
         Ok(o) => o,

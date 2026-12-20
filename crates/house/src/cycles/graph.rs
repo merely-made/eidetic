@@ -1,12 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! Directed node pairs: strongly connected components, the pairs on a
-//! cycle, and the shortest cycle through a pair.
-
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
-/// A directed edge between two nodes.
 pub type Pair = (String, String);
 
 fn adjacency(pairs: &BTreeSet<Pair>) -> BTreeMap<&str, BTreeSet<&str>> {
@@ -24,7 +17,6 @@ fn enter<'a>(node: &'a str, index: &mut HashMap<&'a str, usize>, low: &mut HashM
     low.insert(node, n);
 }
 
-/// Strongly connected components of more than one node (Tarjan, iterative).
 pub fn sccs(pairs: &BTreeSet<Pair>) -> Vec<BTreeSet<String>> {
     let graph = adjacency(pairs);
     let mut index: HashMap<&str, usize> = HashMap::new();
@@ -36,7 +28,6 @@ pub fn sccs(pairs: &BTreeSet<Pair>) -> Vec<BTreeSet<String>> {
         if index.contains_key(start) {
             continue;
         }
-        // Each frame: a node and the neighbours it has yet to visit.
         let mut frames: Vec<(&str, Vec<&str>)> = Vec::new();
         let next_of = |node: &str| graph[node].iter().rev().copied().collect::<Vec<&str>>();
         enter(start, &mut index, &mut low);
@@ -80,7 +71,6 @@ pub fn sccs(pairs: &BTreeSet<Pair>) -> Vec<BTreeSet<String>> {
     result
 }
 
-/// The pairs whose two ends sit in one strongly connected component.
 pub fn cyclic_pairs(pairs: &BTreeSet<Pair>) -> BTreeSet<Pair> {
     let mut comp_of: HashMap<String, usize> = HashMap::new();
     for (number, component) in sccs(pairs).into_iter().enumerate() {
@@ -91,9 +81,6 @@ pub fn cyclic_pairs(pairs: &BTreeSet<Pair>) -> BTreeSet<Pair> {
     pairs.iter().filter(|(a, b)| comp_of.get(a).is_some_and(|c| comp_of.get(b) == Some(c))).cloned().collect()
 }
 
-/// The shortest cycle through each of the `through` pairs (default: all),
-/// rotated to start at its least node, deduplicated, shortest first, at most
-/// `limit`. Each cycle ends where it starts.
 pub fn witnesses(pairs: &BTreeSet<Pair>, through: Option<&BTreeSet<Pair>>, limit: usize) -> Vec<Vec<String>> {
     let graph = adjacency(pairs);
     let mut found: BTreeSet<Vec<String>> = BTreeSet::new();
@@ -118,7 +105,7 @@ pub fn witnesses(pairs: &BTreeSet<Pair>, through: Option<&BTreeSet<Pair>>, limit
             route.push(n);
             node = previous[n];
         }
-        route.reverse(); // b ... a
+        route.reverse();
         let mut body: Vec<&str> = vec![a.as_str()];
         body.extend(&route[..route.len() - 1]);
         let turn = body.iter().enumerate().min_by_key(|(_, n)| **n).map_or(0, |(i, _)| i);

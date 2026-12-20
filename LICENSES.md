@@ -1,5 +1,7 @@
 # License provenance
 
+[Source notices by file](SOURCE-NOTICES.md)
+
 The source promotion preserves the existing licenses, published grants and per-file notices. Current workspace license metadata is MPL-2.0; see [LICENSE](LICENSE).
 
 ## Luggage derivative notices

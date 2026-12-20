@@ -1,32 +1,15 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. SPDX-License-Identifier: MPL-2.0
-//! Generated tag suggestions, kept outside asserted personal tags.
-//!
-//! A suggestion is an immutable, content-addressed record of what a producer
-//! proposed over one retained input revision. Review is a separate append-only
-//! record, never a mutation of the suggestion. Accepting yields a draft that the
-//! owning application may admit through its own attributed funnel; Eidetic does
-//! not write personal tags, and nothing here grants access or touches storage.
 use super::{ResearchError, TagIdentity};
 use crate::Hash;
 use crate::models::recall::{PassageSelector, RecallSourceId};
 use serde::{Deserialize, Serialize};
 
-/// Identity-owned tag concept reference: owner plus concept id. Two concepts
-/// with equal concept strings but different owners are distinct.
 pub type TagRef = TagIdentity;
 
-/// Declared lifecycle at which a suggestion stays queryable. Separate from
-/// personal tag assertion and from clip promotion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KeepingTier {
-    /// A runtime observation that need not survive the session.
     Runtime,
-    /// A rebuildable index entry; may be regenerated from its inputs.
     Rebuildable,
-    /// Kept with retained clips and notes; survives reopening.
     Retained,
 }
 
@@ -37,7 +20,6 @@ pub enum SuggestionProducerKind {
     Model { model: String, revision: String },
     Rule { name: String },
 }
-/// Payload-free producer class, for filtering.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProducerClass {
@@ -65,22 +47,17 @@ pub struct SuggestionProducer {
 #[serde(deny_unknown_fields)]
 pub struct TagSuggestionV1 {
     pub subject: RecallSourceId,
-    /// The retained input revision the producer read.
     pub subject_version: String,
     pub input_text_hash: Hash,
     pub concept: TagRef,
     pub producer: SuggestionProducer,
-    /// Run id; a regeneration carries a new one.
     pub run: String,
-    /// BLAKE3 of the canonical settings bytes, supplied by the caller.
     pub settings_digest: Hash,
     pub evidence: Vec<PassageSelector>,
     pub score: Option<f32>,
     pub keeping: KeepingTier,
 }
 impl TagSuggestionV1 {
-    /// Deterministic id over the canonical serialization of every field, so a
-    /// regeneration with a new run is a new suggestion and overwrites nothing.
     pub fn id(&self) -> Hash {
         let mut bytes = b"eidetic.TagSuggestion/v1\0".to_vec();
         bytes.extend(serde_json::to_vec(self).expect("suggestion serializes"));
@@ -94,7 +71,6 @@ pub enum ReviewDecision {
     Accepted,
     Rejected { reason: Option<String> },
 }
-/// Append-only review of one suggestion.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TagSuggestionReviewV1 {
@@ -103,7 +79,6 @@ pub struct TagSuggestionReviewV1 {
     pub reviewer: String,
     pub at_unix_micros: i64,
 }
-/// What the owning application admits through its own attributed funnel.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PersonalTagAssertionDraftV1 {
@@ -114,7 +89,6 @@ pub struct PersonalTagAssertionDraftV1 {
     pub cites_suggestion: Hash,
 }
 
-/// Accept: a review record plus the draft assertion citing the suggestion.
 pub fn accept(
     suggestion: &TagSuggestionV1,
     reviewer: &str,
@@ -137,7 +111,6 @@ pub fn accept(
         },
     )
 }
-/// Reject: a review record only. Never produces or retracts an assertion.
 pub fn reject(
     suggestion: &TagSuggestionV1,
     reviewer: &str,
@@ -181,14 +154,6 @@ impl ReviewState {
         }
     }
 }
-/// Current review state of one suggestion among arbitrary reviews.
-///
-/// Reviews for other suggestions are ignored. The latest review by
-/// `at_unix_micros` wins. Ties break deterministically, independent of input
-/// order: a rejection outranks an acceptance, then the greater reviewer string,
-/// then the greater rejection reason (`None` < `Some`). A later rejection after
-/// an acceptance changes only this state; it does not retract a personal
-/// assertion already admitted from the accepted draft.
 pub fn review_state(suggestion_id: &Hash, reviews: &[TagSuggestionReviewV1]) -> ReviewState {
     let key = |r: &TagSuggestionReviewV1| {
         let (rank, reason) = match &r.decision {
@@ -217,7 +182,6 @@ pub fn review_state(suggestion_id: &Hash, reviews: &[TagSuggestionReviewV1]) -> 
     }
 }
 
-/// Query filter; every `Some` field must match.
 #[derive(Clone, Debug, Default)]
 pub struct SuggestionFilter {
     pub subject_version: Option<String>,
@@ -233,8 +197,6 @@ pub struct SuggestionView<'a> {
     pub suggestion: &'a TagSuggestionV1,
     pub review: ReviewState,
 }
-/// Suggestions for `subject` with their review state, in input order. Reads
-/// suggestion and review records only; personal tags are never consulted.
 pub fn suggestions_for<'a>(
     subject: &RecallSourceId,
     suggestions: &'a [TagSuggestionV1],
@@ -275,7 +237,6 @@ fn nonempty(s: &str) -> bool {
 fn invalid(s: &str) -> ResearchError {
     ResearchError::Invalid(s.into())
 }
-/// Intrinsic checks; hosts also validate the outer schema.
 pub fn validate_suggestion(s: &TagSuggestionV1) -> Result<(), ResearchError> {
     if !nonempty(&s.subject.source) || !nonempty(&s.subject_version) {
         return Err(invalid("suggestion subject or input revision empty"));
@@ -304,14 +265,12 @@ pub fn validate_suggestion(s: &TagSuggestionV1) -> Result<(), ResearchError> {
     }
     Ok(())
 }
-/// Validate a review: non-empty reviewer and suggestion-independent shape.
 pub fn validate_review(r: &TagSuggestionReviewV1) -> Result<(), ResearchError> {
     if !nonempty(&r.reviewer) {
         return Err(invalid("review reviewer empty"));
     }
     Ok(())
 }
-/// Validate an assertion draft.
 pub fn validate_assertion_draft(d: &PersonalTagAssertionDraftV1) -> Result<(), ResearchError> {
     if !nonempty(&d.subject.source)
         || !nonempty(&d.subject_version)

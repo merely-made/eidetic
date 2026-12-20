@@ -1,22 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Sealed capture primitives over a caller-owned store.
-//!
-//! The caller owns a separate store and serializes access (Turnstone: its
-//! trail actor). Legacy unsealed stores are never opened here, and a sealed
-//! namespace never adopts or overwrites an unsealed or partial role. The key
-//! layout (`turnstone/sealed-source-capture/v1/<request id>` receipts, the
-//! `blob:`/`manifest:` pairs, the `sealed-v1:` annotation tag) is the stored
-//! format Turnstone's existing sessions carry; it does not change here.
-//!
-//! No call uses `transact`. Correctness rests on ordered writes,
-//! content-addressed idempotent artifacts and receipt-then-recover, so the
-//! module works unchanged over a backend without cross-key atomicity.
-
 mod receipt;
 mod request;
 
@@ -26,17 +7,9 @@ use crate::{PayloadSealer, TypedPayload};
 pub use receipt::receipts;
 pub use request::{acknowledge, capture_request, verify};
 
-/// Receipt key prefix; the full key is the prefix plus the request id.
 pub const RECEIPT_PREFIX: &str = "turnstone/sealed-source-capture/v1/";
-/// The tag a sealed annotation manifest id carries in [`StoredSourceDocument`](crate::capture::StoredSourceDocument).
 pub const SEALED_TAG: &str = "sealed-v1:";
 
-/// Save a typed payload sealed and local-only, refusing any conflicting,
-/// unsealed or partial artifact already at its content address.
-///
-/// # Errors
-/// A [`CaptureError`] when custody refuses, an existing artifact conflicts or
-/// is incomplete, or the store fails.
 pub async fn save<T: TypedPayload>(
     store: &mut dyn crate::Store,
     sealer: &dyn PayloadSealer,
@@ -113,12 +86,6 @@ pub async fn save<T: TypedPayload>(
     .map_err(|error| CaptureError::from(error).context("sealed capture artifact write refused"))
 }
 
-/// Load a sealed local-only artifact, checking manifest role, marker, size and
-/// digest before returning the value.
-///
-/// # Errors
-/// A [`CaptureError`] when the artifact is missing, unsealed, conflicting,
-/// refused by custody, or fails its size or digest check.
 pub async fn load<T: TypedPayload>(
     store: &mut dyn crate::Store,
     sealer: &dyn PayloadSealer,
@@ -156,10 +123,6 @@ pub async fn load<T: TypedPayload>(
     Ok(value)
 }
 
-/// Parse a manifest id from its string form.
-///
-/// # Errors
-/// When the string is not a manifest id.
 pub fn parse_id(s: &str) -> Result<crate::ManifestId, CaptureError> {
     serde_json::from_value(serde_json::Value::String(s.to_owned()))
         .map_err(|_| "sealed source identity invalid".into())

@@ -1,13 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! The resolved note's text: each lock under a `# ---- <path>` header.
-
-/// The header line's prefix; the path follows it.
 pub const HEADER: &str = "# ---- ";
 
-/// Joins locks, in the order given, into the note's text. Each lock's bytes
-/// follow its header unchanged, as the shell script's `cat` wrote them.
 pub fn assemble(locks: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut note = Vec::new();
     for (path, bytes) in locks {
@@ -19,8 +11,6 @@ pub fn assemble(locks: &[(String, Vec<u8>)]) -> Vec<u8> {
     note
 }
 
-/// Splits a note back into (path, lock text). Text before the first header
-/// is ignored.
 pub fn split(note: &str) -> Vec<(String, String)> {
     let mut locks: Vec<(String, String)> = Vec::new();
     for line in note.split_inclusive('\n') {
@@ -34,8 +24,6 @@ pub fn split(note: &str) -> Vec<(String, String)> {
     locks
 }
 
-/// Whether a path from a note is safe to write under the repository root:
-/// relative, with no `..` or empty components.
 pub fn safe_path(path: &str) -> bool {
     !path.is_empty()
         && !path.starts_with('/')

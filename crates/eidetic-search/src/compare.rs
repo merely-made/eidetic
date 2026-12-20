@@ -1,34 +1,19 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. SPDX-License-Identifier: MPL-2.0
-
-//! Bounded, deterministic comparison of two already-authorized exact texts.
-//! The caller owns admission, availability, and observations of current heads.
 use eidetic::Hash;
 use eidetic::models::recall::{PassageSelector, RecallSourceId, RetainedSourceText};
 
-/// Identifies the algorithm and its tie-breaking behavior for replay.
 pub const COMPARISON_OPERATION: &str = "eidetic.line-comparison/v1";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ComparisonRelationship {
-    /// The user explicitly chose two sources or versions.
     Explicit,
-    /// The source owner declared a sequence of versions of the same source.
     OwnerDeclaredVersions,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ComparisonSettings {
-    /// Combined UTF-8 input bytes.
     pub max_input_bytes: usize,
-    /// Combined bytes of source and version identifiers.
     pub max_identity_bytes: usize,
-    /// Budget for table cells and bytes inspected by line comparisons.
-    /// Line comparisons of equal byte length are charged their full length,
-    /// including traceback, even if the first differing byte ends the scan.
     pub max_diff_work: usize,
-    /// Maximum number of emitted spans.
     pub max_output_spans: usize,
 }
 impl Default for ComparisonSettings {
@@ -119,8 +104,6 @@ fn identity(source: &RetainedSourceText, hash: Hash) -> ComparisonSource {
     }
 }
 
-/// Compare retained canonical text without fetching or inferring a version chain.
-/// Line endings belong to their lines; equal-length alternatives prefer deletion.
 pub fn compare(
     old: &RetainedSourceText,
     new: &RetainedSourceText,
@@ -180,8 +163,6 @@ pub fn compare(
         }
         return Ok(result);
     }
-    // Count before allocating line vectors or the table. The work limit also
-    // bounds vector sizes even when one side is empty.
     let n = old.text.split_inclusive('\n').count();
     let m = new.text.split_inclusive('\n').count();
     let cells = n

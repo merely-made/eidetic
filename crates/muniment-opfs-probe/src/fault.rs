@@ -1,53 +1,22 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Fault injection around a redb [`StorageBackend`]: call-indexed errors,
-//! short writes, a quota ceiling, and a cut (the process dies inside write
-//! `k` or before resize `k`, so nothing after it reaches the file). Generic
-//! over the inner backend, so the same plans run over [`SharedMemory`]
-//! natively (the sweep in the tests below) and over the real OPFS handle in
-//! the browser.
-//!
-//! The cut models worker termination faithfully: a terminated worker is a
-//! process kill, not a power loss. Every write before the kill is in the
-//! browser's file; the fatal write may be torn; nothing after it exists.
-//! Power loss (what `flush` buys against the OS) is the browser's promise
-//! and is out of this probe's reach from inside a worker.
-
 use std::io::{self, ErrorKind};
 use std::sync::{Arc, Mutex};
 
 use redb::StorageBackend;
 use serde::{Deserialize, Serialize};
 
-/// Which calls fail, and how. Call indices are 1-based per call kind.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct FaultPlan {
-    /// The write that fails outright, no bytes applied.
     pub fail_write_at: Option<u64>,
-    /// The write that applies only its first half, then reports a short write.
     pub short_write_at: Option<u64>,
-    /// The `sync_data` that fails.
     pub fail_sync_at: Option<u64>,
-    /// The `set_len` that fails, no resize applied.
     pub fail_set_len_at: Option<u64>,
-    /// A `set_len` above this, or a write ending past it, reports
-    /// `QuotaExceeded` with nothing applied.
     pub quota_bytes: Option<u64>,
-    /// The write inside which the process dies: `torn_bytes` of it land, then
-    /// every later call fails with `BrokenPipe` (except `close`).
     pub cut_at_write: Option<u64>,
-    /// With `cut_at_write`: how much of the fatal write lands.
     pub torn_bytes: usize,
-    /// The `set_len` before which the process dies: the resize never lands.
     pub cut_at_set_len: Option<u64>,
 }
 
-/// What the wrapper observed.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FaultCounters {
     pub reads: u64,
@@ -55,9 +24,7 @@ pub struct FaultCounters {
     pub syncs: u64,
     pub set_lens: u64,
     pub bytes_written: u64,
-    /// Human-readable record of each injected fault, in order.
     pub injected: Vec<String>,
-    /// Whether a cut fired.
     pub dead: bool,
 }
 
@@ -66,8 +33,6 @@ struct FaultState {
     counters: FaultCounters,
 }
 
-/// A handle onto the wrapper's counters that outlives handing the wrapper to
-/// redb.
 #[derive(Clone, Debug)]
 pub struct FaultWatch(Arc<Mutex<FaultState>>);
 
@@ -81,7 +46,6 @@ impl FaultWatch {
     }
 }
 
-/// The fault-injecting wrapper.
 #[derive(Debug)]
 pub struct FaultBackend<B> {
     inner: B,
@@ -253,16 +217,11 @@ impl<B: StorageBackend> StorageBackend for FaultBackend<B> {
         Ok(())
     }
 
-    /// Always forwarded: redb calls it exactly once, and a dead backend still
-    /// releases its handle.
     fn close(&self) -> io::Result<()> {
         self.inner.close()
     }
 }
 
-/// A byte image shared between opens, so a database "killed" under a fault
-/// plan can be reopened over the same bytes natively. Extends on write past
-/// the end, as a file (and an OPFS sync-access handle) does.
 #[derive(Clone, Debug, Default)]
 pub struct SharedMemory(Arc<Mutex<Vec<u8>>>);
 
@@ -342,15 +301,12 @@ mod tests {
 
     struct Run {
         image: SharedMemory,
-        /// Whether `create_with_backend` itself succeeded.
         created: bool,
-        /// Generation commits that returned Ok.
         completed: u64,
         error: Option<String>,
         counters: FaultCounters,
     }
 
-    /// Run the churn under `plan` over a fresh image.
     fn run(plan: FaultPlan, two_phase: bool) -> Run {
         let image = SharedMemory::new();
         let backend = FaultBackend::new(image.clone(), plan);
@@ -387,16 +343,11 @@ mod tests {
         }
     }
 
-    /// What reopening an image after a fault produced.
     enum Recovery {
         Reopened {
             integrity: bool,
             check: GenerationCheck,
         },
-        /// redb refused the bytes as not a database. The finding recorded in
-        /// the plan: a cut between the initial resize and the first complete
-        /// header write leaves a non-empty file redb will not open. It is only
-        /// acceptable when creation itself was cut, before anything existed.
         Uninitialized(String),
         Failed(String),
     }
@@ -417,9 +368,6 @@ mod tests {
         }
     }
 
-    /// The lane-3 invariant: a reopened store is sound and sits at the
-    /// preceding or the completed commit. `None` is the uninitialized case,
-    /// allowed only when creation itself was cut.
     fn assert_recovered(label: &str, run: &Run) -> Option<GenerationCheck> {
         match reopen(&run.image) {
             Recovery::Reopened { integrity, check } => {
@@ -449,9 +397,6 @@ mod tests {
         }
     }
 
-    /// A fault either surfaced as an error from create / materialize / a
-    /// commit, or it fell in redb's shutdown writes during `drop`, in which
-    /// case every generation had already committed.
     fn assert_fault_observed(label: &str, run: &Run) {
         if run.error.is_none() {
             assert_eq!(
@@ -475,11 +420,6 @@ mod tests {
         assert!(assert_recovered("no faults", &run).is_some());
     }
 
-    /// Lane 3, native half: die inside every write of the workload (the fatal
-    /// write landing none, half, or all of its bytes) and before every resize,
-    /// in both commit modes. Every reopen must yield the preceding or the
-    /// completed commit with the invariant intact, or be the uninitialized
-    /// case with creation itself cut.
     #[test]
     fn cut_sweep_every_write_and_resize_recovers_a_committed_generation() {
         for two_phase in [false, true] {
@@ -538,8 +478,6 @@ mod tests {
         }
     }
 
-    /// Lane 3, native half: short writes, failed writes, failed syncs, failed
-    /// resizes, and a quota ceiling, each at every call index of the workload.
     #[test]
     fn error_faults_at_every_index_leave_a_reopenable_store() {
         let baseline = run(FaultPlan::default(), false).counters;
@@ -595,7 +533,6 @@ mod tests {
                 }
             }
         }
-        // Quota: every 4 KiB ceiling from the first page up to the final size.
         let final_len = run(FaultPlan::default(), false).image.len_bytes() as u64;
         let mut ceiling = 4096;
         while ceiling < final_len {

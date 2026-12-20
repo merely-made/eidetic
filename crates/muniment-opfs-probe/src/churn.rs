@@ -1,32 +1,10 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The generation workload shared by the native fault sweep, the browser
-//! termination trials, and the portability fixture.
-//!
-//! Every commit writes a generation counter and that generation's keys in ONE
-//! transaction, and deletes the keys two generations back (so pages are freed
-//! and reused, which is where torn writes bite). A reopen is then checkable
-//! against one invariant, [`verify`]: the counter names generation `g`, every
-//! `g` key is present with the right bytes, nothing from `g + 1` is visible,
-//! and nothing older than `g - 1` survives. "Either the preceding commit or
-//! the completed commit" is exactly `g ∈ {completed, completed + 1}` with the
-//! invariant holding.
-
 use redb::{Database, ReadOnlyTable, ReadableDatabase, TableDefinition, TableError};
 use serde::{Deserialize, Serialize};
 
-/// Generation counter table.
 pub const META: TableDefinition<&str, u64> = TableDefinition::new("probe_meta");
-/// Generation payload table.
 pub const DATA: TableDefinition<&str, &[u8]> = TableDefinition::new("probe_data");
-/// The key in [`META`] that names the latest committed generation.
 pub const GENERATION_KEY: &str = "generation";
 
-/// How much each generation writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ChurnShape {
@@ -43,17 +21,14 @@ impl Default for ChurnShape {
     }
 }
 
-/// The key of entry `index` in `generation`. Fixed-width so generations sort.
 pub fn key(generation: u64, index: u32) -> String {
     format!("g/{generation:08}/{index:04}")
 }
 
-/// The prefix every key of `generation` shares.
 pub fn prefix(generation: u64) -> String {
     format!("g/{generation:08}/")
 }
 
-/// Deterministic bytes for entry `index` of `generation`.
 pub fn value(generation: u64, index: u32, len: usize) -> Vec<u8> {
     let mut hasher = blake3::Hasher::new();
     hasher.update(&generation.to_le_bytes());
@@ -63,7 +38,6 @@ pub fn value(generation: u64, index: u32, len: usize) -> Vec<u8> {
     out
 }
 
-/// Materialize both tables so a read on a fresh database finds them.
 pub fn materialize(db: &Database) -> Result<(), redb::Error> {
     let txn = db.begin_write()?;
     txn.open_table(META)?;
@@ -72,7 +46,6 @@ pub fn materialize(db: &Database) -> Result<(), redb::Error> {
     Ok(())
 }
 
-/// The latest committed generation, 0 on a fresh or table-less database.
 pub fn current_generation(db: &Database) -> Result<u64, redb::Error> {
     let read = db.begin_read()?;
     let table = match read.open_table(META) {
@@ -83,8 +56,6 @@ pub fn current_generation(db: &Database) -> Result<u64, redb::Error> {
     Ok(table.get(GENERATION_KEY)?.map(|g| g.value()).unwrap_or(0))
 }
 
-/// Commit one generation: counter plus keys in one transaction, the keys two
-/// generations back removed in the same transaction.
 pub fn commit_generation(
     db: &Database,
     generation: u64,
@@ -113,18 +84,14 @@ pub fn commit_generation(
     Ok(())
 }
 
-/// What [`verify`] found.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GenerationCheck {
     pub generation: u64,
     pub keys_present: u32,
     pub keys_expected: u32,
     pub values_ok: bool,
-    /// Keys of the previous generation still present (informational).
     pub previous_keys_present: u32,
-    /// Keys of `generation + 1` visible: must be 0 (atomicity).
     pub next_generation_keys: u32,
-    /// Keys older than `generation - 1` surviving: must be 0.
     pub stale_keys: u32,
     pub ok: bool,
 }
@@ -142,7 +109,6 @@ fn count_range(
     Ok(n)
 }
 
-/// Check the generation invariant on an open database.
 pub fn verify(db: &Database, shape: ChurnShape) -> Result<GenerationCheck, redb::Error> {
     let generation = current_generation(db)?;
     let keys_expected = if generation == 0 {

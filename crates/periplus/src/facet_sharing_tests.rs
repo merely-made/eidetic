@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A clone shares every node's facets; a write copies only the node it
-//! touches, leaves the original as it was, and is all `unshared_nodes` lists.
-
 use super::*;
 use serde_json::json;
 
@@ -57,7 +48,6 @@ fn a_write_that_changes_nothing_may_unshare_but_stays_equal() {
         .unwrap();
     assert_eq!(ids(copy.unshared_nodes(&store)), ["a"]);
     assert_eq!(copy, store, "listed, yet equal: the caller compares");
-    // Removing an absent facet, and an overlay of nothing, keep sharing.
     let mut kept = store.clone();
     assert_eq!(kept.remove(&"a".into(), &FacetId::new("absent")), None);
     kept.overlay(FacetStore::new());

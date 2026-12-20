@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! The wasm execution body: one `run_command` entry the worker script calls
-//! with a JSON [`ProbeCommand`], answering a JSON [`ProbeReport`], plus the
-//! `export_file` entry that hands the page a file's bytes as a transferable.
-//! Everything browser-specific that is not the storage backend itself lives
-//! here, in the probe, never in the adapter or the workloads.
-
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -37,7 +25,6 @@ use crate::{
     ProgressReport, ReopenReport, RoundTripReport, SmokeReport, StagedCreateReport, TryOpenReport,
 };
 
-/// redb defaults to a 1 GiB cache; a worker does not want that.
 const CACHE_BYTES: usize = 32 << 20;
 
 fn scope() -> DedicatedWorkerGlobalScope {
@@ -62,8 +49,6 @@ fn post_state(state: &str, detail: &str) -> Result<(), String> {
     post("state", json!({ "state": state, "detail": detail }))
 }
 
-/// Progress over `postMessage`, which the page stops receiving the moment it
-/// calls `terminate()`; the side file (`ProgressFile`) is what survives.
 fn post_progress(path: &str, phase: &str, generation: u64, io: &IoStats) -> Result<(), String> {
     post(
         "progress",
@@ -100,8 +85,6 @@ struct Opened {
 struct OpenFailure {
     report: OpenReport,
     dom_exception: Option<String>,
-    /// The fault counters, when the open ran under a plan and got as far as
-    /// redb (a cut inside creation is one of the lane-3 cases).
     watch: Option<FaultWatch>,
 }
 
@@ -120,8 +103,6 @@ fn io_failure(err: std::io::Error, started: f64) -> OpenFailure {
     }
 }
 
-/// Take the OPFS handle and open a redb database over it, optionally through
-/// a fault plan. `create` false refuses a missing file with `NotFound`.
 async fn open_db(
     path: &str,
     reset: bool,
@@ -151,7 +132,6 @@ async fn open_db(
             (builder.create_with_backend(faulty), Some(watch))
         },
     };
-    // On failure redb has already called `close()`: the handle is released.
     let db = outcome.map_err(|err| OpenFailure {
         dom_exception: None,
         watch: watch.clone(),
@@ -391,8 +371,6 @@ async fn execute(command: ProbeCommand) -> Result<ProbeReport, String> {
             two_phase_commit,
         } => {
             post_state("faulting", &format!("{path} under {plan:?}"))?;
-            // A plan can cut creation itself; that is a lane-3 case, not a
-            // harness failure, so an open failure still reaches the reopen.
             let (open, watch, db) = match open_db(&path, true, true, Some(plan.clone())).await {
                 Ok(opened) => (opened.report, opened.watch, Some(opened.db)),
                 Err(failure) => (failure.report, failure.watch, None),
@@ -588,8 +566,6 @@ async fn execute(command: ProbeCommand) -> Result<ProbeReport, String> {
             let store = IndexedDbRangeBackend::open(&name, "muniment")
                 .await
                 .map_err(|e| e.to_string())?;
-            // Two keys the UTF-16/code-point orders disagree about, plus an
-            // ordinary non-ASCII one.
             let bad = "\u{FFFF}";
             let bad2 = "k/\u{10000}";
             let mut refused = Vec::new();
@@ -599,8 +575,6 @@ async fn execute(command: ProbeCommand) -> Result<ProbeReport, String> {
             refused.push(("list".into(), store.list(bad).await.is_err()));
             refused.push(("scan_start".into(), store.scan(bad, "zzz").await.is_err()));
             refused.push(("scan_end".into(), store.scan("a", bad).await.is_err()));
-            // A batch whose LAST op is bad must be refused whole, leaving the
-            // earlier ops unapplied.
             let batch = vec![
                 WriteOp::Put {
                     key: "ok/1".into(),
@@ -616,10 +590,6 @@ async fn execute(command: ProbeCommand) -> Result<ProbeReport, String> {
                 },
             ];
             refused.push(("apply".into(), store.apply(&batch).await.is_err()));
-            // Fail CLOSED. An earlier version read `get` errors as "absent"
-            // and `list` errors as "empty", so a backend that errored on
-            // every call would have scored a perfect pass. These reads are
-            // ASCII and must genuinely succeed; a failure is a failure.
             let left_1 = store
                 .get("ok/1")
                 .await
@@ -629,7 +599,6 @@ async fn execute(command: ProbeCommand) -> Result<ProbeReport, String> {
                 .await
                 .map_err(|e| format!("post-apply get(ok/2): {e}"))?;
             let apply_left_nothing = left_1.is_none() && left_2.is_none();
-            // ASCII still works.
             store
                 .put("ascii/key", b"v")
                 .await
@@ -649,9 +618,6 @@ async fn execute(command: ProbeCommand) -> Result<ProbeReport, String> {
                 .list("")
                 .await
                 .map_err(|e| format!("final list: {e}"))?;
-            // Exactly the one key the ASCII writes put there — not merely
-            // "everything present happens to be ASCII", which an empty or
-            // partially-written store would also satisfy.
             let ok = refused.iter().all(|(_, r)| *r)
                 && apply_left_nothing
                 && ascii_still_works
@@ -684,13 +650,11 @@ async fn execute(command: ProbeCommand) -> Result<ProbeReport, String> {
         } => {
             let staging_path = format!("{path}.staging");
             post_state("staging", &format!("creating {staging_path}"))?;
-            // A fresh trial owns both names.
             opfs::remove(&path).await.map_err(|e| e.to_string())?;
             opfs::remove(&staging_path)
                 .await
                 .map_err(|e| e.to_string())?;
 
-            // Build the database under the staging name, under the fault plan.
             let (open, watch, db) =
                 match open_db(&staging_path, false, true, Some(plan.clone())).await {
                     Ok(opened) => (opened.report, opened.watch, Some(opened.db)),
@@ -721,16 +685,11 @@ async fn execute(command: ProbeCommand) -> Result<ProbeReport, String> {
             }
             let counters = watch.map(|w| w.counters()).unwrap_or_default();
 
-            // Promote only a staging file that was fully built. A cut creation
-            // leaves the staging file behind and the final path untouched,
-            // which is exactly the property under test.
             let mut atomic_move = None;
             let mut promoted = false;
             if staged_ok && completed == commits && !cut_before_promote {
                 post_state("promoting", &format!("{staging_path} -> {path}"))?;
                 if announce_promote {
-                    // Hand the page a scheduling slot to call terminate() in,
-                    // so the kill can land while move() is in flight.
                     sleep_ms(0).await?;
                 }
                 match opfs::promote(&staging_path, &path).await {
@@ -761,8 +720,6 @@ async fn execute(command: ProbeCommand) -> Result<ProbeReport, String> {
             } else {
                 0
             };
-            // The property: the final path is absent, or it opens soundly at
-            // the full committed generation. An unopenable stub fails.
             let ok = match &reopen {
                 None => !final_exists,
                 Some(r) => {
@@ -793,7 +750,6 @@ async fn execute(command: ProbeCommand) -> Result<ProbeReport, String> {
     }
 }
 
-/// Run one command inside the dedicated worker; the answer is a JSON report.
 #[wasm_bindgen]
 pub async fn run_command(command_json: String) -> Result<String, JsValue> {
     install_panic_hook();
@@ -809,16 +765,6 @@ pub async fn run_command(command_json: String) -> Result<String, JsValue> {
     }
 }
 
-/// Build provenance baked in by run-probe.ps1, for the receipt.
-///
-/// Every field that can change behaviour: the probe's own tree, muniment's
-/// locked git source (repository and revision), and the real lockfile,
-/// hashed whole so sources and checksums are covered. `--locked` in the build
-/// proves that lockfile is the one that was used. The page adds hashes of the
-/// wasm and JS it actually loaded.
-///
-/// The hashes are **SHA-256**, and the field names say so; an earlier version
-/// called them `blake3` while computing SHA-256.
 #[wasm_bindgen]
 pub fn build_info() -> String {
     json!({
@@ -837,7 +783,6 @@ pub fn build_info() -> String {
     .to_string()
 }
 
-/// Browser storage capabilities that are only visible inside a worker.
 #[wasm_bindgen]
 pub async fn opfs_capabilities() -> String {
     json!({
@@ -847,8 +792,6 @@ pub async fn opfs_capabilities() -> String {
     .to_string()
 }
 
-/// Every byte of an OPFS file, as a fresh `Uint8Array` the worker can
-/// transfer to the page.
 #[wasm_bindgen]
 pub async fn export_file(path: String) -> Result<Uint8Array, JsValue> {
     install_panic_hook();

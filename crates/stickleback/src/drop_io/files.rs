@@ -1,16 +1,5 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
 use super::*;
 
-/// Write a complete drop beside its destination and publish it with rename.
-/// Validation, write, flush, and sync failures leave the old destination alone.
-/// Platforms that cannot rename over an existing destination return that
-/// publication error with the old file intact. On Unix, existing permission
-/// bits are retained; new files use the usual `0666` mode filtered by umask.
 pub(super) fn write_staged_drop<T>(
     target: &Path,
     write: impl FnOnce(&mut BufWriter<File>) -> Result<T, NativeDropError>,
@@ -83,7 +72,6 @@ pub(super) fn create_export_temporary(
     }
 }
 
-/// Export one topic to a plaintext file for public data or explicit local use.
 pub async fn export_plain_topic_file<B, E, L>(
     path: impl AsRef<Path>,
     store: &MunimentStore<B, E>,
@@ -102,7 +90,6 @@ where
     })?)
 }
 
-/// Export one topic after domain privacy/priority selection.
 pub async fn export_selected_plain_topic_file<B, E, L, S>(
     path: impl AsRef<Path>,
     store: &MunimentStore<B, E>,
@@ -125,8 +112,6 @@ where
     Ok(DropFileExportReport { drop, selection })
 }
 
-/// Export private data through domain selection and an injected protection
-/// suite. Private export has no unfiltered convenience path.
 pub async fn export_protected_topic_file<B, E, L, S, D>(
     path: impl AsRef<Path>,
     store: &MunimentStore<B, E>,

@@ -1,64 +1,26 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! A redb-backed [`Backend`], the durable desktop store.
-//!
-//! redb is an embedded key/value store whose two properties the seam wants:
-//! native **ordered ranges** (so [`scan`](Backend::scan) is a real range read,
-//! not a filtered full listing) and **single-writer transactions** (so
-//! [`apply`](Backend::apply) commits a multi-key batch all-or-nothing). Its I/O
-//! is synchronous, so the async methods do their redb work inline and return
-//! ready futures, which is exactly what the `?Send` seam expects of a desktop
-//! backend.
-//!
-//! Everything lives in one table keyed by muniment's opaque strings. The browser
-//! never compiles this module (it is behind the `redb` feature) and reaches for
-//! IndexedDB instead.
-
 use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-// Leading `::` so this resolves to the external crate, not this module.
 use ::redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 
 use crate::backend::{Backend, TransactFn, TransactionReader, WriteOp};
 use crate::error::StoreError;
 
-/// The single key/value table: opaque string keys, raw byte values.
 const TABLE: TableDefinition<&str, &[u8]> = TableDefinition::new("muniment");
 
-/// Wrap any redb error as a backend failure, keeping the seam backend-agnostic.
 fn backend(err: impl std::fmt::Display) -> StoreError {
     StoreError::Backend(err.to_string())
 }
 
-/// A [`Backend`] over a redb embedded database: muniment's durable desktop store.
-///
-/// Cheap to clone (the database is shared behind an `Arc`), so one handle can
-/// seed both a `SlotStore` and a `BlobStore`, the way a filesystem handle is
-/// cheap to clone.
 #[derive(Clone)]
 pub struct RedbBackend {
     db: Arc<Database>,
 }
 
 impl RedbBackend {
-    /// Open a database at `path`, creating it if absent.
-    ///
-    /// Files are redb file format v3, the only format redb 3 and later read. A
-    /// file written in an older format (redb 2's default) is refused with
-    /// [`StoreError::Unsupported`]; muniment does not migrate it.
-    ///
-    /// The table is materialized up front so a read on a fresh database sees an
-    /// empty table rather than a "table does not exist" error.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
         let path = path.as_ref();
-        // A damaged file can make redb assert rather than err, so a panic during
-        // open is reported as corruption. Under `panic = "abort"` it still aborts.
         let db = std::panic::catch_unwind(|| Database::create(path))
             .unwrap_or_else(|_| {
                 Err(::redb::DatabaseError::Storage(::redb::StorageError::Corrupted(
@@ -73,8 +35,6 @@ impl RedbBackend {
     }
 }
 
-/// How a failed open is reported. A file in an older redb format is refused by
-/// name: it was written by redb 2 and this build cannot read it.
 pub(crate) fn open_error(path: &Path, err: ::redb::DatabaseError) -> StoreError {
     match err {
         ::redb::DatabaseError::UpgradeRequired(format) => StoreError::Unsupported(format!(
@@ -124,8 +84,6 @@ impl Backend for RedbBackend {
         let read = self.db.begin_read().map_err(backend)?;
         let table = read.open_table(TABLE).map_err(backend)?;
         let mut keys = Vec::new();
-        // Range from the prefix and stop at the first key that no longer carries
-        // it, so this walks only the matching span, not the whole table.
         for entry in table.range(prefix..).map_err(backend)? {
             let (key, _value) = entry.map_err(backend)?;
             let key = key.value();
@@ -141,7 +99,6 @@ impl Backend for RedbBackend {
         let read = self.db.begin_read().map_err(backend)?;
         let table = read.open_table(TABLE).map_err(backend)?;
         let mut keys = Vec::new();
-        // redb ranges are ascending and half-open, matching the seam's contract.
         for entry in table.range(start..end).map_err(backend)? {
             let (key, _value) = entry.map_err(backend)?;
             keys.push(key.value().to_string());
@@ -166,15 +123,10 @@ impl Backend for RedbBackend {
                 }
             }
         }
-        // One commit for the whole batch: it lands atomically, or not at all.
         txn.commit().map_err(backend)?;
         Ok(())
     }
 
-    /// Honest: one `begin_write`, `f`'s reads and the writes it returns both
-    /// happen against that same open transaction, one `commit`. redb write
-    /// transactions are single-writer and ACID, so nothing else can observe or
-    /// mutate the table between `f`'s reads and this commit.
     async fn transact(&self, f: TransactFn) -> Result<(), StoreError> {
         let txn = self.db.begin_write().map_err(backend)?;
         {
@@ -202,9 +154,6 @@ impl Backend for RedbBackend {
                         Ok(keys)
                     }
                 }
-                // The reader borrows `table` immutably only for this call; it is
-                // dropped before the mutable insert/remove calls below, so the
-                // borrow checker sees two sequential borrows, not an overlap.
                 f(&Reader(&table))
             };
             for op in ops {
@@ -224,8 +173,6 @@ impl Backend for RedbBackend {
         Ok(())
     }
 
-    /// redb locks its file, so a second opener, in this process or another,
-    /// is refused while this handle (or a clone) holds it.
     fn single_owner(&self) -> bool {
         true
     }
@@ -235,16 +182,12 @@ impl Backend for RedbBackend {
 mod tests {
     use super::*;
 
-    /// A backend over a fresh database in a scratch directory, plus the dir
-    /// (kept alive so the file is not removed mid-test).
     fn temp_backend() -> (tempfile::TempDir, RedbBackend) {
         let dir = tempfile::tempdir().unwrap();
         let backend = RedbBackend::open(dir.path().join("store.redb")).unwrap();
         (dir, backend)
     }
 
-    /// One owner: the handle says so, and a second open of its file is
-    /// refused while it is held.
     #[test]
     fn redb_is_single_owner() {
         let (dir, b) = temp_backend();
@@ -261,12 +204,10 @@ mod tests {
             assert_eq!(b.get("k").await.unwrap(), None);
             b.put("k", b"v").await.unwrap();
             assert_eq!(b.get("k").await.unwrap(), Some(b"v".to_vec()));
-            // Overwrite.
             b.put("k", b"v2").await.unwrap();
             assert_eq!(b.get("k").await.unwrap(), Some(b"v2".to_vec()));
             b.delete("k").await.unwrap();
             assert_eq!(b.get("k").await.unwrap(), None);
-            // Deleting an absent key is not an error.
             b.delete("k").await.unwrap();
         });
     }
@@ -290,7 +231,6 @@ mod tests {
     fn scan_returns_the_range_in_ascending_order() {
         pollster::block_on(async {
             let (_dir, b) = temp_backend();
-            // Two logs, entries inserted out of order.
             for (k, v) in [
                 ("log/a/0/0000000000000002", "two"),
                 ("log/a/0/0000000000000000", "zero"),
@@ -311,7 +251,6 @@ mod tests {
                     "log/a/0/0000000000000002".to_string(),
                 ]
             );
-            // Half-open: [1, 2) is exactly entry 1.
             let one = b
                 .scan("log/a/0/0000000000000001", "log/a/0/0000000000000002")
                 .await
@@ -355,7 +294,6 @@ mod tests {
                 let b = RedbBackend::open(&path).unwrap();
                 b.put("k", b"durable").await.unwrap();
             }
-            // A fresh handle on the same file sees the committed write.
             let reopened = RedbBackend::open(&path).unwrap();
             assert_eq!(reopened.get("k").await.unwrap(), Some(b"durable".to_vec()));
         });

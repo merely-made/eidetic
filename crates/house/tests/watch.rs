@@ -1,12 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// SPDX-License-Identifier: MPL-2.0
-
-//! `house watch` against real process trees. The stand-in for cargo is this
-//! test binary copied to a file named `cargo`: run as `cargo sleeper
-//! --exact` with `HOUSE_WATCH_TICK` set, its `sleeper` test ticks a counter
-//! file until killed, and with `HOUSE_WATCH_SPAWN` set it first starts a
-//! grandchild of itself ticking another.
-
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -17,7 +8,6 @@ const SPAWN: &str = "HOUSE_WATCH_SPAWN";
 const EXIT: &str = "HOUSE_WATCH_EXIT";
 const ENV_OUT: &str = "HOUSE_WATCH_ENV_OUT";
 
-/// Does nothing in an ordinary run; the stand-in's body when `TICK` is set.
 #[test]
 fn sleeper() {
     if let Some(code) = std::env::var_os(EXIT) {
@@ -47,7 +37,6 @@ fn sleeper() {
     }
 }
 
-/// A fresh directory under the system temp dir, removed on drop.
 struct Tree(PathBuf);
 
 impl Tree {
@@ -58,7 +47,6 @@ impl Tree {
         Tree(dir)
     }
 
-    /// This test binary copied to `<dir>/bin/cargo`.
     fn cargo(&self) -> PathBuf {
         let bin = self.0.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
@@ -74,7 +62,6 @@ impl Drop for Tree {
     }
 }
 
-/// The counter in a tick file; 0 before the first tick.
 fn count(path: &Path) -> u32 {
     for _ in 0..20 {
         match std::fs::read_to_string(path) {
@@ -105,8 +92,6 @@ fn wait_for_tick(path: &Path) {
     }
 }
 
-/// A stand-in cargo started outside `house watch`, in another directory,
-/// already ticking.
 fn outside(t: &Tree, cargo: &Path) -> (Child, PathBuf) {
     let dir = t.0.join("elsewhere");
     std::fs::create_dir_all(&dir).unwrap();
@@ -128,8 +113,6 @@ fn house(args: &[&str], cargo: &Path) -> Command {
     cmd
 }
 
-/// The control D22 asks for: a cargo started outside `house watch`, in
-/// another directory, survives a triggered stop, and the watched tree goes.
 #[test]
 fn a_crossed_floor_stops_the_watched_tree_and_nothing_else() {
     let t = Tree::new("floor");
@@ -139,10 +122,7 @@ fn a_crossed_floor_stops_the_watched_tree_and_nothing_else() {
 
     let build = t.0.join("build");
     let env_out = t.0.join("env.txt");
-    // A file, not a pipe: a surviving grandchild holding a pipe would keep
-    // the run from returning until it ended by itself.
     let log = t.0.join("house.log");
-    // A floor far above any disk's free space is crossed at the first read.
     let status = house(&["--floor-gb", "1000000000", "--build-dir", build.to_str().unwrap(), "--interval", "3"], &cargo)
         .current_dir(&t.0)
         .env(TICK, &child_tick)
@@ -166,7 +146,6 @@ fn a_crossed_floor_stops_the_watched_tree_and_nothing_else() {
     outside.kill().unwrap();
     outside.wait().unwrap();
 
-    // The build directory is set; a frugal setting the caller made is kept.
     let seen = std::fs::read_to_string(&env_out).unwrap();
     let dir = build.display().to_string();
     assert!(seen.contains(&format!("CARGO_TARGET_DIR={dir}\n")), "{seen}");
@@ -174,8 +153,6 @@ fn a_crossed_floor_stops_the_watched_tree_and_nothing_else() {
     assert!(seen.contains("CARGO_BUILD_JOBS=2\n") && seen.contains("CARGO_INCREMENTAL=0"), "{seen}");
 }
 
-/// D25: on Windows the job ends with its handle, so `house watch` killed
-/// alone (no tree kill) takes its tree with it, and nothing else.
 #[cfg(windows)]
 #[test]
 fn killing_house_watch_alone_ends_its_tree() {

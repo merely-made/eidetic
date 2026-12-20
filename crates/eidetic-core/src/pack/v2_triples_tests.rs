@@ -1,15 +1,3 @@
-// Copyright 2026 Mark Alan Boykin
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-// SPDX-License-Identifier: MPL-2.0
-
-//! Declared-lens D35: a vocabulary body's set of schema triples. They round
-//! trip byte-identically as a sorted set, a body without them keeps its
-//! bytes, strict decoding refuses an empty set, an unsorted one and a
-//! predicate other than `owl:equivalentProperty` or `rdfs:subPropertyOf`,
-//! and the authored form writes them with CURIEs.
-
 use cbor_core::Value;
 
 use super::v2_body_tests::{array, body_error, field, header, tamper_body, vocabulary};
@@ -41,7 +29,6 @@ fn with_triples(triples: Option<Vec<Triple>>) -> PackHeader {
     h
 }
 
-/// The fixture's vocabulary body with `value` stored as its `triples`.
 fn stored_triples(value: Value<'static>) -> Vec<u8> {
     tamper_body("vocabulary", |v| {
         v.insert(Value::from("triples"), value);
