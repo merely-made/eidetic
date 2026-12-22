@@ -1,5 +1,15 @@
 use super::*;
 
+#[cfg(not(target_arch = "wasm32"))]
+fn sendable<F>(future: F) -> F {
+    future
+}
+
+#[cfg(target_arch = "wasm32")]
+fn sendable<F>(future: F) -> send_wrapper::SendWrapper<F> {
+    send_wrapper::SendWrapper::new(future)
+}
+
 impl<B, E, L> LogStore<Operation<E>, VerifyingKey, L, u32, Hash> for MunimentStore<B, E>
 where
     B: Backend + Clone + Send + 'static,
@@ -80,7 +90,7 @@ where
         let log_id = log_id.clone();
         let stream = stream::once(async move {
             let prefix = log_prefix(&author, &log_id)?;
-            let keys = store.backend.scan(&prefix, &scan_end(&prefix)).await?;
+            let keys = sendable(store.backend.scan(&prefix, &scan_end(&prefix))).await?;
             Ok::<_, StoreError>((store, prefix, log_id, keys))
         })
         .flat_map(move |result| {
@@ -98,9 +108,9 @@ where
                                             return Ok(None);
                                         }
                                         let blob =
-                                            store.backend.get(&key).await?.ok_or_else(|| {
-                                                codec("log entry disappeared during scan")
-                                            })?;
+                                            sendable(store.backend.get(&key)).await?.ok_or_else(
+                                                || codec("log entry disappeared during scan"),
+                                            )?;
                                         let op = decode_op::<E>(&blob)?;
                                         Ok(Some(LogEntry {
                                             bytes: op.header.encode(),
@@ -217,7 +227,7 @@ where
         let log_id = log_id.clone();
         let stream = stream::once(async move {
             let prefix = log_prefix(&author, &log_id)?;
-            let keys = store.backend.scan(&prefix, &scan_end(&prefix)).await?;
+            let keys = sendable(store.backend.scan(&prefix, &scan_end(&prefix))).await?;
             Ok::<_, StoreError>((store, prefix, log_id, keys))
         })
         .flat_map(move |result| {
@@ -235,9 +245,9 @@ where
                                             return Ok(None);
                                         }
                                         let blob =
-                                            store.backend.get(&key).await?.ok_or_else(|| {
-                                                codec("log entry disappeared during scan")
-                                            })?;
+                                            sendable(store.backend.get(&key)).await?.ok_or_else(
+                                                || codec("log entry disappeared during scan"),
+                                            )?;
                                         let op = decode_any_op(&blob)?;
                                         Ok(Some(LogEntry {
                                             bytes: op.header.encode(),
