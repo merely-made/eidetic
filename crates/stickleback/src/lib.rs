@@ -48,8 +48,8 @@ pub use epoch_retention::{
     propose_epoch_pruning_at,
 };
 pub use group_crypto::{
-    DEFAULT_RETAINED_DATA_EPOCHS, DataKeyring, GroupCiphertext, GroupCryptoError,
-    GroupEncryptionMode, GroupEncryptionProfile,
+    DEFAULT_RETAINED_DATA_EPOCHS, DEFAULT_RETAINED_DATA_SECS, DataKeyring, GroupCiphertext,
+    GroupCryptoError, GroupEncryptionMode, GroupEncryptionProfile,
 };
 pub use group_lane::{
     AppliedGroupFrame, GROUP_KEY_LANE, GroupKeyAdmission, GroupKeyDrain, GroupKeyExt, GroupKeyLane,

@@ -32,6 +32,7 @@ impl TryFrom<WireEncryptionMode> for GroupEncryptionMode {
 }
 
 pub const DEFAULT_RETAINED_DATA_EPOCHS: usize = 8;
+pub const DEFAULT_RETAINED_DATA_SECS: u64 = 90 * 24 * 60 * 60;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroupEncryptionProfile {
@@ -67,6 +68,7 @@ impl GroupEncryptionProfile {
 
     pub const fn bounded_durable() -> Self {
         Self::durable_data(DEFAULT_RETAINED_DATA_EPOCHS)
+            .forgetting_after(DEFAULT_RETAINED_DATA_SECS)
     }
 }
 
@@ -435,6 +437,13 @@ mod tests {
         let by_count = GroupEncryptionProfile::durable_data(3);
         assert_eq!(held(by_count, u64::MAX), ids[..1]);
         assert_eq!(held(profile, 0), ids[..1]);
+    }
+
+    #[test]
+    fn the_default_durable_profile_keeps_eight_epochs_for_ninety_days() {
+        let profile = GroupEncryptionProfile::bounded_durable();
+        assert_eq!(profile.retained_data_epochs, 8);
+        assert_eq!(profile.retained_data_secs, Some(90 * 86_400));
     }
 
     #[test]

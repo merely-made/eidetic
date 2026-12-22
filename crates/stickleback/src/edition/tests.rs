@@ -248,3 +248,44 @@ fn a_key_held_elsewhere_writes_the_same_log_and_its_refusal_stops_it() {
         Err(EditionError::Refused(reason)) if reason.contains("locked")
     ));
 }
+
+#[tokio::test]
+async fn the_processor_takes_one_keys_log_in_order_and_refuses_the_rest() {
+    use crate::{MunimentStore, OperationProcessor, ProcessError};
+    let key = SigningKey::generate();
+    let operations = log(&key, 3);
+    let processor = OperationProcessor::new(
+        MunimentStore::new(muniment::MemoryBackend::new()),
+        EditionPolicy {
+            only_key: Some(key_of(&key)),
+            ..EditionPolicy::default()
+        },
+    );
+    assert!(matches!(
+        processor.process(&operations[1]).await,
+        Err(ProcessError::MissingPredecessor { seq_num: 1 })
+    ));
+    for operation in &operations {
+        assert!(processor.process(operation).await.unwrap().inserted());
+    }
+    assert!(!processor.process(&operations[2]).await.unwrap().inserted());
+
+    let mut rival = EditionWriter::new(key.clone());
+    assert!(matches!(
+        processor
+            .process(&rival.append(&snapshot_body(9)).unwrap())
+            .await,
+        Err(ProcessError::StaleOperation {
+            seq_num: 0,
+            frontier: 2
+        })
+    ));
+    let stranger = log(&SigningKey::generate(), 1);
+    let mut forged = operations[2].clone();
+    forged.body = Some(Body::from_bytes(
+        &snapshot_body(8).encode(EditionLimits::default()).unwrap(),
+    ));
+    for refused in [&stranger[0], &forged] {
+        assert!(processor.process(refused).await.is_err());
+    }
+}
