@@ -1,5 +1,8 @@
-use hodograph::{EntryPrivacy, Stemma, StemmaSnapshot, TransitionKind};
+use hodograph::{Stemma, StemmaSnapshot, TransitionKind};
 use serde::{Deserialize, Serialize};
+
+mod live;
+pub use live::BrowserEncounters;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,7 +62,7 @@ impl BrowserEncounter {
         let parent_key = |parent: &BrowserParent| match parent {
             BrowserParent::Visit { visit_id } | BrowserParent::OutsideRange { visit_id } => {
                 Some(visit_id.clone())
-            },
+            }
             _ => None,
         };
         let same_parent = self.parent == other.parent
@@ -142,74 +145,18 @@ impl BrowserEncounterLedger {
     }
 
     pub fn receive(&mut self, visit: BrowserEncounter, limit: usize) -> Result<bool, &'static str> {
-        if !visit.identity.scope.is_valid()
-            || visit.identity.visit_id.trim().is_empty()
-            || visit.identity.visit_id.len() > 256
-        {
-            return Err("invalid browser encounter identity");
+        let held = self.snapshot.visits.len() + self.pending.len();
+        let new = live::admissible(&visit, self.encounter(&visit.identity), held, limit)?;
+        if new {
+            self.pending.push(visit);
         }
-        if let Some(existing) = self.encounter(&visit.identity) {
-            return if existing.same_source_facts(&visit) {
-                Ok(false)
-            } else {
-                Err("conflicting browser encounter source facts")
-            };
-        }
-        if self.snapshot.visits.len() + self.pending.len() >= limit {
-            return Err("browser encounter capacity reached");
-        }
-        self.pending.push(visit);
-        Ok(true)
+        Ok(new)
     }
 
     pub fn resolve(&mut self) -> Vec<BrowserEncounter> {
-        let mut memory = Stemma::from_snapshot(self.snapshot.clone());
-        let mut known: std::collections::HashMap<_, _> = memory
-            .visits()
-            .map(|(id, visit)| (visit.context.identity.clone(), id))
-            .collect();
-        let mut admitted = Vec::new();
-        loop {
-            let mut progress = false;
-            let mut unresolved = Vec::new();
-            for visit in self.pending.drain(..) {
-                let parent = match &visit.parent {
-                    BrowserParent::Visit { visit_id }
-                    | BrowserParent::OutsideRange { visit_id } => {
-                        let reference = BrowserEncounterRef {
-                            scope: visit.identity.scope.clone(),
-                            visit_id: visit_id.clone(),
-                        };
-                        let found = known.get(&reference).copied();
-                        let Some(found) = found else {
-                            unresolved.push(visit);
-                            continue;
-                        };
-                        Some(found)
-                    },
-                    _ => None,
-                };
-                let owner = memory.ensure_owner(visit.identity.scope.clone(), None);
-                let entry = memory.resolve_or_create_entry(
-                    visit.url.clone(),
-                    visit.url.clone(),
-                    visit.at_ms,
-                    EntryPrivacy::LocalOnly,
-                );
-                let transition = browser_transition(&visit.raw_transition);
-                let id = memory
-                    .admit_visit(owner, entry, parent, visit.clone(), transition, visit.at_ms)
-                    .expect("resolved browser owner, entry and parent");
-                known.insert(visit.identity.clone(), id);
-                admitted.push(visit);
-                progress = true;
-            }
-            self.pending = unresolved;
-            if !progress {
-                break;
-            }
-        }
-        self.snapshot = memory.to_snapshot();
+        let mut live = BrowserEncounters::from_ledger(std::mem::take(self));
+        let admitted = live.resolve();
+        *self = live.to_ledger();
         admitted
     }
 
@@ -233,7 +180,7 @@ pub fn browser_transition(raw: &str) -> TransitionKind {
         "link" | "link_click" => TransitionKind::LinkClick,
         "typed" | "url_typed" | "generated" | "keyword" | "keyword_generated" => {
             TransitionKind::UrlTyped
-        },
+        }
         "back" => TransitionKind::Back,
         "forward" => TransitionKind::Forward,
         "reload" => TransitionKind::Reload,
@@ -325,6 +272,46 @@ mod tests {
                 .filter(|visit| visit.parent.is_some())
                 .count(),
             2
+        );
+    }
+
+    #[test]
+    fn the_live_record_matches_the_ledger_batch_by_batch() {
+        let link = |id: &str| BrowserParent::Visit {
+            visit_id: id.into(),
+        };
+        let batches = [
+            vec![
+                visit("3", link("2"), "a"),
+                visit("1", BrowserParent::Root, "a"),
+            ],
+            vec![visit("2", link("1"), "a"), visit("4", link("9"), "a")],
+            vec![
+                visit("1", BrowserParent::Root, "b"),
+                visit("2", link("1"), "a"),
+            ],
+        ];
+        let mut ledger = BrowserEncounterLedger::default();
+        let mut live = BrowserEncounters::default();
+        for batch in batches {
+            for encounter in batch {
+                assert_eq!(
+                    live.receive(encounter.clone(), 10),
+                    ledger.receive(encounter, 10)
+                );
+            }
+            assert_eq!(live.resolve(), ledger.resolve());
+        }
+        assert_eq!(live.len(), 5);
+        assert_eq!(
+            serde_json::to_vec(&live.to_ledger()).unwrap(),
+            serde_json::to_vec(&ledger).unwrap()
+        );
+        let waiting = visit("4", link("9"), "a");
+        assert_eq!(live.encounter(&waiting.identity), Some(&waiting));
+        assert!(
+            live.receive(visit("5", BrowserParent::Root, "a"), 5)
+                .is_err()
         );
     }
 
