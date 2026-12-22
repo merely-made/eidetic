@@ -43,6 +43,9 @@ coset = { version = "0.4.2", optional = true }
 base64 = { version = "0.23.1", optional = true }
 toml = { version = "1", optional = true }
 
+[dependencies.proofs]
+workspace = true
+
 [dependencies.identity]
 workspace = true
 optional = true

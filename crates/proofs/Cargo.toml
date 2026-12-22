@@ -1,7 +1,7 @@
 [package]
 rust-version = "1.97.1"
 name = "mere-proofs"
-version = "0.1.0"
+version = "0.1.1"
 repository = "https://github.com/merely-made/eidetic"
 description = "Typed digests, commitments, blob references, and proof envelopes for Mere domains."
 documentation = "https://docs.rs/mere-proofs"
@@ -28,6 +28,7 @@ path = "src/lib.rs"
 
 [dependencies]
 blake3 = "1.5"
+sha2 = { version = "0.11.1", default-features = false }
 thiserror = "2"
 
 [dependencies.serde]

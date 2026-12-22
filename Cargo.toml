@@ -88,7 +88,7 @@ version = "1"
 
 [workspace.dependencies.proofs]
 package = "mere-proofs"
-version = "0.1.0"
+version = ">=0.1.1"
 path = "crates/proofs"
 
 [workspace.lints.rust]

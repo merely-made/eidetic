@@ -1,5 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+mod multihash;
+
+pub use multihash::{Hash, HashError, HashFn};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DigestAlg {
     Blake3,
