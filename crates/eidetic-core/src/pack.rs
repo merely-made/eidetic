@@ -14,6 +14,9 @@ mod canonical;
 #[cfg(feature = "pack-signing")]
 mod envelope;
 mod header;
+mod participant;
+#[cfg(feature = "pack-signing")]
+mod signed;
 
 #[cfg(feature = "pack-authoring")]
 pub use authored::{AuthoredError, compile_authored};
@@ -31,6 +34,9 @@ pub use header::{
     BodyValue, Contribution, ContributionKind, HeaderError, Multihash, PACK2_CDDL, PACK2_FORMAT,
     PackHeader, PackKind, Part, Pin, Requirement,
 };
+pub use participant::{ASSET, WASM_COMPONENT};
+#[cfg(feature = "pack-signing")]
+pub use signed::{SIGNED_PACK_FORMAT, SignedPack, SignedPackError};
 
 #[cfg(all(test, feature = "pack-authoring"))]
 mod v2_authored_tests;
@@ -48,6 +54,8 @@ mod v2_envelope_tests;
 mod v2_inverse_tests;
 #[cfg(test)]
 mod v2_label_defaults_tests;
+#[cfg(all(test, feature = "pack-signing"))]
+mod v2_signed_tests;
 #[cfg(test)]
 mod v2_triples_tests;
 
