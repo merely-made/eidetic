@@ -97,7 +97,6 @@ fn a_signed_pack_is_trusted_and_unsigned_is_unsigned() {
     assert!(sig.0.starts_with(COSE_SIGN1_PREFIX));
     let verdict = verify_envelope(&bytes, &envelope(vec![sig.clone()]));
     assert_eq!(verdict, Verdict::Trusted(vec![author.public_key()]));
-    assert_eq!(verdict.rung(), PackVerdict::Trusted);
     let raw = URL_SAFE_NO_PAD
         .decode(&sig.0[COSE_SIGN1_PREFIX.len()..])
         .unwrap();

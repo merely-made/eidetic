@@ -401,7 +401,7 @@ fn field_refusals() {
         HeaderError::Licence(_)
     ));
     assert!(matches!(
-        refuse(&|h| h.format = "mere.pack/v1".into()),
+        refuse(&|h| h.format = "mere.pack/3".into()),
         HeaderError::Format(_)
     ));
     assert_eq!(

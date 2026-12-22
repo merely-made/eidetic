@@ -13,6 +13,13 @@ pack = {
   "body": body,
 }
 
+; One file for a signed participant pack. Its address is the digest of `pack` alone.
+signed-pack = {
+  "pack": bstr,
+  "format": "mere.signed-pack/1",
+  "signatures": [tstr],
+}
+
 pack-kind = "vocabulary" / "rules" / "shapes" / "lens" / "participant" / "host-profile"
 
 requirement = pack-requirement / capability-requirement
@@ -35,6 +42,7 @@ body = {
   ? "rules" => body-value,
   ? "shapes" => body-value,
   ? "lens" => lens-body,
+  ; A participant's `label` text is its display name.
   ? "participant" => body-value,
   ? "host-profile" => body-value,
 }

@@ -111,3 +111,10 @@ fn the_browser_readers_vector_is_what_we_seal() {
         .collect();
     assert_eq!(sealed, include_str!("signed-pack-1.hex").trim());
 }
+
+#[test]
+fn the_cddl_describes_the_file() {
+    let sealed = SignedPack::seal(&header(), &key(7)).unwrap();
+    let root = format!("root = signed-pack\n{PACK2_CDDL}");
+    cddl::validate_cbor_from_slice(&root, &sealed, None).unwrap();
+}

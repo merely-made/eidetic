@@ -7,7 +7,6 @@ use coset::{
 use identity::{Ed25519Keypair, Ed25519PublicKey, Ed25519Signature};
 use insigne::TypedKey;
 
-use super::PackVerdict;
 use super::header::PACK2_FORMAT;
 use crate::schema::{SignatureRef, TrustEnvelope};
 
@@ -36,16 +35,6 @@ pub enum Verdict {
     Trusted(Vec<Ed25519PublicKey>),
     Unsigned,
     Broken(Broken),
-}
-
-impl Verdict {
-    pub fn rung(&self) -> PackVerdict {
-        match self {
-            Self::Trusted(_) => PackVerdict::Trusted,
-            Self::Unsigned => PackVerdict::Unsigned,
-            Self::Broken(_) => PackVerdict::Broken,
-        }
-    }
 }
 
 pub fn sign_canonical(canonical: &[u8], keypair: &Ed25519Keypair) -> SignatureRef {

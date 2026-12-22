@@ -22,7 +22,7 @@ Muniment and Pandect respectively.
 | `schema_def` | `SchemaDefinition`, `SchemaFormat`, `SchemaValidator`, `MereNativeSchemaBuilder`, `MereNativeSchemaBody`, `MereNativeFieldSpec`, `MereNativeValidator`, `JsonSchemaValidator`, `JsonLdValidator`, `bootstrap_meta_schema`, `save_schema`, `load_schema`, `find_schema_by_id`, `validate_payload`, `validate_against_schema` |
 | `codicil` | `Codicil`, `TimeBounds` |
 | `bundle` | `Bundle`, `BundleMember`, `save_bundle`, `load_bundle`, `verify_required_members` |
-| `pack` | `PackManifest`, `PackPart`, `PackPartRole`, `PackVerdict`, `canonical_bytes`, `sign_pack`, `verify_pack` |
+| `pack` | `PackHeader`, `PackKind`, `Part`, `Pin`, `Multihash`, `to_canonical`, `from_canonical`; `sign_canonical`, `verify_envelope` and `SignedPack` behind `pack-signing`; `compile_authored` behind `pack-authoring` |
 | `seal` | `PayloadSealer`, `SealEpochId`, `SealedBlobRef`, `seal_marker`, `seal_payload_for_store`, `resolve_sealed_blob`, `is_private_lane` |
 | `browsing` | `BrowsingTrace`, `BrowsingMemory`, `TraceEvent`, `TraceTransition`, `PageRef`, `save_trace`, `bootstrap_browsing_schema`; `browsing::lineage::project_lineage` behind the `lineage` feature |
 | `import` | Portable browser interchange, `Intake<T>`, original source bytes, provenance and conversion notices |
