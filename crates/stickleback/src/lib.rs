@@ -45,6 +45,7 @@ pub use drop_io::{
 pub use epoch_retention::{
     EpochCheckpointBasis, EpochHold, EpochHoldReason, EpochProposalBlocker, EpochPruningProposal,
     EpochRetentionFacts, EpochRetentionReason, RetainedEpoch, propose_epoch_pruning,
+    propose_epoch_pruning_at,
 };
 pub use group_crypto::{
     DEFAULT_RETAINED_DATA_EPOCHS, DataKeyring, GroupCiphertext, GroupCryptoError,

@@ -78,6 +78,15 @@ pub fn propose_epoch_pruning(
     keyring: &DataKeyring,
     facts: &EpochRetentionFacts,
 ) -> EpochPruningProposal {
+    propose_epoch_pruning_at(profile, keyring, facts, profile.now_secs())
+}
+
+pub fn propose_epoch_pruning_at(
+    profile: GroupEncryptionProfile,
+    keyring: &DataKeyring,
+    facts: &EpochRetentionFacts,
+    now_secs: u64,
+) -> EpochPruningProposal {
     let mut blockers = Vec::new();
     if profile.mode != GroupEncryptionMode::Data {
         blockers.push(EpochProposalBlocker::WrongEncryptionMode(profile.mode));
@@ -102,7 +111,7 @@ pub fn propose_epoch_pruning(
             if !checkpoint.author_continuation_ready {
                 blockers.push(EpochProposalBlocker::MissingAuthorContinuation);
             }
-        },
+        }
     }
 
     let present: BTreeSet<_> = keyring.epoch_ids().into_iter().collect();
@@ -127,7 +136,7 @@ pub fn propose_epoch_pruning(
 
     let lexical_fallback = keyring.epoch_ids();
     let ordered = order.unwrap_or(&lexical_fallback);
-    let floor_start = ordered.len().saturating_sub(profile.retained_data_epochs);
+    let floor_start = keyring.first_in_window(ordered, profile, now_secs);
     let blocked = !blockers.is_empty();
     let mut retain = Vec::new();
     let mut forget = Vec::new();
@@ -232,6 +241,28 @@ mod tests {
                 .reasons
                 .contains(&EpochRetentionReason::Current)
         );
+    }
+
+    #[test]
+    fn an_aged_epoch_leaves_the_profile_floor_but_not_a_domain_hold() {
+        let ring = ring(4);
+        let order = ring.epochs_oldest_first().unwrap();
+        let propose = |now| {
+            propose_epoch_pruning_at(
+                GroupEncryptionProfile::durable_data(8).forgetting_after(100),
+                &ring,
+                &EpochRetentionFacts {
+                    checkpoint: Some(checkpoint()),
+                    holds: vec![EpochHold {
+                        epoch: order[1],
+                        reason: EpochHoldReason::DecryptionReachability,
+                    }],
+                },
+                now,
+            )
+        };
+        assert!(propose(0).forget.is_empty());
+        assert_eq!(propose(u64::MAX).forget, vec![order[0], order[2]]);
     }
 
     #[test]

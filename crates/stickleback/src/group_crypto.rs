@@ -37,6 +37,8 @@ pub const DEFAULT_RETAINED_DATA_EPOCHS: usize = 8;
 pub struct GroupEncryptionProfile {
     pub mode: GroupEncryptionMode,
     pub retained_data_epochs: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retained_data_secs: Option<u64>,
 }
 
 impl GroupEncryptionProfile {
@@ -44,7 +46,23 @@ impl GroupEncryptionProfile {
         Self {
             mode: GroupEncryptionMode::Data,
             retained_data_epochs,
+            retained_data_secs: None,
         }
+    }
+
+    #[must_use]
+    pub const fn forgetting_after(mut self, secs: u64) -> Self {
+        self.retained_data_secs = Some(secs);
+        self
+    }
+
+    pub(crate) fn now_secs(self) -> u64 {
+        if self.retained_data_secs.is_none() {
+            return 0;
+        }
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs())
     }
 
     pub const fn bounded_durable() -> Self {
@@ -198,12 +216,39 @@ impl DataKeyring {
         removed.is_some()
     }
 
-    pub fn forget_outside_window(&mut self, retained: usize) -> Vec<GroupSecretId> {
+    pub(crate) fn first_in_window(
+        &self,
+        order: &[GroupSecretId],
+        profile: GroupEncryptionProfile,
+        now_secs: u64,
+    ) -> usize {
+        let by_count = order.len().saturating_sub(profile.retained_data_epochs);
+        let Some(limit) = profile.retained_data_secs else {
+            return by_count;
+        };
+        let superseded_and_aged = order[1.min(order.len())..]
+            .iter()
+            .take_while(|next| {
+                self.secrets
+                    .get(next)
+                    .is_some_and(|next| now_secs.saturating_sub(next.timestamp()) > limit)
+            })
+            .count();
+        by_count.max(superseded_and_aged)
+    }
+
+    pub fn forget_outside_window(
+        &mut self,
+        profile: GroupEncryptionProfile,
+        now_secs: u64,
+    ) -> Vec<GroupSecretId> {
         let Some(order) = self.epochs_oldest_first() else {
             return Vec::new();
         };
-        let keep = retained.max(1);
-        let expired: Vec<_> = order[..order.len().saturating_sub(keep)].to_vec();
+        let first = self
+            .first_in_window(order, profile, now_secs)
+            .min(order.len().saturating_sub(1));
+        let expired: Vec<_> = order[..first].to_vec();
         for epoch in &expired {
             self.forget_authorized(epoch);
         }
@@ -363,7 +408,50 @@ mod tests {
             GroupEncryptionProfile {
                 mode: GroupEncryptionMode::Data,
                 retained_data_epochs: 3,
+                retained_data_secs: None,
             }
+        );
+    }
+
+    #[test]
+    fn an_epoch_leaves_by_count_or_by_age_whichever_comes_first() {
+        let rng = Rng::default();
+        let mut ring = DataKeyring::new();
+        let secrets: Vec<_> = (0..4).map(|_| ring.rotate(&rng).unwrap()).collect();
+        let ids: Vec<_> = secrets.iter().map(GroupSecret::id).collect();
+        let held = |profile, now| {
+            let mut ring = DataKeyring::from_bytes(&ring.to_bytes().unwrap()).unwrap();
+            let forgotten = ring.forget_outside_window(profile, now);
+            assert_eq!(ring.current_epoch(), Some(ids[3]));
+            forgotten
+        };
+        let profile = GroupEncryptionProfile::durable_data(3).forgetting_after(100);
+        let superseded = |index: usize| secrets[index + 1].timestamp();
+
+        assert_eq!(held(profile, superseded(0)), ids[..1]);
+        assert_eq!(held(profile, superseded(1) + 100), ids[..1]);
+        assert_eq!(held(profile, superseded(1) + 101), ids[..2]);
+        assert_eq!(held(profile, u64::MAX), ids[..3]);
+        let by_count = GroupEncryptionProfile::durable_data(3);
+        assert_eq!(held(by_count, u64::MAX), ids[..1]);
+        assert_eq!(held(profile, 0), ids[..1]);
+    }
+
+    #[test]
+    fn a_profile_stored_before_the_age_limit_still_decodes() {
+        #[derive(Serialize)]
+        struct Before {
+            mode: GroupEncryptionMode,
+            retained_data_epochs: usize,
+        }
+        let bytes = encode_cbor(&Before {
+            mode: GroupEncryptionMode::Data,
+            retained_data_epochs: 8,
+        })
+        .unwrap();
+        assert_eq!(
+            decode_cbor::<GroupEncryptionProfile, _>(bytes.as_slice()).unwrap(),
+            GroupEncryptionProfile::durable_data(8)
         );
     }
 
@@ -378,6 +466,9 @@ mod tests {
         let error = decode_cbor::<GroupEncryptionMode, _>(retired.as_slice())
             .unwrap_err()
             .to_string();
-        assert!(error.contains("retired group encryption mode Message"), "{error}");
+        assert!(
+            error.contains("retired group encryption mode Message"),
+            "{error}"
+        );
     }
 }

@@ -247,7 +247,7 @@ impl GroupSession {
         let mut next = self.try_clone()?;
         let forgotten = next
             .keyring
-            .forget_outside_window(profile.retained_data_epochs);
+            .forget_outside_window(profile, profile.now_secs());
         next.validate()?;
         *self = next;
         Ok(forgotten)
