@@ -10,6 +10,7 @@ const PREFIX: &str = "resource-capture/";
 pub enum CaptureContent {
     Acquired,
     PageText,
+    ObservedDocument,
 }
 
 impl CaptureContent {
@@ -17,6 +18,7 @@ impl CaptureContent {
         match self {
             Self::Acquired => "acquired",
             Self::PageText => "page-text",
+            Self::ObservedDocument => "observed-document",
         }
     }
 }
@@ -197,6 +199,29 @@ mod tests {
                     .unwrap()
                     .is_empty()
             );
+        });
+    }
+
+    #[test]
+    fn forgetting_an_observed_document_keeps_the_page_text_of_the_same_address() {
+        pollster::block_on(async {
+            let backend = MemoryBackend::new();
+            let store = ResourceCaptureStore::new(&backend);
+            let url = "https://example.test/page";
+            for (content, bytes) in [
+                (CaptureContent::PageText, b"text".as_slice()),
+                (CaptureContent::ObservedDocument, b"<p>one</p>".as_slice()),
+                (CaptureContent::ObservedDocument, b"<p>two</p>".as_slice()),
+            ] {
+                store.record(url, Hash::of(bytes), content, 1).await.unwrap();
+            }
+            store
+                .forget(url, CaptureContent::ObservedDocument)
+                .await
+                .unwrap();
+            let held = store.for_url(url).await.unwrap();
+            assert_eq!(held.len(), 1);
+            assert_eq!(held[0].content, CaptureContent::PageText);
         });
     }
 
