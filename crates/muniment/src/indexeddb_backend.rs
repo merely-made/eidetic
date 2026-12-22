@@ -201,6 +201,7 @@ impl TransactionReader for SnapshotReader {
 struct FetchedReads {
     values: HashMap<String, Vec<u8>>,
     names: BTreeSet<String>,
+    counts: HashMap<String, usize>,
 }
 
 impl TransactionReader for FetchedReads {
@@ -216,6 +217,13 @@ impl TransactionReader for FetchedReads {
             .cloned()
             .collect())
     }
+
+    fn count(&self, prefix: &str) -> Result<usize, StoreError> {
+        self.counts
+            .get(prefix)
+            .copied()
+            .ok_or_else(|| StoreError::Backend(format!("prefix was not counted: {prefix}")))
+    }
 }
 
 fn request_values(store: &IdbObjectStore, keys: &[String]) -> Result<Vec<IdbRequest>, StoreError> {
@@ -224,10 +232,10 @@ fn request_values(store: &IdbObjectStore, keys: &[String]) -> Result<Vec<IdbRequ
         .collect()
 }
 
-fn request_keys(store: &IdbObjectStore, bounds: &KeyBounds) -> Result<IdbRequest, StoreError> {
+fn key_range(bounds: &KeyBounds) -> Result<Option<IdbKeyRange>, StoreError> {
     let lower = bounds.lower.as_deref().map(JsValue::from_str);
     let upper = bounds.upper.as_deref().map(JsValue::from_str);
-    let range = match (&lower, &upper) {
+    match (&lower, &upper) {
         (Some(l), Some(u)) => {
             IdbKeyRange::bound_with_lower_open_and_upper_open(l, u, false, true).map(Some)
         }
@@ -235,8 +243,19 @@ fn request_keys(store: &IdbObjectStore, bounds: &KeyBounds) -> Result<IdbRequest
         (None, Some(u)) => IdbKeyRange::upper_bound_with_open(u, true).map(Some),
         (None, None) => Ok(None),
     }
-    .map_err(js_backend_error)?;
-    match range {
+    .map_err(js_backend_error)
+}
+
+fn request_count(store: &IdbObjectStore, prefix: &str) -> Result<IdbRequest, StoreError> {
+    match key_range(&prefix_bounds(prefix))? {
+        Some(range) => store.count_with_key(&range),
+        None => store.count(),
+    }
+    .map_err(js_backend_error)
+}
+
+fn request_keys(store: &IdbObjectStore, bounds: &KeyBounds) -> Result<IdbRequest, StoreError> {
+    match key_range(bounds)? {
         Some(range) => store.get_all_keys_with_key(&range),
         None => store.get_all_keys(),
     }
@@ -401,6 +420,11 @@ impl Backend for IndexedDbBackend {
             .iter()
             .map(|prefix| request_keys(&store, &prefix_bounds(prefix)))
             .collect::<Result<Vec<_>, _>>()?;
+        let counts = reads
+            .counts
+            .iter()
+            .map(|prefix| request_count(&store, prefix))
+            .collect::<Result<Vec<_>, _>>()?;
         let mut read = FetchedReads::default();
         for (key, request) in reads.keys.iter().zip(values) {
             if let Some(bytes) = bytes_of(&await_request(&request).await?) {
@@ -409,6 +433,10 @@ impl Backend for IndexedDbBackend {
         }
         for request in lists {
             read.names.extend(keys_of(&await_request(&request).await?));
+        }
+        for (prefix, request) in reads.counts.iter().zip(counts) {
+            let count = await_request(&request).await?.as_f64().unwrap_or_default();
+            read.counts.insert(prefix.clone(), count as usize);
         }
         write_ops(&store, f(&DeclaredReader::new(&reads, &read)))?;
         await_transaction(&transaction).await

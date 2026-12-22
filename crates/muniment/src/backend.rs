@@ -15,6 +15,10 @@ pub trait TransactionReader {
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError>;
 
     fn list(&self, prefix: &str) -> Result<Vec<String>, StoreError>;
+
+    fn count(&self, prefix: &str) -> Result<usize, StoreError> {
+        Ok(self.list(prefix)?.len())
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -26,11 +30,13 @@ pub type TransactFn = Box<dyn FnOnce(&dyn TransactionReader) -> Vec<WriteOp>>;
 pub struct Reads {
     pub keys: Vec<String>,
     pub prefixes: Vec<String>,
+    pub counts: Vec<String>,
 }
 
 pub(crate) struct DeclaredReader<'a> {
     keys: HashSet<&'a str>,
     prefixes: &'a [String],
+    counts: &'a [String],
     inner: &'a dyn TransactionReader,
 }
 
@@ -39,6 +45,7 @@ impl<'a> DeclaredReader<'a> {
         Self {
             keys: reads.keys.iter().map(String::as_str).collect(),
             prefixes: &reads.prefixes,
+            counts: &reads.counts,
             inner,
         }
     }
@@ -65,6 +72,15 @@ impl TransactionReader for DeclaredReader<'_> {
             )));
         }
         self.inner.list(prefix)
+    }
+
+    fn count(&self, prefix: &str) -> Result<usize, StoreError> {
+        if !self.counts.iter().any(|declared| declared == prefix) {
+            return Err(StoreError::Backend(format!(
+                "undeclared transaction count: {prefix}"
+            )));
+        }
+        self.inner.count(prefix)
     }
 }
 
@@ -373,6 +389,7 @@ mod tests {
             let reads = Reads {
                 keys: vec!["head".into(), "absent".into()],
                 prefixes: vec!["log/".into()],
+                counts: vec!["o".into()],
             };
             store
                 .transact_reading(
@@ -381,6 +398,9 @@ mod tests {
                         assert_eq!(reader.get("head").unwrap(), Some(b"head".to_vec()));
                         assert_eq!(reader.get("absent").unwrap(), None);
                         assert_eq!(reader.list("log/").unwrap().len(), 2);
+                        assert_eq!(reader.count("o").unwrap(), 1);
+                        assert!(reader.count("log/").is_err());
+                        assert!(reader.list("o").is_err());
                         assert!(reader.get("other").is_err());
                         assert!(reader.get("log/0").is_err());
                         assert!(reader.list("").is_err());
