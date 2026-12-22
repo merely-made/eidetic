@@ -1,10 +1,27 @@
+use proofs::{Hash as Multihash, HashFn};
+
 use crate::{AuthorityProvider, Cap, Mode, Subject};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ResidentId(pub [u8; 16]);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct BodyRevision(pub [u8; 32]);
+pub struct BodyRevision(pub Multihash);
+
+impl BodyRevision {
+    pub fn of(body: &[u8]) -> Self {
+        Self(Multihash::sha256(body))
+    }
+
+    /// For records that kept only the BLAKE3 digest.
+    pub fn from_blake3(digest: [u8; 32]) -> Self {
+        Self(Multihash::from_digest(HashFn::Blake3, digest))
+    }
+
+    pub fn matches(&self, body: &[u8]) -> bool {
+        self.0.matches(body)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lifecycle {
@@ -122,7 +139,7 @@ mod tests {
         ResidentBinding {
             id: ResidentId([1; 16]),
             subject: Subject::new([2; 32]),
-            revision: BodyRevision([3; 32]),
+            revision: BodyRevision::of(b"body"),
             generation: 4,
             lifecycle,
         }
@@ -210,7 +227,7 @@ mod tests {
                 ..original.clone()
             },
             ResidentBinding {
-                revision: BodyRevision([9; 32]),
+                revision: BodyRevision::of(b"other"),
                 ..original.clone()
             },
             ResidentBinding {

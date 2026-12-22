@@ -10,7 +10,7 @@ fn reducer(limits: RunLimits) -> RunReducer {
             binding: ResidentBinding {
                 id: ResidentId([1; 16]),
                 subject: Subject::new([2; 32]),
-                revision: BodyRevision([3; 32]),
+                revision: BodyRevision::of(b"body"),
                 generation: 4,
                 lifecycle: Lifecycle::Active,
             },

@@ -1,7 +1,7 @@
 [package]
 rust-version = "1.97.1"
 name = "servitor"
-version = "0.0.3"
+version = "0.0.4"
 edition = "2024"
 description = "Capability-scoped resident helpers for graph applications: a participant holds a scoped structural capability and proposes changes through a validating gate, attributed and revision-checked."
 keywords = [
@@ -25,6 +25,9 @@ features = [
 workspace = true
 
 [dependencies.identity]
+workspace = true
+
+[dependencies.proofs]
 workspace = true
 
 [lints]
