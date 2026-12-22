@@ -30,7 +30,9 @@ pub mod slot;
 #[cfg(feature = "zip")]
 pub mod zip_backend;
 
-pub use backend::{Backend, MemoryBackend, TransactFn, TransactionReader, WriteOp};
+pub use backend::{
+    Backend, BackendThreads, MemoryBackend, Reads, TransactFn, TransactionReader, WriteOp,
+};
 pub use blob::{BlobStore, Hash};
 pub use codec::Codec;
 #[cfg(feature = "directory")]

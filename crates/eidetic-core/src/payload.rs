@@ -5,7 +5,8 @@ use crate::schema::{
     Hash, ManifestId, PrivacyClass, ProvenanceRecord, SchemaRef, Timestamp, TrustEnvelope,
 };
 use crate::seal::{
-    PayloadSealer, is_private_lane, resolve_sealed_blob, seal_marker, seal_payload_for_store,
+    PayloadSealer, is_private_lane, open_local_blob, resolve_sealed_blob, seal_marker,
+    seal_payload_for_store,
 };
 use crate::{Error, Result, Store};
 
@@ -97,6 +98,45 @@ pub async fn load_payload_sealed(
     resolve_sealed_blob(store, fetcher, sealer, &manifest)
         .await
         .map(Some)
+}
+
+const PAYLOADS_PER_READ: usize = 512;
+
+fn first_local_key(manifest: &BlobManifest) -> Option<&String> {
+    if manifest.manifest_version == BlobManifest::SCOPED_VERSION {
+        return None;
+    }
+    match manifest.sources.first() {
+        Some(BlobSource::Local { key }) => Some(key),
+        _ => None,
+    }
+}
+
+pub async fn load_payloads_sealed(
+    store: &mut dyn Store,
+    fetcher: &mut dyn BlobFetcher,
+    sealer: Option<&dyn PayloadSealer>,
+    schema: SchemaRef,
+) -> Result<Vec<(BlobManifest, Vec<u8>)>> {
+    let manifests = list_payloads(store, schema).await?;
+    let mut payloads = Vec::with_capacity(manifests.len());
+    let mut manifests = manifests.into_iter().peekable();
+    while manifests.peek().is_some() {
+        let batch: Vec<_> = manifests.by_ref().take(PAYLOADS_PER_READ).collect();
+        let keys: Vec<_> = batch.iter().filter_map(first_local_key).cloned().collect();
+        let mut stored = store.get_many(&keys).await?.into_iter();
+        for manifest in batch {
+            let local = first_local_key(&manifest)
+                .and_then(|_| stored.next().flatten())
+                .and_then(|bytes| open_local_blob(sealer, &manifest, bytes));
+            let bytes = match local {
+                Some(bytes) => bytes,
+                None => resolve_sealed_blob(store, fetcher, sealer, &manifest).await?,
+            };
+            payloads.push((manifest, bytes));
+        }
+    }
+    Ok(payloads)
 }
 
 #[cfg(test)]
@@ -242,6 +282,40 @@ mod tests {
             assert_eq!(list_payloads(&mut store, b).await.unwrap().len(), 1);
             assert!(list_typed::<Note>(&mut store).await.unwrap().is_empty());
             assert_ne!(id, other);
+        });
+    }
+
+    #[test]
+    fn loading_every_payload_matches_loading_each_and_refuses_a_damaged_one() {
+        pollster::block_on(async {
+            let mut store = MemoryBackend::default();
+            let wanted = schema(b"schema:test-many/v1");
+            for n in 0..PAYLOADS_PER_READ + 3 {
+                let bytes = format!("payload {n}");
+                save(&mut store, wanted, bytes.as_bytes()).await;
+            }
+            save(&mut store, schema(b"schema:test-else/v1"), b"elsewhere").await;
+            let mut fetcher = NoFetcher;
+            let all = load_payloads_sealed(&mut store, &mut fetcher, None, wanted)
+                .await
+                .unwrap();
+            assert_eq!(all.len(), PAYLOADS_PER_READ + 3);
+            for (manifest, bytes) in &all {
+                assert_eq!(
+                    load_payload_sealed(&mut store, &mut fetcher, None, wanted, manifest.id)
+                        .await
+                        .unwrap()
+                        .as_ref(),
+                    Some(bytes)
+                );
+            }
+            let damaged = first_local_key(&all[1].0).unwrap().clone();
+            store.put(&damaged, b"damaged").await.unwrap();
+            assert!(
+                load_payloads_sealed(&mut store, &mut fetcher, None, wanted)
+                    .await
+                    .is_err()
+            );
         });
     }
 }

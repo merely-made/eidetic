@@ -57,7 +57,7 @@ fn set_seal_marker(manifest: &mut BlobManifest, marker: &SealedBlobRef) -> Resul
     match &mut manifest.schema_metadata {
         serde_json::Value::Object(map) => {
             map.insert(SEAL_MARKER_KEY.to_string(), value);
-        },
+        }
         other => {
             let mut map = serde_json::Map::new();
             if !other.is_null() {
@@ -65,7 +65,7 @@ fn set_seal_marker(manifest: &mut BlobManifest, marker: &SealedBlobRef) -> Resul
             }
             map.insert(SEAL_MARKER_KEY.to_string(), value);
             *other = serde_json::Value::Object(map);
-        },
+        }
     }
     Ok(())
 }
@@ -85,9 +85,25 @@ pub fn seal_payload_for_store(
             let (sealed, marker) = sealer.seal(&manifest.content_hash, cleartext)?;
             set_seal_marker(manifest, &marker)?;
             Ok(sealed)
-        },
+        }
         _ => Ok(cleartext.to_vec()),
     }
+}
+
+pub(crate) fn open_local_blob(
+    sealer: Option<&dyn PayloadSealer>,
+    manifest: &BlobManifest,
+    stored: Vec<u8>,
+) -> Option<Vec<u8>> {
+    manifest.verify_identity().ok()?;
+    let clear = match seal_marker(manifest).ok()? {
+        None => stored,
+        Some(marker) => sealer?
+            .unseal(&manifest.content_hash, &marker, &stored)
+            .ok()?,
+    };
+    manifest.verify_content(&clear).ok()?;
+    Some(clear)
 }
 
 pub async fn resolve_sealed_blob(
@@ -122,7 +138,7 @@ pub async fn resolve_sealed_blob(
             Err(err) => {
                 last_error = Some(err);
                 continue;
-            },
+            }
         };
         if let Err(error) = manifest.verify_content(&cleartext) {
             last_error = Some(Error::new(format!("sealed blob hash mismatch: {error}")));

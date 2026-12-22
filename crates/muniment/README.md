@@ -54,7 +54,9 @@ matching codec.
 The `Backend` is `async` and `?Send` so a browser (window or worker) can await IndexedDB
 promises, while desktop backends return ready futures. `scan` is an ordered
 half-open range read; `apply` commits a batch of `WriteOp`s, atomically where the
-backend has transactions. `Journal<T>` supplies replayable order without taking
+backend has transactions. `get_many` reads a set of keys together, and
+`transact_reading` names the keys and prefixes a transaction will read, so
+IndexedDB loads only those. `Journal<T>` supplies replayable order without taking
 ownership of the events' domain meaning.
 
 Built from a survey of four consumers (woodshed, hocket, isometry, mere), each

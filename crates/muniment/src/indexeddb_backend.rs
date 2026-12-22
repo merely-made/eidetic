@@ -7,17 +7,19 @@ use js_sys::{Array, Uint8Array};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::{Closure, JsValue};
 use web_sys::{
-    Event, IdbDatabase, IdbFactory, IdbKeyRange, IdbObjectStore, IdbRequest, IdbTransaction, IdbTransactionMode,
+    Event, IdbDatabase, IdbFactory, IdbKeyRange, IdbObjectStore, IdbRequest, IdbRequestReadyState,
+    IdbTransaction, IdbTransactionMode,
 };
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
-use crate::backend::{TransactFn, TransactionReader};
+use crate::backend::{DeclaredReader, Reads, TransactFn, TransactionReader};
 use crate::idb_lifecycle::{ClosedFlag, blocked_error};
 use crate::key_range::{KeyBounds, prefix_bounds, scan_bounds};
 use crate::{Backend, StoreError, WriteOp};
 
 const DATABASE_VERSION: u32 = 1;
+const READS_PER_TRANSACTION: usize = 1024;
 
 #[derive(Clone)]
 pub struct IndexedDbBackend {
@@ -65,7 +67,7 @@ impl IndexedDbBackend {
             Ok(value) => {
                 request.set_onupgradeneeded(None);
                 value
-            },
+            }
             Err(error) => {
                 if matches!(&error, StoreError::Backend(m) if m == crate::idb_lifecycle::OPEN_BLOCKED)
                 {
@@ -86,7 +88,7 @@ impl IndexedDbBackend {
                     late.forget();
                 }
                 return Err(error);
-            },
+            }
         };
         let database = value
             .dyn_into::<IdbDatabase>()
@@ -151,29 +153,9 @@ impl IndexedDbBackend {
 
     async fn keys_in(&self, bounds: &KeyBounds) -> Result<Vec<String>, StoreError> {
         let (_transaction, store) = self.transaction(IdbTransactionMode::Readonly)?;
-        let lower = bounds.lower.as_deref().map(JsValue::from_str);
-        let upper = bounds.upper.as_deref().map(JsValue::from_str);
-        let range = match (&lower, &upper) {
-            (Some(l), Some(u)) => Some(IdbKeyRange::bound_with_lower_open_and_upper_open(
-                l, u, false, true,
-            )),
-            (Some(l), None) => Some(IdbKeyRange::lower_bound(l)),
-            (None, Some(u)) => Some(IdbKeyRange::upper_bound_with_open(u, true)),
-            (None, None) => None,
-        };
-        let request = match range {
-            Some(range) => {
-                let range = range.map_err(js_backend_error)?;
-                store.get_all_keys_with_key(&range)
-            },
-            None => store.get_all_keys(),
-        }
-        .map_err(js_backend_error)?;
-        let value = await_request(&request).await?;
-        Ok(Array::from(&value)
-            .iter()
-            .filter_map(|key| key.as_string())
-            .collect())
+        Ok(keys_of(
+            &await_request(&request_keys(&store, bounds)?).await?,
+        ))
     }
 
     async fn all_entries(store: &IdbObjectStore) -> Result<HashMap<String, Vec<u8>>, StoreError> {
@@ -215,6 +197,88 @@ impl TransactionReader for SnapshotReader {
     }
 }
 
+#[derive(Default)]
+struct FetchedReads {
+    values: HashMap<String, Vec<u8>>,
+    names: BTreeSet<String>,
+}
+
+impl TransactionReader for FetchedReads {
+    fn get(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        Ok(self.values.get(key).cloned())
+    }
+
+    fn list(&self, prefix: &str) -> Result<Vec<String>, StoreError> {
+        Ok(self
+            .names
+            .range(prefix.to_string()..)
+            .take_while(|name| name.starts_with(prefix))
+            .cloned()
+            .collect())
+    }
+}
+
+fn request_values(store: &IdbObjectStore, keys: &[String]) -> Result<Vec<IdbRequest>, StoreError> {
+    keys.iter()
+        .map(|key| store.get(&JsValue::from_str(key)).map_err(js_backend_error))
+        .collect()
+}
+
+fn request_keys(store: &IdbObjectStore, bounds: &KeyBounds) -> Result<IdbRequest, StoreError> {
+    let lower = bounds.lower.as_deref().map(JsValue::from_str);
+    let upper = bounds.upper.as_deref().map(JsValue::from_str);
+    let range = match (&lower, &upper) {
+        (Some(l), Some(u)) => {
+            IdbKeyRange::bound_with_lower_open_and_upper_open(l, u, false, true).map(Some)
+        }
+        (Some(l), None) => IdbKeyRange::lower_bound(l).map(Some),
+        (None, Some(u)) => IdbKeyRange::upper_bound_with_open(u, true).map(Some),
+        (None, None) => Ok(None),
+    }
+    .map_err(js_backend_error)?;
+    match range {
+        Some(range) => store.get_all_keys_with_key(&range),
+        None => store.get_all_keys(),
+    }
+    .map_err(js_backend_error)
+}
+
+fn keys_of(value: &JsValue) -> Vec<String> {
+    Array::from(value)
+        .iter()
+        .filter_map(|key| key.as_string())
+        .collect()
+}
+
+fn bytes_of(value: &JsValue) -> Option<Vec<u8>> {
+    if value.is_undefined() {
+        return None;
+    }
+    let bytes = Uint8Array::new(value);
+    let mut output = vec![0; bytes.length() as usize];
+    bytes.copy_to(&mut output);
+    Some(output)
+}
+
+fn write_ops(store: &IdbObjectStore, ops: Vec<WriteOp>) -> Result<(), StoreError> {
+    for op in ops {
+        match op {
+            WriteOp::Put { key, value } => {
+                let bytes = Uint8Array::from(value.as_slice());
+                store
+                    .put_with_key(bytes.as_ref(), &JsValue::from_str(&key))
+                    .map_err(js_backend_error)?;
+            }
+            WriteOp::Delete { key } => {
+                store
+                    .delete(&JsValue::from_str(&key))
+                    .map_err(js_backend_error)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn indexed_db_factory() -> Result<IdbFactory, StoreError> {
     if let Some(window) = web_sys::window() {
         return window
@@ -240,14 +304,18 @@ impl Backend for IndexedDbBackend {
         let request = store
             .get(&JsValue::from_str(key))
             .map_err(js_backend_error)?;
-        let value = await_request(&request).await?;
-        if value.is_undefined() {
-            return Ok(None);
+        Ok(bytes_of(&await_request(&request).await?))
+    }
+
+    async fn get_many(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        let mut values = Vec::with_capacity(keys.len());
+        for keys in keys.chunks(READS_PER_TRANSACTION) {
+            let (_transaction, store) = self.transaction(IdbTransactionMode::Readonly)?;
+            for request in request_values(&store, keys)? {
+                values.push(bytes_of(&await_request(&request).await?));
+            }
         }
-        let bytes = Uint8Array::new(&value);
-        let mut output = vec![0; bytes.length() as usize];
-        bytes.copy_to(&mut output);
-        Ok(Some(output))
+        Ok(values)
     }
 
     async fn put(&self, key: &str, bytes: &[u8]) -> Result<(), StoreError> {
@@ -305,12 +373,12 @@ impl Backend for IndexedDbBackend {
                     store
                         .put_with_key(bytes.as_ref(), &JsValue::from_str(key))
                         .map_err(js_backend_error)?;
-                },
+                }
                 WriteOp::Delete { key } => {
                     store
                         .delete(&JsValue::from_str(key))
                         .map_err(js_backend_error)?;
-                },
+                }
             }
         }
         await_transaction(&transaction).await
@@ -320,22 +388,29 @@ impl Backend for IndexedDbBackend {
         self.check_writable()?;
         let (transaction, store) = self.transaction(IdbTransactionMode::Readwrite)?;
         let snapshot = SnapshotReader(Self::all_entries(&store).await?);
-        let ops = f(&snapshot);
-        for op in ops {
-            match op {
-                WriteOp::Put { key, value } => {
-                    let bytes = Uint8Array::from(value.as_slice());
-                    store
-                        .put_with_key(bytes.as_ref(), &JsValue::from_str(&key))
-                        .map_err(js_backend_error)?;
-                },
-                WriteOp::Delete { key } => {
-                    store
-                        .delete(&JsValue::from_str(&key))
-                        .map_err(js_backend_error)?;
-                },
+        write_ops(&store, f(&snapshot))?;
+        await_transaction(&transaction).await
+    }
+
+    async fn transact_reading(&self, reads: Reads, f: TransactFn) -> Result<(), StoreError> {
+        self.check_writable()?;
+        let (transaction, store) = self.transaction(IdbTransactionMode::Readwrite)?;
+        let values = request_values(&store, &reads.keys)?;
+        let lists = reads
+            .prefixes
+            .iter()
+            .map(|prefix| request_keys(&store, &prefix_bounds(prefix)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut read = FetchedReads::default();
+        for (key, request) in reads.keys.iter().zip(values) {
+            if let Some(bytes) = bytes_of(&await_request(&request).await?) {
+                read.values.insert(key.clone(), bytes);
             }
         }
+        for request in lists {
+            read.names.extend(keys_of(&await_request(&request).await?));
+        }
+        write_ops(&store, f(&DeclaredReader::new(&reads, &read)))?;
         await_transaction(&transaction).await
     }
 }
@@ -383,6 +458,9 @@ async fn await_open(request: &IdbRequest) -> Result<JsValue, StoreError> {
 }
 
 async fn await_request(request: &IdbRequest) -> Result<JsValue, StoreError> {
+    if request.ready_state() == IdbRequestReadyState::Done {
+        return request.result().map_err(js_backend_error);
+    }
     let (sender, receiver) = oneshot::channel::<Result<(), StoreError>>();
     let sender = Rc::new(RefCell::new(Some(sender)));
     let success_sender = sender.clone();

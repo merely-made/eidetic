@@ -77,7 +77,7 @@ impl BlobManifest {
                 return Err(Error::new(format!(
                     "Unsupported manifest version {version}"
                 )));
-            },
+            }
         };
         if expected != self.id {
             return Err(Error::new(format!(
@@ -156,10 +156,10 @@ pub async fn list_manifests(
     let mut keys = store.list("manifest:").await?;
     keys.extend(store.list(SCOPED_MANIFEST_PREFIX).await?);
     let mut out = Vec::with_capacity(keys.len());
-    for key in keys {
-        let bytes = match store.get(&key).await? {
-            Some(b) => b,
-            None => continue,
+    let values = store.get_many(&keys).await?;
+    for (key, bytes) in keys.into_iter().zip(values) {
+        let Some(bytes) = bytes else {
+            continue;
         };
         let manifest: BlobManifest = match serde_json::from_slice(&bytes) {
             Ok(m) => m,
@@ -265,7 +265,7 @@ pub async fn resolve_blob(
                 Err(error) => {
                     last_error = Some(error);
                     continue;
-                },
+                }
             },
         };
 

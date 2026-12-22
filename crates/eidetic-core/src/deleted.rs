@@ -5,7 +5,7 @@ use crate::schema::{
     ManifestId, ModerationState, PrivacyClass, ProvenanceOrigin, ProvenanceRecord, SchemaRef,
     Timestamp, TrustEnvelope, TrustLevel,
 };
-use crate::typed::{TypedPayload, list_typed, load_typed, save_typed};
+use crate::typed::{TypedPayload, list_typed, load_all_typed_sealed, load_typed, save_typed};
 use crate::{Result, Store};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,14 +52,11 @@ pub async fn record_deleted(store: &mut dyn Store, deleted: &DeletedNode) -> Res
 }
 
 pub async fn list_deleted(store: &mut dyn Store) -> Result<Vec<DeletedNode>> {
-    let manifests = list_typed::<DeletedNode>(store).await?;
-    let mut fetcher = NoFetcher;
-    let mut out = Vec::with_capacity(manifests.len());
-    for manifest in manifests {
-        if let Some(node) = load_typed::<DeletedNode>(store, &mut fetcher, manifest.id).await? {
-            out.push(node);
-        }
-    }
+    let mut out: Vec<DeletedNode> = load_all_typed_sealed(store, &mut NoFetcher, None)
+        .await?
+        .into_iter()
+        .map(|(_, node)| node)
+        .collect();
     out.sort_by(|a, b| b.deleted_at_ms.cmp(&a.deleted_at_ms));
     Ok(out)
 }

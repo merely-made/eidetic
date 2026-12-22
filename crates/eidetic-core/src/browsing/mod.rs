@@ -13,7 +13,7 @@ use crate::schema::{
     Hash, ManifestId, ModerationState, PrivacyClass, ProvenanceOrigin, ProvenanceRecord, SchemaRef,
     Timestamp, TrustEnvelope, TrustLevel,
 };
-use crate::typed::{TypedPayload, list_typed, load_typed, save_typed};
+use crate::typed::{TypedPayload, load_all_typed_sealed, save_typed};
 use crate::{Result, Store};
 
 const BROWSING_TRACE_SCHEMA_PAYLOAD: &[u8] = br#"{"format":"mere-native","schema_id":"eidetic.BrowsingTrace/v1","body":{"version":1,"description":"A chronological segment of one owner's browsing traversals.","required":["owner","events","started_at_ms","ended_at_ms"],"fields":{"owner":{"type":"string"},"events":{"type":"array"},"started_at_ms":{"type":"integer"},"ended_at_ms":{"type":"integer"}}}}"#;
@@ -162,14 +162,11 @@ impl BrowsingMemory {
 
     pub async fn load(store: &mut dyn Store, segment_size: usize) -> Result<Self> {
         let mut memory = Self::new(segment_size);
-        let mut fetcher = NoFetcher;
-        for manifest in list_typed::<BrowsingTrace>(store).await? {
-            if let Some(trace) =
-                load_typed::<BrowsingTrace>(store, &mut fetcher, manifest.id).await?
-            {
-                memory.traces.push((Some(manifest.id), trace));
-            }
-        }
+        memory.traces = load_all_typed_sealed(store, &mut NoFetcher, None)
+            .await?
+            .into_iter()
+            .map(|(manifest, trace)| (Some(manifest.id), trace))
+            .collect();
         memory.sort_traces();
         Ok(memory)
     }

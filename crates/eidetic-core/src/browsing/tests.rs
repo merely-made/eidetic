@@ -1,4 +1,5 @@
 use super::*;
+use crate::typed::load_typed;
 use crate::typed::list_typed;
 use async_trait::async_trait;
 

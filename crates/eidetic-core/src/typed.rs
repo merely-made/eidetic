@@ -2,7 +2,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::manifest::{BlobFetcher, BlobManifest, BlobSource};
-use crate::payload::{list_payloads, load_payload_sealed, save_payload_sealed};
+use crate::payload::{
+    list_payloads, load_payload_sealed, load_payloads_sealed, save_payload_sealed,
+};
 use crate::schema::{
     ManifestId, PrivacyClass, ProvenanceRecord, SchemaRef, Timestamp, TrustEnvelope,
 };
@@ -91,6 +93,18 @@ pub async fn load_typed_sealed<T: TypedPayload>(
         .await?
         .map(|bytes| T::deserialize_from_bytes(&bytes))
         .transpose()
+}
+
+pub async fn load_all_typed_sealed<T: TypedPayload>(
+    store: &mut dyn Store,
+    fetcher: &mut dyn BlobFetcher,
+    sealer: Option<&dyn PayloadSealer>,
+) -> Result<Vec<(BlobManifest, T)>> {
+    load_payloads_sealed(store, fetcher, sealer, T::schema_ref())
+        .await?
+        .into_iter()
+        .map(|(manifest, bytes)| Ok((manifest, T::deserialize_from_bytes(&bytes)?)))
+        .collect()
 }
 
 #[cfg(test)]

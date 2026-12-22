@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -7,13 +7,8 @@ use crate::error::StoreError;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WriteOp {
-    Put {
-        key: String,
-        value: Vec<u8>,
-    },
-    Delete {
-        key: String,
-    },
+    Put { key: String, value: Vec<u8> },
+    Delete { key: String },
 }
 
 pub trait TransactionReader {
@@ -27,10 +22,73 @@ pub type TransactFn = Box<dyn FnOnce(&dyn TransactionReader) -> Vec<WriteOp> + S
 #[cfg(target_arch = "wasm32")]
 pub type TransactFn = Box<dyn FnOnce(&dyn TransactionReader) -> Vec<WriteOp>>;
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Reads {
+    pub keys: Vec<String>,
+    pub prefixes: Vec<String>,
+}
+
+pub(crate) struct DeclaredReader<'a> {
+    keys: HashSet<&'a str>,
+    prefixes: &'a [String],
+    inner: &'a dyn TransactionReader,
+}
+
+impl<'a> DeclaredReader<'a> {
+    pub(crate) fn new(reads: &'a Reads, inner: &'a dyn TransactionReader) -> Self {
+        Self {
+            keys: reads.keys.iter().map(String::as_str).collect(),
+            prefixes: &reads.prefixes,
+            inner,
+        }
+    }
+}
+
+impl TransactionReader for DeclaredReader<'_> {
+    fn get(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        if !self.keys.contains(key) {
+            return Err(StoreError::Backend(format!(
+                "undeclared transaction read: {key}"
+            )));
+        }
+        self.inner.get(key)
+    }
+
+    fn list(&self, prefix: &str) -> Result<Vec<String>, StoreError> {
+        if !self
+            .prefixes
+            .iter()
+            .any(|declared| prefix.starts_with(declared.as_str()))
+        {
+            return Err(StoreError::Backend(format!(
+                "undeclared transaction list: {prefix}"
+            )));
+        }
+        self.inner.list(prefix)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub trait BackendThreads: Sync {}
+#[cfg(not(target_arch = "wasm32"))]
+impl<T: Sync + ?Sized> BackendThreads for T {}
+#[cfg(target_arch = "wasm32")]
+pub trait BackendThreads {}
+#[cfg(target_arch = "wasm32")]
+impl<T: ?Sized> BackendThreads for T {}
+
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-pub trait Backend {
+pub trait Backend: BackendThreads {
     async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError>;
+
+    async fn get_many(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        let mut values = Vec::with_capacity(keys.len());
+        for key in keys {
+            values.push(self.get(key).await?);
+        }
+        Ok(values)
+    }
 
     async fn put(&self, key: &str, bytes: &[u8]) -> Result<(), StoreError>;
 
@@ -45,6 +103,13 @@ pub trait Backend {
     async fn transact(&self, f: TransactFn) -> Result<(), StoreError> {
         let _ = f;
         Err(StoreError::NotTransactional)
+    }
+
+    async fn transact_reading(&self, reads: Reads, f: TransactFn) -> Result<(), StoreError> {
+        self.transact(Box::new(move |reader| {
+            f(&DeclaredReader::new(&reads, reader))
+        }))
+        .await
     }
 
     fn single_owner(&self) -> bool {
@@ -87,6 +152,14 @@ impl<B: Backend + Sync + ?Sized> Backend for Box<B> {
         (**self).transact(f).await
     }
 
+    async fn get_many(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        (**self).get_many(keys).await
+    }
+
+    async fn transact_reading(&self, reads: Reads, f: TransactFn) -> Result<(), StoreError> {
+        (**self).transact_reading(reads, f).await
+    }
+
     fn single_owner(&self) -> bool {
         (**self).single_owner()
     }
@@ -125,6 +198,14 @@ impl<B: Backend + Sync + ?Sized> Backend for &B {
 
     async fn transact(&self, f: TransactFn) -> Result<(), StoreError> {
         (**self).transact(f).await
+    }
+
+    async fn get_many(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        (**self).get_many(keys).await
+    }
+
+    async fn transact_reading(&self, reads: Reads, f: TransactFn) -> Result<(), StoreError> {
+        (**self).transact_reading(reads, f).await
     }
 
     fn single_owner(&self) -> bool {
@@ -205,10 +286,10 @@ impl Backend for MemoryBackend {
             match op {
                 WriteOp::Put { key, value } => {
                     map.insert(key.clone(), value.clone());
-                },
+                }
                 WriteOp::Delete { key } => {
                     map.remove(key);
-                },
+                }
             }
         }
         Ok(())
@@ -237,10 +318,10 @@ impl Backend for MemoryBackend {
             match op {
                 WriteOp::Put { key, value } => {
                     map.insert(key, value);
-                },
+                }
                 WriteOp::Delete { key } => {
                     map.remove(&key);
-                },
+                }
             }
         }
         Ok(())
@@ -280,6 +361,40 @@ mod tests {
         async fn transact(&self, f: TransactFn) -> Result<(), StoreError> {
             self.0.transact(f).await
         }
+    }
+
+    #[test]
+    fn a_declared_transaction_reads_only_what_it_named() {
+        pollster::block_on(async {
+            let store = MemoryBackend::new();
+            for key in ["head", "log/0", "log/1", "other"] {
+                store.put(key, key.as_bytes()).await.unwrap();
+            }
+            let reads = Reads {
+                keys: vec!["head".into(), "absent".into()],
+                prefixes: vec!["log/".into()],
+            };
+            store
+                .transact_reading(
+                    reads,
+                    Box::new(|reader| {
+                        assert_eq!(reader.get("head").unwrap(), Some(b"head".to_vec()));
+                        assert_eq!(reader.get("absent").unwrap(), None);
+                        assert_eq!(reader.list("log/").unwrap().len(), 2);
+                        assert!(reader.get("other").is_err());
+                        assert!(reader.get("log/0").is_err());
+                        assert!(reader.list("").is_err());
+                        vec![WriteOp::Delete { key: "head".into() }]
+                    }),
+                )
+                .await
+                .unwrap();
+            let keys = ["head".to_string(), "other".to_string()];
+            assert_eq!(
+                store.get_many(&keys).await.unwrap(),
+                [None, Some(b"other".to_vec())]
+            );
+        });
     }
 
     #[test]
