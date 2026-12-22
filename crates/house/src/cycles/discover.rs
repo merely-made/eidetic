@@ -20,11 +20,17 @@ pub fn head(dir: &Path) -> Option<String> {
     git_text(&["rev-parse", "HEAD"], dir)
 }
 
-fn identify(dir: &Path) -> Option<String> {
+pub fn identify(dir: &Path) -> Option<String> {
     match git_text(&["config", "--get", "remote.origin.url"], dir).filter(|o| !o.is_empty()) {
         Some(origin) => scan::repo_of_url(&origin),
         None => dir.file_name().map(|n| n.to_string_lossy().into_owned()),
     }
+}
+
+/// The directory holding the main checkout, also when `top` is a worktree elsewhere.
+pub fn family_of(top: &Path) -> Option<PathBuf> {
+    let common = git_text(&["rev-parse", "--path-format=absolute", "--git-common-dir"], top)?;
+    Path::new(&common).parent()?.parent().map(Path::to_path_buf)
 }
 
 pub fn local(family_dir: &Path) -> Result<BTreeMap<String, PathBuf>, String> {

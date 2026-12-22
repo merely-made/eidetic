@@ -38,6 +38,7 @@ fn default_carries_every_fixed_hook() {
         r"        files: '(^|/)(Cargo\.toml|rust-toolchain\.toml|[^/]+\.rs)$'",
         "        entry: house resolved record",
         "        stages: [post-commit]",
+        "        entry: house cycles --pushed",
         "        entry: house resolved push",
         "        stages: [pre-push]",
     ] {
@@ -46,11 +47,11 @@ fn default_carries_every_fixed_hook() {
     assert!(!out.contains("#{") && !out.contains("#}") && !out.contains("{{"));
     assert!(!out.contains("cargo deny"));
     assert!(!out.contains("additional_dependencies") && !out.contains("language: rust"));
-    assert_eq!(out.matches("        entry: house ").count(), 4);
+    assert_eq!(out.matches("        entry: house ").count(), 5);
 }
 
 #[test]
-fn only_the_resolved_hooks_leave_the_default_stage() {
+fn only_the_resolved_and_cycle_hooks_leave_the_default_stage() {
     let every = options(&["--deny", "--clippy", "-p a"]);
     for o in [Options::default(), every] {
         let out = render(&o);
@@ -63,7 +64,7 @@ fn only_the_resolved_hooks_leave_the_default_stage() {
                 hook.lines().find_map(|l| l.trim().strip_prefix("stages: ")).map(|s| (id, s))
             })
             .collect();
-        assert_eq!(staged, [("record-resolved", "[post-commit]"), ("push-resolved", "[pre-push]")]);
+        assert_eq!(staged, [("record-resolved", "[post-commit]"), ("cycles", "[pre-push]"), ("push-resolved", "[pre-push]")]);
     }
 }
 

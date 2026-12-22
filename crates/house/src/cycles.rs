@@ -2,6 +2,7 @@ pub mod discover;
 pub mod graph;
 pub mod judge;
 pub mod locks;
+pub mod pushed;
 pub mod report;
 pub mod scan;
 pub mod tree;
@@ -12,8 +13,8 @@ use std::process::ExitCode;
 
 use crate::args::Options;
 
-const USAGE: &str = "usage: house cycles [--family-dir DIR] [--remote] [--repo NAME]... [--allowlist PATH] [--dev-warn] [--strict-locks] [--verbose] [--json]";
-const FLAGS: [&str; 5] = ["remote", "dev-warn", "strict-locks", "verbose", "json"];
+const USAGE: &str = "usage: house cycles [--family-dir DIR] [--remote | --pushed] [--repo NAME]... [--allowlist PATH] [--dev-warn] [--strict-locks] [--verbose] [--json]";
+const FLAGS: [&str; 6] = ["remote", "pushed", "dev-warn", "strict-locks", "verbose", "json"];
 const VALUED: [&str; 3] = ["family-dir", "repo", "allowlist"];
 
 pub fn run(args: &[String]) -> ExitCode {
@@ -24,6 +25,9 @@ pub fn run(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if opts.flag("pushed") {
+        return pushed(&opts);
+    }
     let base = crate::resolved::toplevel().or_else(|| std::env::current_dir().ok()).unwrap_or_default();
     let allowlist_path =
         opts.value("allowlist").map_or_else(|| base.join("support/family-cycles/allowed.toml"), PathBuf::from);
@@ -75,6 +79,52 @@ pub fn run(args: &[String]) -> ExitCode {
         let _ = std::fs::remove_dir_all(dir);
     }
     ExitCode::from(report::exit_code(&findings))
+}
+
+/// `--pushed`: fails only for a cycle through this repository; any other is a warning here.
+fn pushed(opts: &Options) -> ExitCode {
+    if opts.flag("remote") || opts.flag("strict-locks") || !opts.all("repo").is_empty() {
+        eprintln!("{USAGE}\nhouse cycles: error: --pushed takes no --remote, --strict-locks or --repo");
+        return ExitCode::from(2);
+    }
+    let Some(top) = crate::resolved::toplevel() else { return fail("house cycles --pushed: not in a git repository") };
+    let Some(own) = discover::identify(&top) else {
+        println!("not a family repository; skipping");
+        return ExitCode::SUCCESS;
+    };
+    let family = opts.value("family-dir").map(PathBuf::from).or_else(|| discover::family_of(&top)).unwrap_or_default();
+    let family = std::path::absolute(&family).unwrap_or(family);
+    let mut repos = match discover::local(&family) {
+        Ok(r) => r,
+        Err(e) => return fail(&e),
+    };
+    // Mere holds the family's one allowlist.
+    let allowlist_path = opts.value("allowlist").map(PathBuf::from).or_else(|| {
+        let mere = if own == "mere" { Some(&top) } else { repos.get("mere") };
+        mere.map(|m| m.join("support/family-cycles/allowed.toml"))
+    });
+    let allowlist = match judge::load_allowlist(&allowlist_path.unwrap_or_default()) {
+        Ok(a) => a,
+        Err(e) => return fail(&e),
+    };
+    repos.insert(own.clone(), top);
+    let findings = match pushed::analyse(&repos, &own, &allowlist, opts.flag("dev-warn")) {
+        Ok(f) => f,
+        Err(e) => return fail(&e),
+    };
+    if opts.flag("json") {
+        println!("{}", report::json(&findings));
+    } else {
+        println!("{}", report::text(&findings, &BTreeMap::new(), opts.flag("verbose")));
+    }
+    if pushed::runs_through(&findings, &own) {
+        eprintln!("house cycles: siblings are judged as last fetched; if one has moved, `git fetch` it and push again");
+        return ExitCode::FAILURE;
+    }
+    if report::exit_code(&findings) != 0 {
+        eprintln!("house cycles: none of this runs through {own}, so its push may go on");
+    }
+    ExitCode::SUCCESS
 }
 
 fn fail(message: &str) -> ExitCode {

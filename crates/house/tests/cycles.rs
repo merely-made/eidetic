@@ -132,3 +132,59 @@ fn doc_audit_reports_both_findings() {
         "D2 coverage: 1/2 active; 0 legacy + 2 supplemental (0 superseding legacy, 0 superseding earlier batches); 0 inactive legacy, 0 inactive supplemental\nRelocated receipts unavailable locally: 0. Coverage is not artifact verification.\nerror: active document lacks D2 record: b.md\nerror: supplemental record is not active: gone.md\n"
     );
 }
+
+fn commit(t: &Tree, repo: &str) {
+    let dir = t.0.join("family").join(repo);
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["remote", "add", "origin", &format!("https://github.com/merely-made/{repo}.git")]);
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-q", "-m", "one"]);
+    git(&dir, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+}
+
+fn pushed(t: &Tree, from: &Path) -> (i32, String) {
+    let allow = t.0.join("allowed.toml").display().to_string();
+    let out = house(from, &["cycles", "--pushed", "--allowlist", &allow]);
+    (out.status.code().unwrap(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+}
+
+#[test]
+fn a_push_is_refused_only_for_a_cycle_through_its_own_repository() {
+    let t = Tree::new("pushed");
+    t.manifest("a", &format!("[dependencies]\nb-crate = {}\n", row("b")));
+    t.manifest("b", "");
+    t.manifest("c", &format!("[dependencies]\na-crate = {}\n", row("a")));
+    for repo in ["a", "b", "c"] {
+        commit(&t, repo);
+    }
+    let b = t.0.join("family/b");
+    assert_eq!(pushed(&t, &b).0, 0, "no cycle yet");
+
+    // An edit left in the working tree is not what gets pushed.
+    t.manifest("b", &format!("[dependencies]\na-crate = {}\n", row("a")));
+    assert_eq!(pushed(&t, &b).0, 0, "uncommitted");
+    git(&b, &["commit", "-qam", "two"]);
+    let (code, out) = pushed(&t, &b);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("a -> b") || out.contains("b -> a"), "{out}");
+
+    // Until b is on main its neighbours see no cycle; after that, only c may still push.
+    assert_eq!(pushed(&t, &t.0.join("family/a")).0, 0);
+    git(&b, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    assert_eq!(pushed(&t, &t.0.join("family/a")).0, 1);
+    let (code, out) = pushed(&t, &t.0.join("family/c"));
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("none of this runs through c"), "{out}");
+}
+
+#[test]
+fn a_worktree_elsewhere_finds_the_family_by_its_main_checkout() {
+    let t = Tree::new("pushed-worktree");
+    t.manifest("a", &format!("[dependencies]\nb-crate = {}\n", row("b")));
+    t.manifest("b", &format!("[dependencies]\na-crate = {}\n", row("a")));
+    commit(&t, "a");
+    commit(&t, "b");
+    let tree = t.0.join("elsewhere/b-lane");
+    git(&t.0.join("family/b"), &["worktree", "add", "-q", "-b", "lane", &tree.display().to_string()]);
+    assert_eq!(pushed(&t, &tree).0, 1);
+}

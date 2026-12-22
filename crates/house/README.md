@@ -127,6 +127,14 @@ a package under none) with neither is printed as
 manifest edges; `--json` lists them under `unresolved_roots`. Unlike the
 script, the walk does not follow directory links or junctions.
 
+`house cycles --pushed` is the quick form, run by the pre-push hook. It reads
+manifests only, as committed: this repository at `HEAD`, each sibling checkout
+at the `origin/main` it last fetched. It fetches nothing and opens no lock, so
+it takes seconds. The family directory is the one holding the main checkout,
+also from a worktree, and the allowlist is Mere's. It fails when a cycle that
+is left runs through this repository, and only reports one that does not. A
+sibling fetched long ago is judged as of then; `--remote` is the full check.
+
 ## doc-audit
 
 `house doc-audit` is a port of Mere's `scripts/mere_doc_judgment_audit.py`:
