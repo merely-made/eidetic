@@ -70,17 +70,14 @@ fn reads(index: &QuadIndex, nodes: u32) -> (f64, f64) {
     let mut scan = Vec::new();
     for k in 0..51 {
         let t = Instant::now();
-        black_box(
-            index
-                .pattern(
-                    Some(node(k * 7 % nodes)),
-                    None,
-                    None,
-                    Graphs::All,
-                    View::Live,
-                )
-                .count(),
-        );
+        for at in 0..1_000 {
+            let subject = Some(node((k * 1_000 + at) * 7_919 % nodes));
+            black_box(
+                index
+                    .pattern(subject, None, None, Graphs::All, View::Live)
+                    .count(),
+            );
+        }
         point.push(t.elapsed());
         let t = Instant::now();
         black_box(
@@ -96,7 +93,7 @@ fn reads(index: &QuadIndex, nodes: u32) -> (f64, f64) {
         );
         scan.push(t.elapsed());
     }
-    (median(point), median(scan))
+    (median(point) / 1e3, median(scan))
 }
 
 fn main() {
@@ -118,7 +115,7 @@ fn main() {
         index.memory_bytes()
     );
     let (point, scan) = reads(&index, nodes);
-    println!("reads before apply: point {point:.4} ms, bound predicate {scan:.3} ms");
+    println!("reads before apply: point {point:.5} ms, bound predicate {scan:.3} ms");
 
     let mut edit = 0_u32;
     let mut next_edit = |ids: &mut Ids| {
@@ -184,7 +181,7 @@ fn main() {
 
     let (point, scan) = reads(&index, nodes);
     println!(
-        "reads after apply: point {point:.4} ms, bound predicate {scan:.3} ms; {} bytes",
+        "reads after apply: point {point:.5} ms, bound predicate {scan:.3} ms; {} bytes",
         index.memory_bytes()
     );
 }

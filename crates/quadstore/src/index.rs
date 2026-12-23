@@ -1,9 +1,15 @@
+mod estimate;
+#[cfg(test)]
+mod estimate_tests;
+
 use std::collections::{BTreeMap, HashMap};
 
 use crate::block::{Change, Reader, Row};
 use crate::sorted::{Runs, Sorted, Span};
 use crate::sorting::{Sorting, Stop};
 use crate::{Graphs, Quad, QuadMeta, TermId, View};
+
+pub use estimate::{Estimate, Terms};
 
 /// The columns of a row after the four ids: 1 if the row is withdrawn, the asserter, and the statement. A
 /// missing one is 0. Rows of one quad are therefore in the order of `QuadMeta::rank`.
@@ -314,6 +320,15 @@ fn term(id: u32) -> TermId {
 fn span(orders: &[Sorted<WIDTH>], bound: [Option<TermId>; 4]) -> (Order, &Sorted<WIDTH>, Span) {
     let [subject, predicate, object, graph] = bound.map(|id| id.is_some());
     let order = Order::for_bound(subject, predicate, object, graph);
+    span_in(orders, order, bound)
+}
+
+/// Where the rows of a pattern are in an order that has them together.
+fn span_in(
+    orders: &[Sorted<WIDTH>],
+    order: Order,
+    bound: [Option<TermId>; 4],
+) -> (Order, &Sorted<WIDTH>, Span) {
     let mut prefix = [0; 4];
     let mut length = 0;
     for id in order.columns().iter().map_while(|&column| bound[column]) {

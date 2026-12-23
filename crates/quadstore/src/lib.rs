@@ -19,7 +19,7 @@ use std::num::NonZeroU32;
 
 pub use dictionary::{Dictionary, next_id};
 pub use hash_index::HashIndex;
-pub use index::{QuadIndex, QuadIndexBuilder};
+pub use index::{Estimate, QuadIndex, QuadIndexBuilder, Terms};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TermId(NonZeroU32);

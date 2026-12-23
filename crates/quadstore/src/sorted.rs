@@ -104,16 +104,20 @@ impl<const W: usize> Sorted<W> {
     /// The rows that begin with `prefix`.
     pub(crate) fn span(&self, prefix: &[u32]) -> Span {
         let (group, block, row, start) = self.place(prefix, false);
-        let end = if prefix.is_empty() {
-            self.len()
-        } else {
-            self.place(prefix, true).3
-        };
+        let mut rows = self.len();
+        if !prefix.is_empty() && rows != 0 {
+            // Most often they end in the block that they begin in.
+            let block = &self.groups[group].blocks[block];
+            rows = block.around(row, prefix).1;
+            if row + rows == block.len() {
+                rows = self.place(prefix, true).3 - start;
+            }
+        }
         Span {
             group,
             block,
             row,
-            rows: end - start,
+            rows,
         }
     }
 
@@ -137,6 +141,31 @@ impl<const W: usize> Sorted<W> {
         let row = group.blocks[block].place(prefix, after);
         let earlier = start(&self.ends, at) + start(&group.ends, block);
         (at, block, row, earlier + row)
+    }
+
+    /// One of the rows of a span, by how many of them are before it, and how many rows begin with the same
+    /// `width` numbers.
+    pub(crate) fn row(&self, span: Span, nth: usize, width: usize) -> (Row<W>, usize) {
+        let before = |ends: &[usize], at: usize| ends.partition_point(|&end| end <= at);
+        let at = start(&self.ends, span.group)
+            + start(&self.groups[span.group].ends, span.block)
+            + span.row
+            + nth;
+        let group = before(&self.ends, at);
+        let at = at - start(&self.ends, group);
+        let group = &self.groups[group];
+        let block = before(&group.ends, at);
+        let at = at - start(&group.ends, block);
+        let block = &group.blocks[block];
+        let row = block.row(at);
+        let prefix = &row[..width];
+        let (earlier, later) = block.around(at, prefix);
+        let rows = if earlier == at || at + later == block.len() {
+            self.span(prefix).rows
+        } else {
+            earlier + later
+        };
+        (row, rows)
     }
 
     pub(crate) fn rows(&self, span: Span) -> impl Iterator<Item = Row<W>> + '_ {

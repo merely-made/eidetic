@@ -13,6 +13,9 @@ crate never learns what a term is.
 - A copy shares its blocks with the original. `QuadIndex::apply` puts rows in
   and takes rows out, and writes only the blocks that they are in. A reader can
   keep a copy while the original changes.
+- `QuadIndex::count` and `QuadIndex::estimate` tell a query planner how many rows
+  a pattern has, and about how many different terms and how evenly they are used,
+  without reading them all.
 - `QuadIndexBuilder` collects rows for a new index and can be stopped while it
   sorts them.
 - One index, two views: `View::Live` reads held rows, `View::History` reads all.

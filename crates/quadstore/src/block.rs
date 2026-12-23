@@ -114,26 +114,31 @@ impl<const W: usize> Block<W> {
         self.lowest[column] + (word & mask(self.bits[column].into())) as u32
     }
 
+    /// How the row at `at` compares with `prefix`, as far as that goes.
+    fn compare(&self, at: usize, prefix: &[u32]) -> Ordering {
+        let bit = at * self.row_bits();
+        let values = prefix.iter().enumerate();
+        values
+            .map(|(column, wanted)| self.value(bit, column).cmp(wanted))
+            .find(|order| order.is_ne())
+            .unwrap_or(Ordering::Equal)
+    }
+
     /// How many rows are before `prefix`, or begin with it too if `after`.
     pub(crate) fn place(&self, prefix: &[u32], after: bool) -> usize {
-        let (mut low, mut high) = (0, self.len());
-        while low < high {
-            let middle = low.midpoint(high);
-            let bit = middle * self.row_bits();
-            let mut order = Ordering::Equal;
-            for (column, wanted) in prefix.iter().enumerate() {
-                order = self.value(bit, column).cmp(wanted);
-                if order.is_ne() {
-                    break;
-                }
-            }
-            if order.is_lt() || (after && order.is_eq()) {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
-        low
+        first_not(0, self.len(), |at| {
+            let order = self.compare(at, prefix);
+            order.is_lt() || (after && order.is_eq())
+        })
+    }
+
+    /// How many rows begin with `prefix` before `at`, and how many from there on. All of them are next to it.
+    pub(crate) fn around(&self, at: usize, prefix: &[u32]) -> (usize, usize) {
+        let alike = |at: usize| self.compare(at, prefix).is_eq();
+        (
+            near_first_not(at, |back| alike(at - 1 - back)),
+            near_first_not(self.len() - at, |on| alike(at + on)),
+        )
     }
 
     /// The block with rows put in and taken out, if it stays a good size and the new rows fit in its columns.
@@ -221,6 +226,33 @@ impl Column {
     fn value(self, word: u64) -> u32 {
         self.lowest + (word as u32 & self.mask)
     }
+}
+
+/// The first number from `low` up to `high` that is not `before` what is looked for.
+fn first_not(mut low: usize, mut high: usize, before: impl Fn(usize) -> bool) -> usize {
+    while low < high {
+        let middle = low.midpoint(high);
+        if before(middle) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    low
+}
+
+/// The same from 0 on, for one that is probably low.
+fn near_first_not(end: usize, before: impl Fn(usize) -> bool) -> usize {
+    let (mut low, mut high, mut step) = (0, end, 1);
+    while low + step <= end {
+        if !before(low + step - 1) {
+            high = low + step - 1;
+            break;
+        }
+        low += step;
+        step *= 2;
+    }
+    first_not(low, high, before)
 }
 
 const fn mask(bits: usize) -> u64 {
