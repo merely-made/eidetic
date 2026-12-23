@@ -26,6 +26,7 @@ pub struct LineEdit<L, E> {
 pub struct Revision<L, S> {
     pub id: RevisionId,
     pub line: L,
+    pub bases: Vec<RevisionId>,
     pub state: S,
 }
 
@@ -34,6 +35,38 @@ pub struct DomainProjection<L, S> {
     pub heads: BTreeMap<L, BTreeSet<RevisionId>>,
     pub rejected: BTreeMap<RevisionId, String>,
     pub pending: Vec<PendingCausalOperation>,
+}
+
+impl<L, S> DomainProjection<L, S> {
+    pub fn shared_bases<'a>(
+        &self,
+        revisions: impl IntoIterator<Item = &'a RevisionId>,
+    ) -> BTreeSet<RevisionId> {
+        let mut histories = revisions.into_iter().map(|id| self.history([*id]));
+        let Some(first) = histories.next() else {
+            return BTreeSet::new();
+        };
+        let shared = histories.fold(first, |held, next| &held & &next);
+        let older = self.history(shared.iter().flat_map(|id| self.bases(id)).copied());
+        &shared - &older
+    }
+
+    fn bases(&self, id: &RevisionId) -> &[RevisionId] {
+        self.revisions
+            .get(id)
+            .map_or(&[], |revision| &revision.bases)
+    }
+
+    fn history(&self, from: impl IntoIterator<Item = RevisionId>) -> BTreeSet<RevisionId> {
+        let mut waiting: Vec<_> = from.into_iter().collect();
+        let mut seen = BTreeSet::new();
+        while let Some(id) = waiting.pop() {
+            if seen.insert(id) {
+                waiting.extend(self.bases(&id));
+            }
+        }
+        seen
+    }
 }
 
 pub fn fold_domain<G: DomainGrammar, L: Ord + Clone>(
@@ -78,6 +111,7 @@ pub fn fold_domain<G: DomainGrammar, L: Ord + Clone>(
                 Revision {
                     id,
                     line: edit.line,
+                    bases: edit.bases,
                     state,
                 },
             );
@@ -144,5 +178,50 @@ mod tests {
         assert_eq!(resolved.revisions[&[4; 32]].state, 3);
         assert_eq!(resolved.rejected[&[5; 32]], "negative value");
         assert_eq!(resolved.pending[0].missing, vec![[7; 32]]);
+    }
+
+    #[test]
+    fn concurrent_revisions_share_their_latest_common_versions() {
+        let history: [(u8, &[u8]); 9] = [
+            (1, &[]),
+            (2, &[1]),
+            (3, &[2]),
+            (4, &[2]),
+            (5, &[4]),
+            (6, &[3, 4]),
+            (7, &[3, 4]),
+            (8, &[7]),
+            (9, &[]),
+        ];
+        let entries: Vec<_> = history
+            .iter()
+            .map(|(id, parents)| CausalEntry {
+                operation: [*id; 32],
+                author: [*id; 32],
+                log_id: 0,
+                seq_num: 0,
+                backlink: None,
+                parents: parents.iter().map(|n| [*n; 32]).collect(),
+            })
+            .collect();
+        let view = fold_domain(&Counter, &entries, |i| {
+            Ok(LineEdit {
+                line: 1,
+                bases: entries[i].parents.clone(),
+                event: 1,
+            })
+        })
+        .unwrap();
+        let shared = |of: &[u8]| -> Vec<u8> {
+            let ids: Vec<_> = of.iter().map(|n| [*n; 32]).collect();
+            view.shared_bases(&ids).iter().map(|id| id[0]).collect()
+        };
+        assert_eq!(shared(&[3, 5]), [2]);
+        assert_eq!(shared(&[3, 4, 5]), [2]);
+        assert_eq!(shared(&[4, 5]), [4]);
+        assert_eq!(shared(&[6, 8]), [3, 4], "two merges of the same pair");
+        assert_eq!(shared(&[5, 5]), [5]);
+        assert_eq!(shared(&[5, 9]), [0u8; 0]);
+        assert_eq!(shared(&[]), [0u8; 0]);
     }
 }
