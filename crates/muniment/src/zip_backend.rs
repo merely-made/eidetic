@@ -17,6 +17,8 @@ fn backend(err: impl std::fmt::Display) -> StoreError {
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+const RESERVED_AT_MOST: u64 = 1 << 20;
+
 struct Inner {
     path: PathBuf,
     entries: BTreeMap<String, Vec<u8>>,
@@ -51,7 +53,7 @@ fn read_entries(path: &Path) -> Result<BTreeMap<String, Vec<u8>>, StoreError> {
             continue;
         }
         let name = entry.name().to_string();
-        let mut bytes = Vec::with_capacity(entry.size() as usize);
+        let mut bytes = Vec::with_capacity(entry.size().min(RESERVED_AT_MOST) as usize);
         entry.read_to_end(&mut bytes).map_err(backend)?;
         entries.insert(name, bytes);
     }
@@ -382,6 +384,32 @@ mod tests {
                 ::zip::CompressionMethod::Deflated
             );
             assert!(struct_entry.compressed_size() < structured.len() as u64 / 10);
+        });
+    }
+
+    #[test]
+    fn a_damaged_declared_size_does_not_size_the_allocation() {
+        pollster::block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("store.zip");
+            let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+            let options = SimpleFileOptions::default().large_file(true);
+            writer.start_file("manifest.cbor", options).unwrap();
+            writer.write_all(b"durable").unwrap();
+            let mut archive = writer.finish().unwrap().into_inner();
+            let sizes = [1, 0, 16, 0, 7, 0, 0, 0, 0, 0, 0, 0];
+            let central = archive
+                .windows(sizes.len())
+                .rposition(|w| w == sizes)
+                .unwrap();
+            archive[central + 4..central + 12].copy_from_slice(&u64::MAX.to_le_bytes());
+            std::fs::write(&path, archive).unwrap();
+
+            let store = ZipBackend::open(&path).unwrap();
+            assert_eq!(
+                store.get("manifest.cbor").await.unwrap(),
+                Some(b"durable".to_vec())
+            );
         });
     }
 
