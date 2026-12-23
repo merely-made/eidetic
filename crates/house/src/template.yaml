@@ -57,6 +57,14 @@ repos:
         files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
         pass_filenames: false
 #}
+#{lints
+      - id: lints
+        name: lint baseline
+        entry: {{lints}}
+        language: system
+        files: '(^|/)(Cargo\.toml|lints\.toml|\.pre-commit-config\.yaml)$'
+        pass_filenames: false
+#}
 #{patches
       - id: house-patches
         name: house patches

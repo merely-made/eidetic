@@ -1,9 +1,9 @@
 [package]
 rust-version = "1.97.1"
 name = "house"
-version = "0.0.18"
+version = "0.0.19"
 repository = "https://github.com/merely-made/eidetic"
-description = "The family's repository checks in one command: line ceiling, decisions, resolved-version notes, the canonical hook file, family cycles, the doc audit, consumers' fork patch rows, a build watchdog, the git checkout and build cache prunes, the remote runner and fleet installs"
+description = "The family's repository checks in one command: line ceiling, decisions, resolved-version notes, the canonical hook file, family cycles, the doc audit, consumers' fork patch rows, the lint baseline, a build watchdog, the git checkout and build cache prunes, the remote runner and fleet installs"
 readme = "README.md"
 keywords = ["pre-commit", "hooks", "lint", "git-notes"]
 categories = ["development-tools", "command-line-utilities"]
@@ -14,13 +14,18 @@ license = "MPL-2.0"
 line-ceiling = { path = "../line-ceiling", version = "0.0.1" }
 responsa = { path = "../responsa", version = "0.0.4" }
 regex = "1"
-serde = "1"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"
 sha2 = "0.11"
 semver = "1"
 
 [workspace]
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+unreachable_pub = "warn"
+unsafe_op_in_unsafe_fn = "warn"
 
 [workspace.lints.clippy]
 all = "warn"
@@ -29,6 +34,9 @@ missing_panics_doc = "warn"
 missing_safety_doc = "warn"
 undocumented_unsafe_blocks = "warn"
 too_many_lines = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
 
 [lints]
 workspace = true

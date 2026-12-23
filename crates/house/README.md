@@ -8,11 +8,12 @@ repositories.
 house line-ceiling [--config PATH] FILE...
 house decisions check | regen [--stage] | lookup ... | anchors ...
 house resolved record | push | show COMMIT [--write [--force]]
-house hooks [--no-decisions] [--bans DIR]... [--patches] [--clippy ARGS]... | house hooks --check
+house hooks [--no-decisions] [--bans DIR]... [--lints DIR]... [--patches] [--clippy ARGS]... | house hooks --check
 house cycles [--family-dir DIR | --remote] [--repo NAME]... [--allowlist PATH] [--dev-warn] [--strict-locks] [--verbose] [--json]
 house doc-audit [--json] [--root DIR] [--docs DIR] [--ledger DIR] [--snapshot PATH] [--corrections PATH] [--moved-out PATH] [--receipt-relocations PATH] [--workspace DIR] [--snapshot-sha256 HEX]
 house patches --from URL [--branch BRANCH] [--forks PREFIX] [--manifest PATH]... [--family-dir DIR | --remote] | house patches --check [--family-dir DIR | --remote]
 house convergence [--manifest PATH]... [--repo NAME] [--rows FEATURE,...] [--targets TRIPLE,...] [--all] | house convergence --list
+house lints | house lints --check [--manifest PATH]...
 house duplicates [--manifest PATH]... [--repo NAME]
 house watch --floor-gb GB --build-dir DIR [--interval SECS] -- COMMAND [ARGS]...
 house checkouts prune [--cargo-home DIR] [--dry-run]
@@ -77,6 +78,8 @@ a stale line-ceiling failure once kept the notes from reaching a remote.
   cargo-deny's other bans where `DIR/deny.toml` exists, with duplicates
   allowed. Name the root and every nested workspace that ships (Eidetic's
   convergence plan D6).
+- `--lints DIR`, repeatable, adds one `house lints --check` pass over the named
+  workspaces (see below).
 - `--deny` adds `cargo deny check bans`: the root with default features only.
   `--bans .` replaces it; `--deny` and `--deny-args` leave when no repository
   names them, and cannot be combined with `--bans`.
@@ -93,7 +96,8 @@ the file differs. A repository refreshes its file with
 `house hooks <its options> > .pre-commit-config.yaml`.
 
 Options: `--no-decisions`, `--regen` (run `house decisions regen --stage`
-before the check), `--bans DIR` for each workspace, `--deny`, `--deny-args ARGS` (arguments between `cargo deny`
+before the check), `--bans DIR` for each workspace, `--lints DIR` for each
+workspace, `--deny`, `--deny-args ARGS` (arguments between `cargo deny`
 and `check bans`), `--clippy-base ARGS` (the first clippy pass, when
 it is not `--all-targets`), `--clippy ARGS` for each further pass, and
 `--local FILE` for a repository's own hooks: a YAML list at column 0, kept in
@@ -282,6 +286,35 @@ set", "Family crates, one source" (Mere's one-version plan D10, D13, D14,
   with or without `.git`).
 - **`--all`** also prints every duplicated crate with its versions and
   sources, one line each, set or not. The exit code is unchanged.
+
+## lints
+
+`house lints` prints the family's lint baseline, the twelve lints of the code
+hallmarks plan's D3 at `warn`, ready to paste into a workspace's `Cargo.toml`.
+
+`house lints --check` checks the workspace of `./Cargo.toml`, or each workspace
+named with `--manifest`, and exits 1 when:
+
+- `[workspace.lints]` leaves out one of the twelve or sets it to `allow`; `warn`,
+  `deny` and `forbid` pass;
+- a member does not say `workspace = true` under `[lints]`;
+- an exception is stale.
+
+Exceptions sit in `lints.toml` beside the workspace's `Cargo.toml`. Each names one
+lint or one member directory and gives its reason, and fails once it lets nothing
+through:
+
+```toml
+[[exception]]
+member = "crates/bindings"
+reason = "Generated; the generator writes its own lint table."
+
+[[exception]]
+lint = "clippy::todo"
+reason = "..."
+```
+
+The check reads manifests only. Clippy reports the lints themselves.
 
 ## duplicates
 

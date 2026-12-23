@@ -6,7 +6,7 @@ use crate::words;
 const TEMPLATE: &str = include_str!("template.yaml");
 pub const FILE: &str = ".pre-commit-config.yaml";
 const HEADER: &str = "# house hooks";
-const USAGE: &str = "usage: house hooks [--no-decisions] [--regen] [--bans DIR]... [--patches] [--deny] [--deny-args ARGS] [--clippy-base ARGS] [--clippy ARGS]... [--local FILE] | house hooks --check | house hooks --sync [--family-dir DIR]";
+const USAGE: &str = "usage: house hooks [--no-decisions] [--regen] [--bans DIR]... [--lints DIR]... [--patches] [--deny] [--deny-args ARGS] [--clippy-base ARGS] [--clippy ARGS]... [--local FILE] | house hooks --check | house hooks --sync [--family-dir DIR]";
 const CLIPPY_BASE: &str = "--all-targets";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +20,7 @@ pub enum Mode {
 pub struct Options {
     pub decisions: bool,
     pub bans: Vec<String>,
+    pub lints: Vec<String>,
     pub patches: bool,
     pub deny: bool,
     pub clippy: Vec<String>,
@@ -40,6 +41,7 @@ impl Default for Options {
             local: None,
             deny_args: None,
             bans: Vec::new(),
+            lints: Vec::new(),
             patches: false,
         }
     }
@@ -75,16 +77,8 @@ impl Options {
                     }
                     family_dir = Some(PathBuf::from(dir));
                 }
-                "--bans" => {
-                    let dir = iter.next().ok_or("--bans needs a workspace directory")?;
-                    if !plain_dir(dir) {
-                        return Err(format!("--bans {dir}: name `.` or a relative directory with `/` separators"));
-                    }
-                    if o.bans.contains(dir) {
-                        return Err(format!("--bans {dir} is named twice"));
-                    }
-                    o.bans.push(dir.clone());
-                }
+                "--bans" => add_dir(&mut o.bans, a, iter.next())?,
+                "--lints" => add_dir(&mut o.lints, a, iter.next())?,
                 "--regen" => o.regen = true,
                 "--deny-args" => {
                     let extra = iter.next().ok_or("--deny-args needs its cargo deny arguments")?;
@@ -148,6 +142,10 @@ impl Options {
             line.push_str(" --bans ");
             line.push_str(&words::quote(dir));
         }
+        for dir in &self.lints {
+            line.push_str(" --lints ");
+            line.push_str(&words::quote(dir));
+        }
         match &self.deny_args {
             Some(extra) => {
                 line.push_str(" --deny-args ");
@@ -182,6 +180,7 @@ impl Options {
             "local" => Ok(usize::from(self.local.is_some())),
             "clippy" => Ok(self.clippy.len()),
             "bans" => Ok(self.bans.len()),
+            "lints" => Ok(usize::from(!self.lints.is_empty())),
             "patches" => Ok(usize::from(self.patches)),
             _ => Err(format!("template: unknown block {name}")),
         }
@@ -231,7 +230,8 @@ pub fn render(options: &Options) -> String {
     let opts = options.command_line();
     let base = self_base(options);
     let deny = options.deny_args.as_ref().map_or_else(|| "check bans".to_string(), |a| format!("{a} check bans"));
-    let globals = [("options", opts.as_str()), ("base", base.as_str()), ("deny", deny.as_str())];
+    let lints = lints_entry(&options.lints);
+    let globals = [("options", opts.as_str()), ("base", base.as_str()), ("deny", deny.as_str()), ("lints", lints.as_str())];
     let mut out = String::new();
     let mut lines = TEMPLATE.lines();
     while let Some(line) = lines.next() {
@@ -277,6 +277,29 @@ fn self_base(options: &Options) -> String {
 
 fn clippy_pass(i: usize, args: &str) -> [String; 3] {
     [(i + 2).to_string(), yaml_scalar(&format!("clippy {args}")), yaml_scalar(&format!("cargo clippy {args}"))]
+}
+
+fn add_dir(dirs: &mut Vec<String>, flag: &str, dir: Option<&String>) -> Result<(), String> {
+    let dir = dir.ok_or_else(|| format!("{flag} needs a workspace directory"))?;
+    if !plain_dir(dir) {
+        return Err(format!("{flag} {dir}: name `.` or a relative directory with `/` separators"));
+    }
+    if dirs.contains(dir) {
+        return Err(format!("{flag} {dir} is named twice"));
+    }
+    dirs.push(dir.clone());
+    Ok(())
+}
+
+fn lints_entry(dirs: &[String]) -> String {
+    let mut entry = "house lints --check".to_string();
+    if dirs != ["."] {
+        for dir in dirs {
+            entry.push_str(" --manifest ");
+            entry.push_str(&if dir == "." { "Cargo.toml".to_string() } else { format!("{dir}/Cargo.toml") });
+        }
+    }
+    yaml_scalar(&entry)
 }
 
 fn plain_dir(dir: &str) -> bool {

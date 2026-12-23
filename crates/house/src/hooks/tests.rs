@@ -228,6 +228,25 @@ fn bans_refuses_bad_directories_and_the_old_form() {
 }
 
 #[test]
+fn lints_adds_one_hook_for_every_named_workspace() {
+    let base = render(&Options::default());
+    let (added, removed) = diff(&base, &render(&options(&["--lints", "."])));
+    assert_eq!(removed, ["# house hooks"]);
+    assert_eq!(added[0], "# house hooks --lints .");
+    assert!(added.iter().any(|l| l == "        entry: house lints --check"));
+    assert_eq!(added.len(), 1 + 6);
+
+    let out = render(&options(&["--lints", ".", "--lints", "crates/house"]));
+    let entry = "        entry: house lints --check --manifest Cargo.toml --manifest crates/house/Cargo.toml";
+    assert_eq!(out.lines().filter(|l| *l == entry).count(), 1);
+    assert!(check_text(&out).is_ok());
+    assert!(check_text(&out.replace(" --manifest Cargo.toml", "")).is_err());
+    for bad in [&["--lints"][..], &["--lints", "../x"], &["--lints", ".", "--lints", "."]] {
+        assert!(Options::parse(&args(bad)).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
 fn patches_adds_the_check_hook() {
     let base = render(&Options::default());
     let out = render(&options(&["--bans", ".", "--patches"]));

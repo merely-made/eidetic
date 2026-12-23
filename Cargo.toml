@@ -93,6 +93,8 @@ path = "crates/proofs"
 
 [workspace.lints.rust]
 unsafe_code = "warn"
+unreachable_pub = "warn"
+unsafe_op_in_unsafe_fn = "warn"
 
 [workspace.lints.clippy]
 all = "warn"
@@ -101,6 +103,9 @@ missing_panics_doc = "warn"
 missing_safety_doc = "warn"
 undocumented_unsafe_blocks = "warn"
 too_many_lines = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
 
 [patch."https://github.com/merely-made/eidetic.git".muniment]
 path = "crates/muniment"
