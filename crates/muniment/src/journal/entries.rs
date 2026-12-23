@@ -35,8 +35,7 @@ impl<T> Journal<T> {
     where
         T: Serialize,
     {
-        self.from(from)
-            .iter()
+        self.iter_from(from)
             .zip(from.0..)
             .map(|(entry, seq)| {
                 let seq = Seq(seq);

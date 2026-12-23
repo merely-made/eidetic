@@ -90,6 +90,10 @@ impl<T> Journal<T> {
         self.entries.whole()
     }
 
+    pub(super) fn iter_from(&self, seq: Seq) -> impl Iterator<Item = &T> {
+        self.entries.iter_from(seq.index())
+    }
+
     pub fn from(&self, seq: Seq) -> &[T] {
         self.entries.range(seq.index(), self.len())
     }

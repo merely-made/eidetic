@@ -53,3 +53,29 @@ fn an_unsettled_draft_is_written_as_the_same_journal() {
         draft
     );
 }
+
+#[cfg(feature = "json")]
+#[test]
+fn a_save_that_runs_from_shared_into_new_entries_copies_none() {
+    #[derive(serde::Serialize)]
+    struct Uncopied(u32);
+    impl Clone for Uncopied {
+        fn clone(&self) -> Self {
+            panic!("entry {} was copied", self.0)
+        }
+    }
+    let mut source = Journal::new();
+    for entry in 0..3 {
+        source.append(Uncopied(entry));
+    }
+    let mut draft = source.clone();
+    draft.append(Uncopied(3));
+    draft.append(Uncopied(4));
+    let flat = log(0..5);
+    for from in (0..7).map(Seq) {
+        assert_eq!(
+            draft.entry_writes::<crate::JsonCodec>("j", from).unwrap(),
+            flat.entry_writes::<crate::JsonCodec>("j", from).unwrap()
+        );
+    }
+}
