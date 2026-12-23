@@ -107,6 +107,32 @@ fn catching_up_equals_building_whole() {
 }
 
 #[test]
+fn a_chain_catches_up_on_a_draft_without_copying_an_entry() {
+    #[derive(Serialize)]
+    struct Uncopied(u32);
+    impl Clone for Uncopied {
+        fn clone(&self) -> Self {
+            panic!("entry {} was copied", self.0)
+        }
+    }
+    let mut source = Journal::new();
+    let mut flat = Journal::new();
+    for n in 0..5 {
+        source.append(Uncopied(n));
+        flat.append(n);
+    }
+    let mut draft = source.clone();
+    for n in 5..8 {
+        draft.append(Uncopied(n));
+        flat.append(n);
+    }
+    let want = DigestChain::of(&flat).unwrap();
+    assert_eq!(DigestChain::of(&draft).unwrap(), want);
+    assert_eq!(draft.chain_digest(7).unwrap(), want.at(7));
+    assert_eq!(draft.chain_digest(9).unwrap(), None);
+}
+
+#[test]
 fn a_chain_longer_than_its_journal_is_refused() {
     let chain = DigestChain::of(&journal(5)).unwrap();
     let mut wrong = chain.clone();

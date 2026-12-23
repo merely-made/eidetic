@@ -102,6 +102,10 @@ impl<T> Journal<T> {
         self.entries.range(from.index(), to.index())
     }
 
+    pub fn runs(&self, from: Seq, to: Seq) -> [&[T]; 2] {
+        self.entries.runs(from.index(), to.index())
+    }
+
     /// Takes back what this journal appended while a clone shared its entries,
     /// once that clone is gone.
     pub fn settle(&mut self) {

@@ -23,12 +23,12 @@ fn step(previous: &Hash, encoded: &[u8]) -> Hash {
 
 impl<T: Serialize> Journal<T> {
     pub fn chain_digest(&self, len: usize) -> Result<Option<Hash>, StoreError> {
-        let Some(prefix) = self.entries().get(..len) else {
+        if len > self.len() {
             return Ok(None);
-        };
+        }
         let mut digest = empty();
         let mut encoded = Vec::new();
-        for entry in prefix {
+        for entry in self.iter_from(Seq(0)).take(len) {
             canonical_into(entry, &mut encoded)?;
             digest = step(&digest, &encoded);
         }
@@ -78,7 +78,7 @@ impl DigestChain {
             )));
         }
         let mut encoded = Vec::new();
-        for entry in journal.from(Seq(self.len() as u64)) {
+        for entry in journal.iter_from(Seq(self.len() as u64)) {
             canonical_into(entry, &mut encoded)?;
             let next = step(&self.newest(), &encoded);
             self.digests.push(next);

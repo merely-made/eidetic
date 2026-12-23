@@ -27,6 +27,38 @@ fn a_clone_and_its_source_diverge_without_seeing_each_other() {
 }
 
 #[test]
+fn the_runs_of_a_range_join_into_it_without_a_copy() {
+    #[derive(Debug, PartialEq)]
+    struct Uncopied(u32);
+    impl Clone for Uncopied {
+        fn clone(&self) -> Self {
+            panic!("entry {} was copied", self.0)
+        }
+    }
+    let mut source = Journal::new();
+    for entry in 0..3 {
+        source.append(Uncopied(entry));
+    }
+    let mut draft = source.clone();
+    for entry in 3..6 {
+        draft.append(Uncopied(entry));
+    }
+    let flat = log(0..6);
+    for from in (0..8).map(Seq) {
+        for to in (0..8).map(Seq) {
+            let joined: Vec<u32> = draft
+                .runs(from, to)
+                .into_iter()
+                .flatten()
+                .map(|entry| entry.0)
+                .collect();
+            assert_eq!(joined, flat.range(from, to), "{from:?} to {to:?}");
+        }
+    }
+    assert_eq!(source.runs(Seq(1), Seq(3))[0], [Uncopied(1), Uncopied(2)]);
+}
+
+#[test]
 fn a_draft_that_replaces_its_source_settles_into_one_run() {
     let mut kept = log(0..3);
     for next in 3..6 {

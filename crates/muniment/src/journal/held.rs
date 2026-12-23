@@ -112,9 +112,17 @@ impl<T> Held<T> {
     }
 
     pub fn iter_from(&self, start: usize) -> impl Iterator<Item = &T> {
-        let shared = start.min(self.shared.len());
-        let own = (start - shared).min(self.own.len());
-        self.shared[shared..].iter().chain(&self.own[own..])
+        self.runs(start, self.len()).into_iter().flatten()
+    }
+
+    pub fn runs(&self, start: usize, end: usize) -> [&[T]; 2] {
+        let end = end.min(self.len());
+        let start = start.min(end);
+        let shared = self.shared.len();
+        [
+            &self.shared[start.min(shared)..end.min(shared)],
+            &self.own[start.max(shared) - shared..end.max(shared) - shared],
+        ]
     }
 
     pub fn range(&self, start: usize, end: usize) -> &[T] {
