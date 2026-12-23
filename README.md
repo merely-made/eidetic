@@ -1,50 +1,56 @@
 # Eidetic
 
-Reusable durable memory, graph history, replication, artifact distribution and
-participant gates. Applications compose these libraries without adopting Mere's
-application shell or surrendering their domain authority.
+Eidetic is the experimental data-root workspace of the Merely stack: durable
+byte stores, event-sourced resource graphs, quad indexes, replicated operation
+logs, signed `mere.pack/2` envelopes, participant petitions, and repository
+governance tools. Promoted from [Mere](https://github.com/merely-made/mere) on
+2026-10-19 so applications compose these libraries without taking Mere's engine
+or host shell.
 
-The implementation history was promoted from Mere on 2026-10-19. Crates retain
-their names, formats, APIs, licenses and selectable features. Canonical migration
-and its historical receipts:
-`mere/design_docs/mere_docs/implementation_strategy/2026-10-28_family_promotion_plan.md`.
+## Workspace
 
-| Crate | Responsibility | Boundary |
-|---|---|---|
-| [muniment](crates/muniment) | Byte backends, immutable blobs, mutable slots, journals and atomic storage operations | Callers choose the backend; transaction support is a backend capability |
-| [periplus](crates/periplus) | Generic resource graph, attributed edits/assertions, facets, content classes and the RDF projection | Domain meaning and destination admission stay with the caller |
-| [hodograph](crates/hodograph) | Owner-scoped Stemma encounters: lineage through branching visits | What an entry or owner is stays with the caller |
-| [quadstore](crates/quadstore) | Dictionary and six-ordering quad index over dense term ids | What a term is stays with the caller |
-| [fieldbook](crates/fieldbook) | Graph fields, couplings and edge paths as portable data | Evaluation stays with the caller |
-| [chartulary](crates/chartulary) | Transitional re-export of the four above under the old paths; git-only | Removed when no consumer names it |
-| [eidetic](crates/eidetic-core) | Typed retained content, manifests, schemas, intake, source evidence, browsing corpus and model-work artifacts | Stores and fetchers are injected; possession supplies no disclosure or edit authority |
-| [eidetic-search](crates/eidetic-search) | Derived lexical recall over browsing traces: BM25, weighted fields, reports and ranking fusion | Indexes are rebuildable views; callers supply vector rankings |
-| [hagiograph](crates/hagiograph) | Standing marks, significant events and a product-driven deep-time seam | Products define significance and run their own simulation |
-| [stickleback](crates/stickleback) | Replicated-operation storage, policy-before-insert, retention/epoch mechanics, group state and bounded drop carriage | Domains supply addressing, authorization and deterministic materialization |
-| [mere-proofs](crates/proofs) | Typed commitments, digests and content references | Operation identity and application commitments remain distinct |
-| [servitor](crates/servitor) | Scoped participant petitions, graph admission, watches and recorded run reduction | Hosts execute work, supply time and reconcile outcomes; this is not an execution supervisor |
-| [impresa](crates/impresa) | Validated association records for anything pointable, and their lapses | Products store the records in their own accepted history and derive readings from them |
-| [responsa](crates/responsa) | Answers kept as cases and reconciled into a doctrine (DOC_POLICY core §11): manifest, register, lookup, budget, links across repositories | Repositories keep their own cases and doctrine; the tool generates, never decides |
-| [house](crates/house) | The git-hook tooling as one command: line ceiling, decisions, resolved-version notes and the canonical hook file | Repositories name it from their hook file; nothing is copied between them |
+| Crate | Path | Role |
+| --- | --- | --- |
+| `muniment` | [`crates/muniment`](crates/muniment) | Byte backends, immutable blobs, mutable slots, journals, and atomic file/DB operations (`muniment-opfs-probe` tests browser OPFS) |
+| `periplus` | [`crates/periplus`](crates/periplus) | Event-sourced resource graph, attributed edits/assertions, facets, and RDF projection |
+| `hodograph` | [`crates/hodograph`](crates/hodograph) | Owner-scoped Stemma encounter lineage across branching visits |
+| `quadstore` | [`crates/quadstore`](crates/quadstore) | Dictionary and six-ordering quad index over dense term IDs |
+| `fieldbook` | [`crates/fieldbook`](crates/fieldbook) | Portable data definitions for graph fields, couplings, and edge paths |
+| `chartulary` | [`crates/chartulary`](crates/chartulary) | Transitional git-only re-export shim for `periplus`, `hodograph`, `quadstore`, and `fieldbook` |
+| `eidetic` | [`crates/eidetic-core`](crates/eidetic-core) | Typed retained content, `mere.pack/2` CBOR/COSE envelopes, capture core, and schemas |
+| `eidetic-search` | [`crates/eidetic-search`](crates/eidetic-search) | Rebuildable BM25 lexical recall, ranking fusion, and the `GoalEmbedder` trait |
+| `stickleback` | [`crates/stickleback`](crates/stickleback) | Replicated operation log storage, policy-before-insert admission, epochs, and group state |
+| `mere-proofs`, `mere-framing`, `state-witness` | `crates/proofs`, `crates/framing`, `crates/state-witness` | Typed digests/commitments, record framing, and deterministic state replay witnesses |
+| `mere-edit` | [`crates/source-edit`](crates/source-edit) | Revision-bound UTF-8 source edit proposals |
+| `hagiograph`, `impresa` | `crates/hagiograph`, `crates/impresa` | Product-driven standing marks/deep-time seam and validated association records |
+| `servitor` | [`crates/servitor`](crates/servitor) | Scoped participant petitions, graph admission, watches, and run reduction |
+| `responsa`, `line-ceiling`, `house` | `crates/responsa`, `crates/line-ceiling`, `crates/house` | Doctrine/case decision indexer, 600-line source check, and unified git-hook CLI (convergence, patches, cycles, `refs/notes/resolved`) |
 
-Fleece extraction/selected-package adapters, Pandect sessions, Inker document
-routing and application adapters remain in Mere. ESP owns model execution and
-embeddings; Dramatis owns identity/key vocabulary; Murm owns transport; Gemot
-owns community authority. The independent source home does not require those
-integrations to move with it. The current boundaries, verified
-source cuts and remaining qualification gates live in the
-[development plan](design_docs/archive_docs/2026-11-01/2026-10-11_eidetic_development_plan.md#post-extraction-stack-review-2026-10-20)
-(archived 2026-11-01; open work is in `design_docs/eidetic_docs/implementation_strategy/2026-11-01_memory_gates_plan.md`).
+## Boundaries
 
-Run `python3 /Users/markik/Code/tools/build_storage.py build --lane eidetic-components --cwd . -- test --workspace`
-from the checkout for default library coverage. Also check the workspace
-with default features disabled in the local gates. Network, browser storage, native backend
-combinations, GPU/model and host acceptance retain their separate gates.
-A library pass does not qualify every backend or an installed personal custodian.
-No registry release is implied by source promotion.
+Eidetic sits at the bottom of the data tree: model execution (`esp`) lives in
+[Distillery](https://github.com/merely-made/distillery), live network sessions
+(`murm-sync`) live in [Murm](https://github.com/merely-made/murm), identity and
+custody live in [Dramatis](https://github.com/merely-made/dramatis), community
+ACLs live in [Gemot](https://github.com/merely-made/gemot), and document
+routing lives in [Inker](https://github.com/merely-made/inker). Active plans
+live in [`design_docs/DOC_README.md`](design_docs/DOC_README.md).
 
-Install the local commit hook with `prek install --allow-missing-config`.
-Run `prek run --all-files` alongside the Cargo gates. The hook installs the
-shared line-ceiling tool from its pinned release tag; `line-ceiling.toml`
-lists the imported patch sources and each owned oversize file with its reason.
-Responsa joins the hook when this repository keeps a decisions manifest.
+## Build and check
+
+```sh
+cargo test --workspace
+cargo check --workspace --no-default-features
+```
+
+Builds on stable Rust (`rust-toolchain.toml`, MSRV 1.97.1). `Cargo.lock` is
+untracked (`house resolved show <commit>`); enable commit hooks with
+`prek install` and run `prek run --all-files`.
+
+## License
+
+MPL-2.0.
+
+---
+
+*This readme is periodically refreshed with an automated workflow. I edit as needed but take it with a grain of salt!*
