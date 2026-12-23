@@ -80,6 +80,8 @@ pub fn scope_for(cap: &Cap, mode: Mode, resource: Vec<u8>) -> CapabilityScope {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChainError {
     BadSignature(DelegationId, CheckFault),
+    WrongDomain(DelegationId),
+    WrongResource(DelegationId),
     MissingParent(DelegationId),
     NotAttenuating(DelegationId),
     WrongRoot(DelegationId),
@@ -117,8 +119,21 @@ impl DelegationTable {
         self.now_ms
     }
 
-    pub fn adopt(&mut self, signed: SignedDelegationCertificate) {
-        self.certificates.insert(signed.certificate.id(), signed);
+    /// `resource` is the one the host expects, never one read from the certificate.
+    pub fn adopt(
+        &mut self,
+        signed: SignedDelegationCertificate,
+        resource: &[u8],
+    ) -> Result<DelegationId, ChainError> {
+        let id = signed.certificate.id();
+        if signed.certificate.scope.domain != DENIZEN_DOMAIN {
+            return Err(ChainError::WrongDomain(id));
+        }
+        if signed.certificate.scope.resource != resource {
+            return Err(ChainError::WrongResource(id));
+        }
+        self.certificates.insert(id, signed);
+        Ok(id)
     }
 
     pub fn certificates(&self) -> impl Iterator<Item = &SignedDelegationCertificate> {
@@ -169,6 +184,9 @@ impl DelegationTable {
         let id = signed.certificate.id();
         if !seen.insert(id) {
             return Err(ChainError::Cycle(id));
+        }
+        if signed.certificate.scope.domain != DENIZEN_DOMAIN {
+            return Err(ChainError::WrongDomain(id));
         }
         if self.revoked.contains(&id) {
             return Err(ChainError::Revoked(id));

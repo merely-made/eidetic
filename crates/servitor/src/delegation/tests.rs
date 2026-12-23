@@ -33,7 +33,12 @@ fn rooted(mode: Mode, depth: u16) -> (DelegationTable, InMemoryProvider, InMemor
         depth,
         [7; 32],
     );
-    table.adopt(SignedDelegationCertificate::issue(&user, cert).unwrap());
+    table
+        .adopt(
+            SignedDelegationCertificate::issue(&user, cert).unwrap(),
+            b"session-1",
+        )
+        .unwrap();
     table.set_now(2_000);
     (table, user, helper)
 }
@@ -73,7 +78,12 @@ fn powers_stay_closed_through_the_personae_encoding() {
         0,
         [9; 32],
     );
-    table.adopt(SignedDelegationCertificate::issue(&user, cert).unwrap());
+    table
+        .adopt(
+            SignedDelegationCertificate::issue(&user, cert).unwrap(),
+            b"app",
+        )
+        .unwrap();
     table.set_now(2_000);
 
     let subject = subject_of(&helper);
@@ -109,7 +119,12 @@ fn facet_namespaces_keep_their_dot_hierarchy_through_personae_encoding() {
         0,
         [10; 32],
     );
-    table.adopt(SignedDelegationCertificate::issue(&user, cert).unwrap());
+    table
+        .adopt(
+            SignedDelegationCertificate::issue(&user, cert).unwrap(),
+            b"app",
+        )
+        .unwrap();
     table.set_now(2_000);
 
     let subject = subject_of(&helper);
@@ -150,7 +165,7 @@ fn a_forged_root_is_refused() {
     );
     let signed = SignedDelegationCertificate::issue(&intruder, cert).unwrap();
     signed.check().expect("it is a validly SIGNED certificate");
-    table.adopt(signed);
+    table.adopt(signed, b"session-1").unwrap();
     table.set_now(2_000);
     assert!(
         !table.covers(subject_of(&helper), &scope("trail/x"), Mode::Write),
@@ -177,7 +192,7 @@ fn a_root_link_issued_by_another_key_is_refused() {
     );
     let signed = SignedDelegationCertificate::issue(&intruder, cert).unwrap();
     signed.check().expect("it is a validly SIGNED certificate");
-    table.adopt(signed.clone());
+    table.adopt(signed.clone(), b"session-1").unwrap();
     table.set_now(2_000);
     assert!(matches!(
         table.verify_chain(&signed).unwrap_err(),
@@ -203,7 +218,12 @@ fn a_child_narrows_and_a_widening_child_never_verifies() {
         0,
         [11; 32],
     );
-    table.adopt(SignedDelegationCertificate::issue(&helper, narrow).unwrap());
+    table
+        .adopt(
+            SignedDelegationCertificate::issue(&helper, narrow).unwrap(),
+            b"session-1",
+        )
+        .unwrap();
     assert!(table.covers(subject_of(&sub), &scope("trail/step/a"), Mode::Write));
     assert!(!table.covers(subject_of(&sub), &scope("trail/other"), Mode::Write));
 
@@ -243,7 +263,7 @@ fn a_holder_without_delegation_depth_cannot_delegate() {
         [13; 32],
     );
     let signed = SignedDelegationCertificate::issue(&helper, child).unwrap();
-    table.adopt(signed.clone());
+    table.adopt(signed.clone(), b"session-1").unwrap();
     assert!(matches!(
         table.verify_chain(&signed).unwrap_err(),
         ChainError::NotAttenuating(_)
@@ -267,7 +287,12 @@ fn revoking_a_link_cascades_to_the_whole_subtree() {
         0,
         [14; 32],
     );
-    table.adopt(SignedDelegationCertificate::issue(&helper, child).unwrap());
+    table
+        .adopt(
+            SignedDelegationCertificate::issue(&helper, child).unwrap(),
+            b"session-1",
+        )
+        .unwrap();
     assert!(table.covers(subject_of(&helper), &scope("trail/x"), Mode::Write));
     assert!(table.covers(subject_of(&sub), &scope("trail/step/y"), Mode::Write));
 
@@ -302,7 +327,12 @@ fn a_bounded_grant_stops_covering_when_the_clock_passes_it() {
         0,
         [15; 32],
     );
-    table.adopt(SignedDelegationCertificate::issue(&user, cert).unwrap());
+    table
+        .adopt(
+            SignedDelegationCertificate::issue(&user, cert).unwrap(),
+            b"session-1",
+        )
+        .unwrap();
 
     table.set_now(4_999);
     assert!(table.covers(subject_of(&helper), &scope("trail/x"), Mode::Write));
@@ -333,8 +363,8 @@ fn a_chain_verifies_from_a_cold_store_in_any_order() {
     let root_signed = table.certificates().next().unwrap().clone();
 
     let mut cold = DelegationTable::new(root_key(&user));
-    cold.adopt(child_signed);
-    cold.adopt(root_signed);
+    cold.adopt(child_signed, b"session-1").unwrap();
+    cold.adopt(root_signed, b"session-1").unwrap();
     cold.set_now(2_000);
     assert!(cold.covers(subject_of(&sub), &scope("trail/step/y"), Mode::Write));
 }
@@ -359,4 +389,59 @@ fn a_child_whose_parent_is_absent_does_not_verify() {
         table.verify_chain(&signed).unwrap_err(),
         ChainError::MissingParent(_)
     ));
+}
+
+fn for_scope(scope: CapabilityScope) -> SignedDelegationCertificate {
+    let user = provider(0);
+    let cert = DelegationCertificate::new(
+        DelegationParent::Root(root_key(&user)),
+        root_key(&user),
+        subject_of(&provider(1)).0,
+        scope,
+        1_000,
+        1_000,
+        None,
+        0,
+        [18; 32],
+    );
+    SignedDelegationCertificate::issue(&user, cert).unwrap()
+}
+
+#[test]
+fn a_certificate_for_another_app_is_refused() {
+    let mut table = DelegationTable::new(root_key(&provider(0)));
+    let mut foreign = scope_for(&scope("trail"), Mode::Write, b"session-1".to_vec());
+    foreign.domain = "moot".into();
+    let signed = for_scope(foreign);
+    signed.check().expect("validly signed by this table's root");
+    let id = signed.certificate.id();
+    assert_eq!(
+        table.verify_chain(&signed),
+        Err(ChainError::WrongDomain(id))
+    );
+    assert_eq!(
+        table.adopt(signed, b"session-1"),
+        Err(ChainError::WrongDomain(id))
+    );
+    assert_eq!(table.certificates().count(), 0);
+}
+
+#[test]
+fn a_certificate_for_another_resource_is_refused() {
+    let mut table = DelegationTable::new(root_key(&provider(0)));
+    table.set_now(2_000);
+    let signed = for_scope(scope_for(
+        &scope("trail"),
+        Mode::Write,
+        b"session-2".to_vec(),
+    ));
+    let id = signed.certificate.id();
+    let holder = subject_of(&provider(1));
+    assert_eq!(
+        table.adopt(signed.clone(), b"session-1"),
+        Err(ChainError::WrongResource(id))
+    );
+    assert!(!table.covers(holder, &scope("trail/x"), Mode::Write));
+    assert_eq!(table.adopt(signed, b"session-2"), Ok(id));
+    assert!(table.covers(holder, &scope("trail/x"), Mode::Write));
 }

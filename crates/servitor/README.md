@@ -120,7 +120,8 @@ returns `None` if the node is not fully understood.
 Certificates, attenuation, chains, and revocation live in `personae`. This crate
 contributes the typed capability view over the same certificates, so the participant
 tier and the moot tier share one delegation system. `DelegationTable` holds a
-root key, adopts `SignedDelegationCertificate`s, revokes by `DelegationId`, and
+root key, adopts `SignedDelegationCertificate`s signed for the `mere.denizen`
+domain and the resource the host names, revokes by `DelegationId`, and
 verifies chains (`verify_chain`, `ChainError`). `cap_path`, `mode_action`,
 `mode_actions`, and `scope_for` map a `Cap` plus `Mode` into a
 `CapabilityScope`.
