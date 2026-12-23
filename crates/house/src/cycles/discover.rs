@@ -34,24 +34,42 @@ pub fn family_of(top: &Path) -> Option<PathBuf> {
 }
 
 pub fn local(family_dir: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
+    let mut repos = BTreeMap::new();
+    for (name, dirs) in checkouts(family_dir)? {
+        if let [first, second, ..] = &dirs[..] {
+            return Err(format!(
+                "two checkouts of {name}: {} and {}; name one family directory",
+                py_path(first),
+                py_path(second)
+            ));
+        }
+        repos.extend(dirs.into_iter().map(|dir| (name.clone(), dir)));
+    }
+    Ok(repos)
+}
+
+/// As `local`, but of two checkouts of one repository, the one whose `origin/main`
+/// is the later commit.
+pub fn latest(family_dir: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
+    let fetched = |dir: &PathBuf| -> i64 {
+        git_text(&["log", "-1", "--format=%ct", "refs/remotes/origin/main"], dir).and_then(|t| t.parse().ok()).unwrap_or(-1)
+    };
+    let pick = |mut dirs: Vec<PathBuf>| if dirs.len() > 1 { dirs.into_iter().max_by_key(fetched) } else { dirs.pop() };
+    Ok(checkouts(family_dir)?.into_iter().filter_map(|(name, dirs)| Some((name, pick(dirs)?))).collect())
+}
+
+fn checkouts(family_dir: &Path) -> Result<BTreeMap<String, Vec<PathBuf>>, String> {
     let mut children: Vec<PathBuf> =
         std::fs::read_dir(family_dir).map_err(|e| format!("{}: {e}", py_path(family_dir)))?.flatten().map(|e| e.path()).collect();
     children.sort();
-    let mut repos: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let mut repos: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     for child in children {
         let hidden = child.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
         if !child.is_dir() || hidden {
             continue;
         }
         let Some(name) = identify(&child) else { continue };
-        if let Some(first) = repos.get(&name) {
-            return Err(format!(
-                "two checkouts of {name}: {} and {}; name one family directory",
-                py_path(first),
-                py_path(&child)
-            ));
-        }
-        repos.insert(name, child);
+        repos.entry(name).or_default().push(child);
     }
     Ok(repos)
 }

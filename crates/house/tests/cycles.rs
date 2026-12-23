@@ -189,3 +189,42 @@ fn a_worktree_elsewhere_finds_the_family_by_its_main_checkout() {
     git(&t.0.join("family/b"), &["worktree", "add", "-q", "-b", "lane", &tree.display().to_string()]);
     assert_eq!(pushed(&t, &tree).0, 1);
 }
+
+#[test]
+fn of_two_checkouts_of_a_sibling_the_later_fetched_main_is_read() {
+    let t = Tree::new("pushed-twice");
+    t.manifest("a", &format!("[dependencies]\nb-crate = {}\n", row("b")));
+    t.manifest("b", "");
+    commit(&t, "a");
+    commit(&t, "b");
+    let (b, old, new) = (t.0.join("family/b"), t.0.join("family/a"), t.0.join("family/z-again"));
+    git(&t.0, &["clone", "-q", &old.display().to_string(), &new.display().to_string()]);
+    git(&new, &["remote", "set-url", "origin", "https://github.com/merely-made/a.git"]);
+    git(&new, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    t.manifest("b", &format!("[dependencies]\na-crate = {}\n", row("a")));
+    git(&b, &["commit", "-qam", "two"]);
+    assert_eq!(pushed(&t, &b).0, 1, "both hold the edge");
+
+    // Whichever name sorts first, the newer main decides.
+    for dir in [&new, &old] {
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"a-crate\"\nversion = \"0.1.0\"\n").unwrap();
+        git(dir, &["add", "-A"]);
+        let later = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "cut"])
+            .env("GIT_COMMITTER_DATE", "2090-01-01T00:00:00Z")
+            .current_dir(dir)
+            .status()
+            .unwrap();
+        assert!(later.success());
+        git(dir, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        let (code, out) = pushed(&t, &b);
+        assert_eq!(code, 0, "{out}");
+        git(dir, &["update-ref", "refs/remotes/origin/main", "HEAD~1"]);
+        assert_eq!(pushed(&t, &b).0, 1);
+    }
+    assert_eq!(pushed(&t, &new).0, 0, "either checkout may push; its own HEAD is what counts");
+
+    let out = house(&t.0, &["cycles", "--family-dir", &t.family()]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("two checkouts of a"), "the full check still refuses");
+}

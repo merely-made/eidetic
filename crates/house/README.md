@@ -132,7 +132,9 @@ script, the walk does not follow directory links or junctions.
 manifests only, as committed: this repository at `HEAD`, each sibling checkout
 at the `origin/main` it last fetched. It fetches nothing and opens no lock, so
 it takes seconds. The family directory is the one holding the main checkout,
-also from a worktree, and the allowlist is Mere's. It fails when a cycle that
+also from a worktree, and the allowlist is Mere's. Of two checkouts of one
+repository it reads the one whose `origin/main` is newer; the full check, which
+reads working trees, refuses to choose. It fails when a cycle that
 is left runs through this repository, and only reports one that does not. A
 sibling fetched long ago is judged as of then; `--remote` is the full check.
 

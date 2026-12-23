@@ -94,7 +94,7 @@ fn pushed(opts: &Options) -> ExitCode {
     };
     let family = opts.value("family-dir").map(PathBuf::from).or_else(|| discover::family_of(&top)).unwrap_or_default();
     let family = std::path::absolute(&family).unwrap_or(family);
-    let mut repos = match discover::local(&family) {
+    let mut repos = match discover::latest(&family) {
         Ok(r) => r,
         Err(e) => return fail(&e),
     };
