@@ -187,6 +187,54 @@ impl<B: Backend + Sync + ?Sized> Backend for Box<B> {
 
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+impl<B: Backend + Send + Sync + ?Sized> Backend for std::sync::Arc<B> {
+    async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        (**self).get(key).await
+    }
+
+    async fn put(&self, key: &str, bytes: &[u8]) -> Result<(), StoreError> {
+        (**self).put(key, bytes).await
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), StoreError> {
+        (**self).delete(key).await
+    }
+
+    async fn list(&self, prefix: &str) -> Result<Vec<String>, StoreError> {
+        (**self).list(prefix).await
+    }
+
+    async fn scan(&self, start: &str, end: &str) -> Result<Vec<String>, StoreError> {
+        (**self).scan(start, end).await
+    }
+
+    async fn apply(&self, ops: &[WriteOp]) -> Result<(), StoreError> {
+        (**self).apply(ops).await
+    }
+
+    async fn transact(&self, f: TransactFn) -> Result<(), StoreError> {
+        (**self).transact(f).await
+    }
+
+    async fn get_many(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
+        (**self).get_many(keys).await
+    }
+
+    async fn transact_reading(&self, reads: Reads, f: TransactFn) -> Result<(), StoreError> {
+        (**self).transact_reading(reads, f).await
+    }
+
+    fn single_owner(&self) -> bool {
+        (**self).single_owner()
+    }
+
+    fn accepts_key(&self, key: &str) -> bool {
+        (**self).accepts_key(key)
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 impl<B: Backend + Sync + ?Sized> Backend for &B {
     async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
         (**self).get(key).await
