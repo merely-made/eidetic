@@ -1,9 +1,9 @@
 [package]
 rust-version = "1.97.1"
 name = "quadstore"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-description = "A dictionary and six-ordering quad index over dense term ids, generic over the term type, with live and history views and in-place maintenance. No dependencies. Formerly the quads module of the chartulary crate."
+description = "A quad index over dense term ids, sorted for every pattern and packed in small blocks, with cheap copies, in-place edits, and live and history views. No dependencies by default."
 repository = "https://github.com/merely-made/eidetic"
 keywords = [
     "rdf",
@@ -18,6 +18,14 @@ categories = [
 
 [package.license]
 workspace = true
+
+[features]
+# Sorts and packs on every core.
+parallel = ["dep:rayon"]
+
+[dependencies.rayon]
+version = "1"
+optional = true
 
 [lints]
 workspace = true

@@ -1,33 +1,42 @@
 # quadstore
 
-A dictionary and a quad index over dense ids, generic over the term type.
+A quad index over dense ids, and what is needed to give terms such ids. The
+crate never learns what a term is.
 
-Every term a quad uses is interned once in a `Dictionary` and named by a
-`TermId` (a `NonZeroU32`). The quads are held as id tuples in a `QuadIndex`
-sorted six ways (SPO, POS, OSP and their graph-first twins), so any pattern that
-binds some of subject, predicate, object and graph reads one contiguous range.
-
-- Dense ids per rebuild: nothing of a `TermId` is persisted.
-- `QuadIndex::apply` appends asserted rows, flips withdrawn ones and tombstones
-  removed ones in place; `QuadIndex::build` stays the fallback and the oracle.
+- A `TermId` is a `NonZeroU32`. A rebuild gives new ids, so none is ever
+  persisted.
+- `QuadIndex` holds the default graph in three orders and the named graphs in
+  six. The quads for a pattern that binds any of subject, predicate, object and
+  graph are therefore next to each other.
+- Rows are in blocks of up to 256. A block keeps each column in as few bits as
+  the values in it need. 800,000 quads take 19 MB.
+- A copy shares its blocks with the original. `QuadIndex::apply` puts rows in
+  and takes rows out, and writes only the blocks that they are in. A reader can
+  keep a copy while the original changes.
+- `QuadIndexBuilder` collects rows for a new index and can be stopped while it
+  sorts them.
 - One index, two views: `View::Live` reads held rows, `View::History` reads all.
 - `QuadMeta` carries `held`, and an optional asserter and statement.
+- `Dictionary` keeps each term once and numbers it. Whoever keeps the terms in
+  a form of their own, as Mere's engine does, takes `HashIndex` for that.
 
-The crate never learns what a term is. Mere's engine interns `oxrdf` terms and
-implements its SPARQL evaluator's dataset seam over this index;
-`periplus::rdf::Term` works as well. `examples/quads_apply.rs` times
-maintenance against rebuilds (`cargo run --release -p quadstore --example
+Mere's engine implements its SPARQL evaluator's dataset seam over this index.
+`periplus::rdf::Term` works as a term as well. `examples/quads_apply.rs` times
+building, reading and editing (`cargo run --release -p quadstore --example
 quads_apply`).
 
-No dependencies.
+No dependencies by default. The feature `parallel` sorts and packs on every core
+and brings `rayon`.
 
 ## Where this came from
 
 Until 2026-11-12 this was the `quads` module of the `chartulary` crate
-(`chartulary::quads`). It moved here unchanged. The design is ruled in Mere's
+(`chartulary::quads`). The design is ruled in Mere's
 `design_docs/mere_docs/technical_architecture/2026-11-09_indexed_dataset_brief.md`
 and `design_docs/mere_docs/implementation_strategy/2026-11-09_quad_index_plan.md`;
 the split in Eidetic's
 `design_docs/eidetic_docs/implementation_strategy/2026-11-12_portolan_plan.md`.
+What each part does is written down in
+`design_docs/eidetic_docs/technical_architecture/2026-11-09_chartulary_g3_quads.md`.
 
 License: MPL-2.0.

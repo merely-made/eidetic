@@ -14,7 +14,7 @@ or host shell.
 | `muniment` | [`crates/muniment`](crates/muniment) | Byte backends, immutable blobs, mutable slots, journals, and atomic file/DB operations (`muniment-opfs-probe` tests browser OPFS) |
 | `periplus` | [`crates/periplus`](crates/periplus) | Event-sourced resource graph, attributed edits/assertions, facets, and RDF projection |
 | `hodograph` | [`crates/hodograph`](crates/hodograph) | Owner-scoped Stemma encounter lineage across branching visits |
-| `quadstore` | [`crates/quadstore`](crates/quadstore) | Dictionary and six-ordering quad index over dense term IDs |
+| `quadstore` | [`crates/quadstore`](crates/quadstore) | Quad index over dense term IDs, sorted for every pattern and packed in small blocks |
 | `fieldbook` | [`crates/fieldbook`](crates/fieldbook) | Portable data definitions for graph fields, couplings, and edge paths |
 | `chartulary` | [`crates/chartulary`](crates/chartulary) | Transitional git-only re-export shim for `periplus`, `hodograph`, `quadstore`, and `fieldbook` |
 | `eidetic` | [`crates/eidetic-core`](crates/eidetic-core) | Typed retained content, `mere.pack/2` CBOR/COSE envelopes, capture core, and schemas |

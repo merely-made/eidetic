@@ -1,14 +1,25 @@
-mod dictionary;
-mod index;
 #[cfg(test)]
 mod apply_tests;
+mod block;
+mod dictionary;
+mod hash_index;
+mod index;
+mod sorted;
+#[cfg(test)]
+mod sorted_tests;
+mod sorting;
+#[cfg(test)]
+mod sorting_tests;
+#[cfg(test)]
+mod term_tests;
 #[cfg(test)]
 mod tests;
 
 use std::num::NonZeroU32;
 
-pub use dictionary::Dictionary;
-pub use index::QuadIndex;
+pub use dictionary::{Dictionary, next_id};
+pub use hash_index::HashIndex;
+pub use index::{QuadIndex, QuadIndexBuilder};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TermId(NonZeroU32);
@@ -69,9 +80,22 @@ impl QuadMeta {
         statement: None,
     };
 
+    /// Of several rows of a quad, a reader gets the first in this order.
+    #[cfg(test)]
     pub(crate) fn rank(&self) -> (bool, Option<TermId>, Option<TermId>) {
         (!self.held, self.asserter, self.statement)
     }
+}
+
+/// The graphs in which a pattern looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Graphs {
+    /// The default graph and all named ones.
+    #[default]
+    All,
+    /// All but the default graph.
+    Named,
+    One(TermId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

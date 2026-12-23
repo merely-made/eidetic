@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use super::tests::{ABSENT, NAMED, Pattern, Rng, bind, dataset, id};
-use super::{Quad, QuadIndex, QuadMeta, TermId, View};
+use super::{Graphs, Quad, QuadIndex, QuadMeta, TermId, View};
 
 type Row = (Quad, QuadMeta);
 
@@ -11,16 +11,25 @@ fn model(rows: &mut HashSet<Row>, asserted: &[Row], withdrawn: &[Row], removed: 
     }
     rows.extend(asserted.iter().copied());
     for (quad, meta) in withdrawn {
-        rows.remove(&(*quad, QuadMeta { held: true, ..*meta }));
-        rows.insert((*quad, QuadMeta { held: false, ..*meta }));
+        rows.remove(&(
+            *quad,
+            QuadMeta {
+                held: true,
+                ..*meta
+            },
+        ));
+        rows.insert((
+            *quad,
+            QuadMeta {
+                held: false,
+                ..*meta
+            },
+        ));
     }
 }
 
 fn pattern(index: &QuadIndex, (s, p, o, g): Pattern, view: View) -> Vec<Row> {
-    index
-        .pattern(s, p, o, g, view)
-        .map(|(quad, meta)| (*quad, *meta))
-        .collect()
+    index.pattern(s, p, o, g, view).collect()
 }
 
 fn assert_same(incremental: &QuadIndex, rows: &HashSet<Row>, probes: &[Quad], context: &str) {
@@ -40,7 +49,11 @@ fn assert_same(incremental: &QuadIndex, rows: &HashSet<Row>, probes: &[Quad], co
             incremental.graph_names(view).eq(oracle.graph_names(view)),
             "{context}: graph_names {view:?}"
         );
-        for graph in NAMED.map(id).into_iter().chain([id(ABSENT), TermId::DEFAULT_GRAPH]) {
+        for graph in NAMED
+            .map(id)
+            .into_iter()
+            .chain([id(ABSENT), TermId::DEFAULT_GRAPH])
+        {
             assert_eq!(
                 incremental.contains_graph(graph, view),
                 oracle.contains_graph(graph, view),
@@ -51,8 +64,14 @@ fn assert_same(incremental: &QuadIndex, rows: &HashSet<Row>, probes: &[Quad], co
     assert_eq!(incremental.len(), oracle.len(), "{context}: len");
     for (quad, meta) in rows.iter().take(64) {
         assert!(incremental.contains(quad, meta), "{context}: contains");
-        let other = QuadMeta { held: !meta.held, ..*meta };
-        assert_eq!(incremental.contains(quad, &other), rows.contains(&(*quad, other)));
+        let other = QuadMeta {
+            held: !meta.held,
+            ..*meta
+        };
+        assert_eq!(
+            incremental.contains(quad, &other),
+            rows.contains(&(*quad, other))
+        );
     }
 }
 
@@ -78,7 +97,11 @@ fn small_row(rng: &mut Rng) -> Row {
 fn small_probes() -> Vec<Quad> {
     let mut probes = Vec::new();
     for subject in 1..=4 {
-        for (object, graph) in [(1, TermId::DEFAULT_GRAPH), (2, id(NAMED[0])), (4, id(NAMED[2]))] {
+        for (object, graph) in [
+            (1, TermId::DEFAULT_GRAPH),
+            (2, id(NAMED[0])),
+            (4, id(NAMED[2])),
+        ] {
             probes.push(Quad {
                 subject: id(subject),
                 predicate: id(10 + subject % 2),
@@ -127,7 +150,12 @@ fn random_edit_sequences_match_a_rebuild() {
             }
             model(&mut rows, &asserted, &withdrawn, &removed);
             index.apply(asserted, withdrawn, removed);
-            assert_same(&index, &rows, &probes, &format!("seed {seed} batch {batch}"));
+            assert_same(
+                &index,
+                &rows,
+                &probes,
+                &format!("seed {seed} batch {batch}"),
+            );
         }
     }
 }
@@ -168,9 +196,16 @@ fn withdrawing_onto_an_existing_withdrawn_row_drops_the_duplicate() {
     assert_eq!(index.len(), 2);
     index.apply([], [(quad, QuadMeta::HELD)], []);
     assert_eq!(index.len(), 1);
-    assert_eq!(index.pattern(None, None, None, None, View::Live).count(), 0);
-    let seen: Vec<_> = index.pattern(None, None, None, None, View::History).collect();
-    assert_eq!(seen, [(&quad, &gone)]);
+    assert_eq!(
+        index
+            .pattern(None, None, None, Graphs::All, View::Live)
+            .count(),
+        0
+    );
+    let seen: Vec<_> = index
+        .pattern(None, None, None, Graphs::All, View::History)
+        .collect();
+    assert_eq!(seen, [(quad, gone)]);
 
     let graph = id(NAMED[0]);
     let named = Quad { graph, ..quad };
@@ -182,7 +217,7 @@ fn withdrawing_onto_an_existing_withdrawn_row_drops_the_duplicate() {
 }
 
 #[test]
-fn removing_rows_tombstones_them_until_a_rebuild() {
+fn removed_rows_are_gone_and_a_copy_keeps_them() {
     let graph = id(NAMED[1]);
     let a = Quad {
         graph,
@@ -194,18 +229,34 @@ fn removing_rows_tombstones_them_until_a_rebuild() {
         held: false,
         ..QuadMeta::HELD
     };
-    index.apply([], [], [(a, gone), (Quad { object: id(9), ..a }, QuadMeta::HELD)]);
-    assert_eq!((index.len(), index.tombstones()), (2, 0));
+    index.apply(
+        [],
+        [],
+        [(a, gone), (Quad { object: id(9), ..a }, QuadMeta::HELD)],
+    );
+    assert_eq!(index.len(), 2);
 
+    let copy = index.clone();
     index.apply([], [], [(a, QuadMeta::HELD)]);
-    assert_eq!((index.len(), index.tombstones()), (1, 1));
+    assert_eq!((index.len(), copy.len()), (1, 2));
+    assert!(copy.contains(&a, &QuadMeta::HELD) && !index.contains(&a, &QuadMeta::HELD));
     assert!(index.contains_graph(graph, View::Live));
     index.apply([], [], [(b, QuadMeta::HELD)]);
     assert!(index.is_empty());
     assert!(!index.contains_graph(graph, View::History));
-    assert_eq!(index.pattern(None, None, None, None, View::History).count(), 0);
+    assert_eq!(
+        index
+            .pattern(None, None, None, Graphs::All, View::History)
+            .count(),
+        0
+    );
 
     index.apply([(a, QuadMeta::HELD)], [], [(a, QuadMeta::HELD)]);
-    assert_eq!((index.len(), index.tombstones()), (1, 2));
-    assert_eq!(index.pattern(Some(id(1)), None, None, None, View::Live).count(), 1);
+    assert_eq!(index.len(), 1);
+    assert_eq!(
+        index
+            .pattern(Some(id(1)), None, None, Graphs::All, View::Live)
+            .count(),
+        1
+    );
 }

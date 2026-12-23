@@ -1,6 +1,6 @@
 use periplus::rdf::{self, Term};
 use periplus::{Container, Graph, Recognized, Relation, RelationClass};
-use quadstore::{Dictionary, Quad, QuadIndex, QuadMeta, View};
+use quadstore::{Dictionary, Graphs, Quad, QuadIndex, QuadMeta, TermId, View};
 
 #[test]
 fn the_rdf_projection_interns_and_indexes() {
@@ -46,7 +46,7 @@ fn the_rdf_projection_interns_and_indexes() {
         .lookup(&Term::Iri("urn:chart:rel:cites".into()))
         .expect("cites");
     let mut cited: Vec<&Term> = index
-        .pattern(None, Some(cites), None, Some(None), View::Live)
+        .pattern(None, Some(cites), None, Graphs::One(TermId::DEFAULT_GRAPH), View::Live)
         .map(|(quad, _)| dictionary.resolve(quad.object))
         .collect();
     cited.sort_by_key(|term| format!("{term:?}"));
@@ -63,7 +63,7 @@ fn the_rdf_projection_interns_and_indexes() {
         .expect("a");
     assert_eq!(
         index
-            .pattern(Some(paper_a), None, None, None, View::Live)
+            .pattern(Some(paper_a), None, None, Graphs::All, View::Live)
             .count(),
         3
     );
@@ -71,7 +71,7 @@ fn the_rdf_projection_interns_and_indexes() {
     let c_id = dictionary.lookup(&c_term).expect("c cites a");
     assert_eq!(
         index
-            .pattern(None, None, Some(c_id), None, View::History)
+            .pattern(None, None, Some(c_id), Graphs::All, View::History)
             .count(),
         0
     );

@@ -210,9 +210,16 @@ SPDX-License-Identifier: MPL-2.0
 - `crates/proofs/src/lib.rs`
 - `crates/quadstore/examples/quads_apply.rs`
 - `crates/quadstore/src/apply_tests.rs`
+- `crates/quadstore/src/block.rs`
 - `crates/quadstore/src/dictionary.rs`
+- `crates/quadstore/src/hash_index.rs`
 - `crates/quadstore/src/index.rs`
 - `crates/quadstore/src/lib.rs`
+- `crates/quadstore/src/sorted.rs`
+- `crates/quadstore/src/sorted_tests.rs`
+- `crates/quadstore/src/sorting.rs`
+- `crates/quadstore/src/sorting_tests.rs`
+- `crates/quadstore/src/term_tests.rs`
 - `crates/quadstore/src/tests.rs`
 - `crates/servitor/src/cap.rs`
 - `crates/servitor/src/cascade.rs`

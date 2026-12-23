@@ -1,61 +1,60 @@
-use std::collections::HashMap;
-use std::hash::Hash;
+use std::hash::{BuildHasher, Hash, RandomState};
 
-use super::TermId;
+use super::{HashIndex, TermId};
 
+/// Numbers terms from 1 on, each once.
 #[derive(Clone, Debug)]
-pub struct Dictionary<T: Hash + Eq + Clone> {
+pub struct Dictionary<T: Hash + Eq> {
     terms: Vec<T>,
-    ids: HashMap<T, TermId>,
+    ids: HashIndex,
+    hasher: RandomState,
 }
 
-impl<T: Hash + Eq + Clone> Default for Dictionary<T> {
+impl<T: Hash + Eq> Default for Dictionary<T> {
     fn default() -> Self {
-        Self::new()
+        Self {
+            terms: Vec::new(),
+            ids: HashIndex::default(),
+            hasher: RandomState::new(),
+        }
     }
 }
 
-impl<T: Hash + Eq + Clone> Dictionary<T> {
+impl<T: Hash + Eq> Dictionary<T> {
     #[must_use]
     pub fn new() -> Self {
-        Dictionary {
-            terms: Vec::new(),
-            ids: HashMap::new(),
-        }
-    }
-
-    #[must_use]
-    pub fn with_capacity(capacity: usize) -> Self {
-        Dictionary {
-            terms: Vec::with_capacity(capacity),
-            ids: HashMap::with_capacity(capacity),
-        }
+        Self::default()
     }
 
     pub fn intern(&mut self, term: T) -> TermId {
-        if let Some(&id) = self.ids.get(&term) {
+        let hash = self.hasher.hash_one(&term);
+        if let Some(id) = self.find(hash, &term) {
             return id;
         }
-        let raw = u32::try_from(self.terms.len() + 1)
-            .ok()
-            .filter(|&raw| raw < u32::MAX)
-            .expect("dictionary full: u32::MAX - 1 terms");
-        let id = TermId::from_u32(raw).expect("raw id is at least 1");
-        self.terms.push(term.clone());
-        self.ids.insert(term, id);
+        let id = next_id(self.terms.len());
+        self.terms.push(term);
+        self.ids
+            .insert(hash, id, |id| self.hasher.hash_one(&self.terms[at(id)]));
         id
     }
 
     #[must_use]
     pub fn lookup(&self, term: &T) -> Option<TermId> {
-        self.ids.get(term).copied()
+        self.find(self.hasher.hash_one(term), term)
+    }
+
+    fn find(&self, hash: u64, term: &T) -> Option<TermId> {
+        self.ids.find(hash, |id| self.terms[at(id)] == *term)
     }
 
     #[must_use]
     pub fn get(&self, id: TermId) -> Option<&T> {
-        self.terms.get(id.as_u32() as usize - 1)
+        self.terms.get(at(id))
     }
 
+    /// # Panics
+    ///
+    /// If the id is not from here.
     #[must_use]
     pub fn resolve(&self, id: TermId) -> &T {
         self.get(id)
@@ -71,4 +70,22 @@ impl<T: Hash + Eq + Clone> Dictionary<T> {
     pub fn is_empty(&self) -> bool {
         self.terms.is_empty()
     }
+}
+
+fn at(id: TermId) -> usize {
+    id.as_u32() as usize - 1
+}
+
+/// The id after the first `count` ones.
+///
+/// # Panics
+///
+/// If there are none left, because the last one stands for the default graph.
+#[must_use]
+pub fn next_id(count: usize) -> TermId {
+    u32::try_from(count + 1)
+        .ok()
+        .and_then(TermId::from_u32)
+        .filter(|id| !id.is_default_graph())
+        .expect("no more than u32::MAX - 1 terms")
 }

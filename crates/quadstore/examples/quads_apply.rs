@@ -1,7 +1,7 @@
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
-use quadstore::{Quad, QuadIndex, QuadMeta, TermId, View};
+use quadstore::{Graphs, Quad, QuadIndex, QuadMeta, TermId, View};
 
 const PREDICATES: u32 = 8;
 const GRAPHS: u32 = 4;
@@ -70,10 +70,30 @@ fn reads(index: &QuadIndex, nodes: u32) -> (f64, f64) {
     let mut scan = Vec::new();
     for k in 0..51 {
         let t = Instant::now();
-        black_box(index.pattern(Some(node(k * 7 % nodes)), None, None, None, View::Live).count());
+        black_box(
+            index
+                .pattern(
+                    Some(node(k * 7 % nodes)),
+                    None,
+                    None,
+                    Graphs::All,
+                    View::Live,
+                )
+                .count(),
+        );
         point.push(t.elapsed());
         let t = Instant::now();
-        black_box(index.pattern(None, Some(predicate(nodes, 3)), None, None, View::Live).count());
+        black_box(
+            index
+                .pattern(
+                    None,
+                    Some(predicate(nodes, 3)),
+                    None,
+                    Graphs::All,
+                    View::Live,
+                )
+                .count(),
+        );
         scan.push(t.elapsed());
     }
     (median(point), median(scan))
@@ -91,7 +111,12 @@ fn main() {
         .collect();
     let t = Instant::now();
     let mut index = QuadIndex::build(rows);
-    println!("rows {}: build {:.1} ms, {} bytes", index.len(), t.elapsed().as_secs_f64() * 1e3, index.memory_bytes());
+    println!(
+        "rows {}: build {:.1} ms, {} bytes",
+        index.len(),
+        t.elapsed().as_secs_f64() * 1e3,
+        index.memory_bytes()
+    );
     let (point, scan) = reads(&index, nodes);
     println!("reads before apply: point {point:.4} ms, bound predicate {scan:.3} ms");
 
@@ -102,7 +127,10 @@ fn main() {
     };
     let t = Instant::now();
     index.apply(next_edit(&mut ids), [], []);
-    println!("first apply after build (materializes SPOG, grows every Vec): {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
+    println!(
+        "first apply after build: {:.2} ms",
+        t.elapsed().as_secs_f64() * 1e3
+    );
 
     let mut asserts = Vec::new();
     let mut applied = Vec::new();
@@ -113,7 +141,10 @@ fn main() {
         asserts.push(t.elapsed());
         applied.push(rows);
     }
-    println!("assert one statement (8 rows): median {:.3} ms", median(asserts));
+    println!(
+        "assert one statement (8 rows): median {:.3} ms",
+        median(asserts)
+    );
 
     let mut withdraws = Vec::new();
     for rows in &applied {
@@ -121,7 +152,10 @@ fn main() {
         index.apply([], rows.iter().copied(), []);
         withdraws.push(t.elapsed());
     }
-    println!("withdraw one statement (8 rows flipped): median {:.4} ms", median(withdraws));
+    println!(
+        "withdraw one statement (8 rows flipped): median {:.4} ms",
+        median(withdraws)
+    );
 
     let mut mixed = Vec::new();
     for _ in 0..101 {
@@ -129,15 +163,28 @@ fn main() {
         index.apply(held.iter().copied(), [], []);
         let history: Vec<_> = next_edit(&mut ids)
             .into_iter()
-            .map(|(quad, meta)| (quad, QuadMeta { held: false, ..meta }))
+            .map(|(quad, meta)| {
+                (
+                    quad,
+                    QuadMeta {
+                        held: false,
+                        ..meta
+                    },
+                )
+            })
             .collect();
         let t = Instant::now();
         index.apply(history, [], held);
         mixed.push(t.elapsed());
     }
-    println!("8 held rows removed plus 8 withdrawn rows added: median {:.3} ms", median(mixed));
-    println!("tombstones {}", index.tombstones());
+    println!(
+        "8 held rows removed plus 8 withdrawn rows added: median {:.3} ms",
+        median(mixed)
+    );
 
     let (point, scan) = reads(&index, nodes);
-    println!("reads after apply: point {point:.4} ms, bound predicate {scan:.3} ms; {} bytes", index.memory_bytes());
+    println!(
+        "reads after apply: point {point:.4} ms, bound predicate {scan:.3} ms; {} bytes",
+        index.memory_bytes()
+    );
 }

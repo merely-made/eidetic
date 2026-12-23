@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 
-use super::{Dictionary, Quad, QuadIndex, QuadMeta, TermId, View};
+use super::{Graphs, Quad, QuadIndex, QuadMeta, TermId, View};
 
 pub(super) fn id(raw: u32) -> TermId {
     TermId::from_u32(raw).expect("non-zero")
@@ -61,32 +61,37 @@ pub(super) fn dataset(count: usize, nodes: u32) -> Vec<(Quad, QuadMeta)> {
     rows
 }
 
-pub(super) type Pattern = (
-    Option<TermId>,
-    Option<TermId>,
-    Option<TermId>,
-    Option<Option<TermId>>,
-);
+pub(super) type Pattern = (Option<TermId>, Option<TermId>, Option<TermId>, Graphs);
 
 pub(super) fn bind(mask: u32, quad: &Quad) -> Pattern {
-    let graph = (!quad.graph.is_default_graph()).then_some(quad.graph);
     (
         (mask & 1 != 0).then_some(quad.subject),
         (mask & 2 != 0).then_some(quad.predicate),
         (mask & 4 != 0).then_some(quad.object),
-        (mask & 8 != 0).then_some(graph),
+        if mask & 8 != 0 {
+            Graphs::One(quad.graph)
+        } else {
+            Graphs::All
+        },
     )
+}
+
+fn in_graphs(graphs: Graphs, quad: &Quad) -> bool {
+    match graphs {
+        Graphs::All => true,
+        Graphs::Named => !quad.graph.is_default_graph(),
+        Graphs::One(graph) => graph == quad.graph,
+    }
 }
 
 fn brute_force(rows: &[(Quad, QuadMeta)], pattern: Pattern, view: View) -> Vec<(Quad, QuadMeta)> {
     let (s, p, o, g) = pattern;
-    let g = g.map(|graph| graph.unwrap_or(TermId::DEFAULT_GRAPH));
     let mut best: BTreeMap<Quad, QuadMeta> = BTreeMap::new();
     for (quad, meta) in rows {
         let matches = s.is_none_or(|s| s == quad.subject)
             && p.is_none_or(|p| p == quad.predicate)
             && o.is_none_or(|o| o == quad.object)
-            && g.is_none_or(|g| g == quad.graph);
+            && in_graphs(g, quad);
         if !matches || !view.admits(meta) {
             continue;
         }
@@ -103,10 +108,7 @@ fn brute_force(rows: &[(Quad, QuadMeta)], pattern: Pattern, view: View) -> Vec<(
 
 fn read(index: &QuadIndex, pattern: Pattern, view: View) -> Vec<(Quad, QuadMeta)> {
     let (s, p, o, g) = pattern;
-    let mut got: Vec<(Quad, QuadMeta)> = index
-        .pattern(s, p, o, g, view)
-        .map(|(quad, meta)| (*quad, *meta))
-        .collect();
+    let mut got: Vec<(Quad, QuadMeta)> = index.pattern(s, p, o, g, view).collect();
     let distinct: HashSet<Quad> = got.iter().map(|(quad, _)| *quad).collect();
     assert_eq!(distinct.len(), got.len(), "a quad was yielded twice");
     got.sort_by_key(|(quad, _)| *quad);
@@ -152,11 +154,17 @@ fn sixteen_shapes_match_brute_force_history() {
 }
 
 #[test]
-fn the_default_graph_is_some_none() {
+fn the_default_graph_can_be_read_alone() {
     let rows = dataset(3_000, 40);
     let index = QuadIndex::build(rows.iter().copied());
     let default: Vec<_> = index
-        .pattern(None, None, None, Some(None), View::History)
+        .pattern(
+            None,
+            None,
+            None,
+            Graphs::One(TermId::DEFAULT_GRAPH),
+            View::History,
+        )
         .collect();
     assert!(!default.is_empty());
     assert!(
@@ -164,20 +172,41 @@ fn the_default_graph_is_some_none() {
             .iter()
             .all(|(quad, _)| quad.graph.is_default_graph())
     );
-    let explicit = index.pattern(
-        None,
-        None,
-        None,
-        Some(Some(TermId::DEFAULT_GRAPH)),
-        View::History,
-    );
-    assert_eq!(explicit.count(), default.len());
-    let named = index.pattern(None, None, None, Some(Some(id(NAMED[0]))), View::History);
+    let named = index.pattern(None, None, None, Graphs::One(id(NAMED[0])), View::History);
     assert!(
         named
             .into_iter()
             .all(|(quad, _)| quad.graph == id(NAMED[0]))
     );
+}
+
+#[test]
+fn counts_are_those_of_the_rows_and_named_graphs_can_be_read_alone() {
+    let rows: HashSet<_> = dataset(3_000, 40).into_iter().collect();
+    let index = QuadIndex::build(rows.iter().copied());
+    for (probe, _) in dataset(40, 40) {
+        for mask in 0..16 {
+            let (s, p, o, g) = bind(mask, &probe);
+            let fits = |quad: &Quad| {
+                s.is_none_or(|s| s == quad.subject)
+                    && p.is_none_or(|p| p == quad.predicate)
+                    && o.is_none_or(|o| o == quad.object)
+                    && in_graphs(g, quad)
+            };
+            let expected = rows.iter().filter(|(quad, _)| fits(quad)).count();
+            assert_eq!(
+                index.count(s, p, o, g),
+                expected,
+                "shape {mask:04b} probe {probe:?}"
+            );
+        }
+        let (s, p, o, _) = bind(probe.object.as_u32() % 8, &probe);
+        for view in [View::Live, View::History] {
+            let named = index.pattern(s, p, o, Graphs::Named, view);
+            let all = index.pattern(s, p, o, Graphs::All, view);
+            assert!(named.eq(all.filter(|(quad, _)| !quad.graph.is_default_graph())));
+        }
+    }
 }
 
 #[test]
@@ -202,29 +231,58 @@ fn identical_rows_collapse_and_differing_metas_stay() {
     assert_eq!(index.len(), 3);
 
     let live: Vec<_> = index
-        .pattern(Some(id(1)), None, None, None, View::Live)
+        .pattern(Some(id(1)), None, None, Graphs::All, View::Live)
         .collect();
     assert_eq!(
         live,
-        [(&quad, &QuadMeta::HELD)],
+        [(quad, QuadMeta::HELD)],
         "held first, None asserter first"
     );
     let history: Vec<_> = index
-        .pattern(None, None, Some(id(3)), None, View::History)
+        .pattern(None, None, Some(id(3)), Graphs::All, View::History)
         .collect();
-    assert_eq!(history, [(&quad, &QuadMeta::HELD)]);
+    assert_eq!(history, [(quad, QuadMeta::HELD)]);
 
     let only_withdrawn = QuadIndex::build([(quad, withdrawn)]);
     assert_eq!(
         only_withdrawn
-            .pattern(None, None, None, None, View::Live)
+            .pattern(None, None, None, Graphs::All, View::Live)
             .count(),
         0
     );
     let seen: Vec<_> = only_withdrawn
-        .pattern(None, None, None, None, View::History)
+        .pattern(None, None, None, Graphs::All, View::History)
         .collect();
-    assert_eq!(seen, [(&quad, &withdrawn)]);
+    assert_eq!(seen, [(quad, withdrawn)]);
+}
+
+#[test]
+fn a_quad_with_rows_in_two_blocks_is_read_once() {
+    let quads = (1..=600).map(|raw| Quad::in_default_graph(id(raw), id(7), id(raw)));
+    let two = Quad::in_default_graph(id(256), id(7), id(256));
+    for graph in [TermId::DEFAULT_GRAPH, id(NAMED[0])] {
+        let in_graph = |quad| Quad { graph, ..quad };
+        let mut rows: Vec<_> = quads
+            .clone()
+            .map(|quad| (in_graph(quad), QuadMeta::HELD))
+            .collect();
+        let by_someone = QuadMeta {
+            asserter: Some(id(8)),
+            ..QuadMeta::HELD
+        };
+        rows.push((in_graph(two), by_someone));
+        let index = QuadIndex::build(rows);
+        assert_eq!(index.len(), 601);
+        for (s, p, o) in [
+            (None, None, None),
+            (None, Some(id(7)), None),
+            (Some(id(256)), None, None),
+        ] {
+            let found: Vec<_> = index.pattern(s, p, o, Graphs::All, View::Live).collect();
+            assert_eq!(found.len(), if s.is_some() { 1 } else { 600 });
+            assert!(found.contains(&(in_graph(two), QuadMeta::HELD)));
+        }
+    }
 }
 
 #[test]
@@ -251,42 +309,24 @@ fn an_empty_index_reads_nothing() {
     let index = QuadIndex::build([]);
     assert!(index.is_empty());
     assert_eq!(
-        index.pattern(None, None, None, None, View::History).count(),
+        index
+            .pattern(None, None, None, Graphs::All, View::History)
+            .count(),
         0
     );
     assert_eq!(
         index
-            .pattern(Some(id(1)), None, None, Some(None), View::Live)
+            .pattern(
+                Some(id(1)),
+                None,
+                None,
+                Graphs::One(TermId::DEFAULT_GRAPH),
+                View::Live
+            )
             .count(),
         0
     );
     assert_eq!(index.graph_names(View::History).count(), 0);
-}
-
-#[test]
-fn the_dictionary_interns_once_and_never_mints_the_default_graph() {
-    let mut dictionary = Dictionary::new();
-    let a = dictionary.intern("a");
-    let b = dictionary.intern("b");
-    assert_eq!(dictionary.intern("a"), a);
-    assert_eq!((a.as_u32(), b.as_u32()), (1, 2));
-    assert_eq!(dictionary.len(), 2);
-    assert_eq!(dictionary.lookup(&"b"), Some(b));
-    assert_eq!(dictionary.lookup(&"c"), None);
-    assert_eq!(*dictionary.resolve(a), "a");
-    assert_eq!(dictionary.get(TermId::DEFAULT_GRAPH), None);
-    assert_eq!(dictionary.get(id(3)), None);
-    assert_eq!(TermId::from_u32(0), None);
-    assert_eq!(size_of::<Option<TermId>>(), 4);
-    assert_eq!(size_of::<QuadMeta>(), 12);
-}
-
-#[test]
-#[should_panic(expected = "not minted")]
-fn resolving_the_default_graph_panics() {
-    let mut dictionary = Dictionary::new();
-    dictionary.intern(1_u8);
-    let _ = dictionary.resolve(TermId::DEFAULT_GRAPH);
 }
 
 #[test]
