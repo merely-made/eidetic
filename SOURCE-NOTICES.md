@@ -286,6 +286,8 @@ SPDX-License-Identifier: MPL-2.0
 - `crates/stickleback/src/signer.rs`
 - `crates/stickleback/src/store.rs`
 - `crates/stickleback/src/store/commit.rs`
+- `crates/stickleback/src/store/kept.rs`
+- `crates/stickleback/src/store/kept/tests.rs`
 - `crates/stickleback/src/store/keys.rs`
 - `crates/stickleback/src/store/logs.rs`
 - `crates/stickleback/src/store/tests.rs`

@@ -52,7 +52,9 @@ impl<B: Backend> Kept<'_, B> {
         if let Some(bytes) = self.backend.get(key).await? {
             let held = decode_any_op(&bytes)?;
             if held.hash != operation.hash {
-                return Err(refused(format!("{key} already holds a different operation")));
+                return Err(refused(format!(
+                    "{key} already holds a different operation"
+                )));
             }
             if held.body.is_some() && operation.body.is_none() {
                 return Err(refused(format!("{key} would lose its body")));
@@ -63,7 +65,9 @@ impl<B: Backend> Kept<'_, B> {
         }
         let before = format!("{prefix}{:016x}", seq - 1);
         if self.hash_at(&before).await? != operation.header.backlink {
-            return Err(refused(format!("{key} does not follow the entry before it")));
+            return Err(refused(format!(
+                "{key} does not follow the entry before it"
+            )));
         }
         Ok(())
     }
@@ -97,11 +101,11 @@ pub async fn check_kept_writes<B: Backend>(
         match write {
             WriteOp::Delete { .. } if key.starts_with(LOG) || key.starts_with(POINTER) => {
                 return Err(refused(format!("{key} is kept and cannot be removed")));
-            },
+            }
             WriteOp::Put { value, .. } if key.starts_with(LOG) => {
                 incoming.insert(key, stored(key, value)?);
-            },
-            _ => {},
+            }
+            _ => {}
         }
     }
     let kept = Kept { backend, incoming };
