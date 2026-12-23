@@ -1,7 +1,7 @@
 # Convergence plan: house checks the convergence set and writes the watch list
 
-**Status (2026-12-08):** in progress (Mark: "We can do the plan"). The
-forks are answered (D1 to D25). P0 to P3 are done: every family repository runs the convergence hook and carries its watch list (see Progress). P4's weekly session has run: the inaugural run on 2026-11-30 and the first Sunday run on 2026-12-06 pushed their watch lists. Whether the device-version part of P4's done-condition was met is not recorded. Ahead of P4, the fleet was
+**Status (2026-12-23):** in progress (Mark: "We can do the plan"). The
+forks are answered (D1 to D26). P5, which D26 adds, is not started. P0 to P3 are done: every family repository runs the convergence hook and carries its watch list (see Progress). P4's weekly session has run: the inaugural run on 2026-11-30 and the first Sunday run on 2026-12-06 pushed their watch lists. Whether the device-version part of P4's done-condition was met is not recorded. Ahead of P4, the fleet was
 brought level by hand that day: `house` on T-PC, S-PC, Q-PC, the M4 and Y-PC,
 clean checkouts fast-forwarded, and 19 clean merged worktrees and 28 merged
 branches removed on T-PC and Q-PC.
@@ -308,6 +308,17 @@ All measurements are at each repository's `origin/main` on 2026-11-30
 
   Links: refines convergence D1 · summary A lock holding one git source at two revisions fails house convergence with one line, in place of cargo-deny's panic.
 
+- **convergence D26, house lists every worktree and removes only old finished
+  ones (Mark, 2026-12-23):** that day `Code/worktrees` held about 110 folders.
+  Of the 21 git worktrees without a commit for over a day, 13 held commits
+  that were not on main and 8 had uncommitted files. A lane made a minute ago
+  is clean and holds nothing beyond main, so D9's rule alone cannot tell it
+  from a finished one. "List all, prune finished": `house` shows every folder
+  with its state and age, and `--prune` removes only clean, merged worktrees
+  untouched for 3 days. Against the list alone, and against no command.
+
+  Links: refines convergence D9 · plans convergence P5 · summary house lists worktrees with their state and age, and --prune removes only clean, merged ones untouched for 3 days.
+
 ## Findings (2026-11-30)
 
 **What the gate carries today.** 29 `deny.toml` files in 17 repositories, all
@@ -444,6 +455,17 @@ clean checkouts.
 Done when: one scheduled run has pushed its commits, every device that
 answered reports the same `house` version as the laptop, and the report names
 each repository skipped as dirty and each device that did not answer.
+
+**P5. The worktree list** (D26). `house worktrees [--prune]`, a working name,
+prints every folder under `Code/worktrees` with its repository, branch, commits
+beyond main, uncommitted files and age. The age is that of its newest change,
+edits included, because a lane can run for days before its first commit. A
+folder that belongs to no checkout is listed and never removed.
+Done when: tests show that `--prune` removes a clean, merged worktree untouched
+for 3 days, and keeps one with uncommitted files, one with commits beyond main,
+one edited yesterday, a locked one, and every one of a repository whose main
+could not be fetched; a run on the laptop lists each folder; and P4's session
+removes worktrees through this command only.
 
 ## Open questions
 
@@ -606,3 +628,4 @@ each repository skipped as dirty and each device that did not answer.
   (`crates/house/src/convergence/split.rs`). Run against Turnstone's lock
   recorded at `91b2df63`, it names wgpu-graft, both revisions and their
   packages.
+- 2026-12-23, D26 and P5 recorded. Nothing is built.
