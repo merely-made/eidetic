@@ -399,6 +399,11 @@ mod topics;
 #[path = "store/keys.rs"]
 mod keys;
 
+#[path = "store/kept.rs"]
+mod kept;
+
+pub use kept::check_kept_writes;
+
 use keys::{
     codec, in_range, log_prefix, log_seg, op_ptr, payload_ref_key, payload_ref_prefix, scan_end,
     seq_from_key, topic_key,

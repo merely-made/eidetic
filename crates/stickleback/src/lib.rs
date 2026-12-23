@@ -77,7 +77,7 @@ pub use receipt::{
     write_drop_receipt,
 };
 pub use signer::{SigningRefusal, sign_elsewhere};
-pub use store::{BlobGcReport, MunimentStore};
+pub use store::{BlobGcReport, MunimentStore, check_kept_writes};
 pub use writer::{
     DerivedKey, NamesPersona, Writer, WriterBindingError, WriterKey, header_by,
     stable_writer_subject,
