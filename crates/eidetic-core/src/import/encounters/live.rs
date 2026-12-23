@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use hodograph::{EntryPrivacy, Stemma, VisitId};
 
@@ -11,6 +11,9 @@ pub struct BrowserEncounters {
     memory: Stemma<String, String, BrowserSourceScope, BrowserEncounter>,
     known: HashMap<BrowserEncounterRef, VisitId>,
     pending: Vec<BrowserEncounter>,
+    waiting: HashMap<BrowserEncounterRef, usize>,
+    awaited: HashSet<BrowserEncounterRef>,
+    tried: usize,
 }
 
 impl Default for BrowserEncounters {
@@ -51,11 +54,18 @@ impl BrowserEncounters {
             .visits()
             .map(|(id, visit)| (visit.context.identity.clone(), id))
             .collect();
-        Self {
+        let mut live = Self {
             memory,
             known,
-            pending: ledger.pending,
+            pending: Vec::with_capacity(ledger.pending.len()),
+            waiting: HashMap::with_capacity(ledger.pending.len()),
+            awaited: HashSet::new(),
+            tried: 0,
+        };
+        for visit in ledger.pending {
+            live.hold(visit);
         }
+        live
     }
 
     pub fn to_ledger(&self) -> BrowserEncounterLedger {
@@ -76,17 +86,21 @@ impl BrowserEncounters {
     pub fn encounter(&self, identity: &BrowserEncounterRef) -> Option<&BrowserEncounter> {
         match self.known.get(identity) {
             Some(id) => self.memory.visit(*id).map(|visit| &visit.context),
-            None => self
-                .pending
-                .iter()
-                .find(|visit| &visit.identity == identity),
+            None => self.waiting.get(identity).map(|at| &self.pending[*at]),
         }
+    }
+
+    fn hold(&mut self, visit: BrowserEncounter) {
+        self.waiting
+            .entry(visit.identity.clone())
+            .or_insert(self.pending.len());
+        self.pending.push(visit);
     }
 
     pub fn receive(&mut self, visit: BrowserEncounter, limit: usize) -> Result<bool, &'static str> {
         let new = admissible(&visit, self.encounter(&visit.identity), self.len(), limit)?;
         if new {
-            self.pending.push(visit);
+            self.hold(visit);
         }
         Ok(new)
     }
@@ -95,31 +109,38 @@ impl BrowserEncounters {
         let mut admitted = Vec::new();
         loop {
             let before = admitted.len();
-            for visit in std::mem::take(&mut self.pending) {
-                match self.parent_of(&visit) {
-                    Some(parent) => {
-                        self.admit(&visit, parent);
-                        admitted.push(visit);
-                    }
-                    None => self.pending.push(visit),
-                }
-            }
-            if admitted.len() == before {
+            self.admit_from(self.tried, &mut admitted);
+            self.tried = 0;
+            if !admitted[before..]
+                .iter()
+                .any(|visit| self.awaited.contains(&visit.identity))
+            {
+                self.tried = self.pending.len();
                 return admitted;
             }
+            self.awaited.clear();
         }
     }
 
-    fn parent_of(&self, visit: &BrowserEncounter) -> Option<Option<VisitId>> {
-        match &visit.parent {
-            BrowserParent::Visit { visit_id } | BrowserParent::OutsideRange { visit_id } => {
-                let parent = BrowserEncounterRef {
-                    scope: visit.identity.scope.clone(),
-                    visit_id: visit_id.clone(),
-                };
-                self.known.get(&parent).copied().map(Some)
-            }
-            _ => Some(None),
+    fn admit_from(&mut self, start: usize, admitted: &mut Vec<BrowserEncounter>) {
+        let untried = self.pending.split_off(start);
+        for visit in &untried {
+            self.waiting.remove(&visit.identity);
+        }
+        for visit in untried {
+            let parent = match parent_ref(&visit) {
+                None => None,
+                Some(parent) => match self.known.get(&parent) {
+                    Some(id) => Some(*id),
+                    None => {
+                        self.awaited.insert(parent);
+                        self.hold(visit);
+                        continue;
+                    }
+                },
+            };
+            self.admit(&visit, parent);
+            admitted.push(visit);
         }
     }
 
@@ -145,3 +166,19 @@ impl BrowserEncounters {
         self.known.insert(visit.identity.clone(), id);
     }
 }
+
+fn parent_ref(visit: &BrowserEncounter) -> Option<BrowserEncounterRef> {
+    match &visit.parent {
+        BrowserParent::Visit { visit_id } | BrowserParent::OutsideRange { visit_id } => {
+            Some(BrowserEncounterRef {
+                scope: visit.identity.scope.clone(),
+                visit_id: visit_id.clone(),
+            })
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[path = "live_tests.rs"]
+mod tests;
