@@ -84,7 +84,8 @@ impl Stamp {
 }
 
 fn fresh(path: &Path, now: SystemTime, age: Duration) -> bool {
-    std::fs::metadata(path).and_then(|m| m.modified()).is_ok_and(|w| now.duration_since(w).map_or(true, |d| d < age))
+    let written = std::fs::metadata(path).and_then(|m| m.modified());
+    written.is_ok_and(|w| now.duration_since(w).unwrap_or_else(|ahead| ahead.duration()) < age)
 }
 
 #[cfg(test)]
@@ -121,6 +122,21 @@ mod tests {
         let now = SystemTime::now();
         assert!(!s.claim(now + HOUR / 2).unwrap(), "half an hour on it still skips");
         assert!(s.claim(now + 2 * HOUR).unwrap(), "two hours on it wins");
+        std::fs::remove_dir_all(&s.dir).unwrap();
+    }
+
+    #[test]
+    fn a_stamp_dated_more_than_a_day_ahead_is_due() {
+        let s = stamp("ahead");
+        let now = SystemTime::now();
+        let date = |when| {
+            std::fs::write(s.path(), b"").unwrap();
+            File::options().write(true).open(s.path()).unwrap().set_modified(when).unwrap();
+        };
+        date(now + HOUR);
+        assert!(!s.claim(now).unwrap(), "two clocks may differ a little");
+        date(now + 100 * EVERY);
+        assert!(s.claim(now).unwrap(), "the clock was wrong when this was written");
         std::fs::remove_dir_all(&s.dir).unwrap();
     }
 

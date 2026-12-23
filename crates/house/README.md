@@ -365,25 +365,33 @@ over 60 GB, then the least recently used until the rest hold 300 GB or less.
 The next build of a checkout whose cache went is a cold one.
 
 - The folder is `--root`, else the one `CARGO_BUILD_BUILD_DIR` names before its
-  `{`. Only folders holding cargo's `.rustc_info.json`, one or two levels down,
-  count or are deleted.
+  `{`. Only folders named by cargo's hash, such as `4e/aea03c0f07f684`, and
+  holding its `.rustc_info.json` count or are deleted. The folder has to be on a
+  local disk: on a network one cargo takes no locks.
 - A cache is in use, and stays, while a cargo holds any of its `.cargo*lock`
-  files, while a program runs from it, or when anything in it was written, or its
-  `.rustc_info.json` read, within the last 60 minutes. A cache over 60 GB that is
-  in use does not push others out in its place.
+  files, while a program runs from it, or when anything in it was written within
+  the last six hours. Reading its `.rustc_info.json` counts too, but Linux may
+  record a read only once a day. A cache over 60 GB that is in use does not push
+  others out in its place.
+- macOS lets a running program's file be opened for writing, which is how a
+  program in use is told here, so there `house builds prune` deletes nothing.
 - The limits are `--cache-gb`, `--total-gb` and `--idle-mins`, else `cache_gb`,
   `total_gb` and `idle_mins` in `house-builds.toml` in the shared folder, else
   the numbers above.
 - A cache is renamed to `.pruned-*` and then deleted, so no build finds half of
-  one. What could not be deleted goes on the next run.
+  one. No cargo can take its locks during the rename, and it is looked at once
+  more afterwards and goes back if a build or a program got in between. What
+  could not be deleted goes on the next run.
+- Only one prune works in a folder at a time. A second one says so and exits 1.
 - `--dry-run` lists what would go on stdout and deletes nothing. Sizes add up
   file lengths, so a file with several hard links counts once for each.
 
 `house resolved record` starts it at most once a day in the background, as it
 does the checkout prune, with `.house-builds-pruned` in the shared folder as the
 stamp, so a commit under another cargo home does not start a second one. When a
-cache over the limits was in use, the stamp is set back so the next commit an
-hour or more later tries again.
+cache over the limits was in use, the stamp is set back so the next commit three
+hours or more later tries again. `prek` hides what a passing hook prints, so a
+prune that failed says so only in `.house-builds-pruned.log`, next to the stamp.
 
 ## remote
 

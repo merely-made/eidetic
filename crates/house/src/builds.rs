@@ -1,11 +1,13 @@
-use std::fs::{DirEntry, File, Metadata};
+use std::borrow::Cow;
+use std::fs::{DirEntry, File, Metadata, TryLockError};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
 use crate::args::Options;
 use crate::checkouts::dirs;
-use crate::daily::Stamp;
+use crate::daily::{EVERY, Stamp};
 
 const USAGE: &str =
     "usage: house builds prune [--root DIR] [--cache-gb GB] [--total-gb GB] [--idle-mins MINS] [--dry-run]";
@@ -14,7 +16,10 @@ pub const STAMP: &str = ".house-builds-pruned";
 pub const LIMITS: &str = "house-builds.toml";
 const MARK: &str = ".rustc_info.json";
 const DOOMED: &str = ".pruned-";
-const RETRY: Duration = Duration::from_secs(3600);
+const TURN: &str = ".house-builds-pruned.running";
+const RETRY: Duration = Duration::from_secs(3 * 3600);
+const IN_USE: &str = "in use";
+const SEES_PROGRAMS: bool = cfg!(any(windows, target_os = "linux"));
 const GB: f64 = 1_073_741_824.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,7 +31,7 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { cache_gb: 60.0, total_gb: 300.0, idle_mins: 60.0 }
+        Limits { cache_gb: 60.0, total_gb: 300.0, idle_mins: 360.0 }
     }
 }
 
@@ -73,6 +78,10 @@ pub fn run(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("prune") {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
+    }
+    if !SEES_PROGRAMS {
+        eprintln!("house builds: this system does not tell which programs run from a cache, so none is deleted");
+        return ExitCode::FAILURE;
     }
     let (root, limits, dry) = match settings(&args[1..]) {
         Ok(s) => s,
@@ -134,26 +143,38 @@ fn root_of(template: &str) -> Option<PathBuf> {
 }
 
 pub fn daily() {
-    let Some(root) = shared_root() else { return };
-    if root.is_dir() {
+    if let Some(root) = shared_root().filter(|r| SEES_PROGRAMS && r.is_dir()) {
         Stamp::new(&root, STAMP).prune("build cache", &["builds", "prune", "--root"]);
     }
 }
 
 pub fn prune(root: &Path, limits: Limits, dry: bool) -> std::io::Result<(Outcome, Vec<(PathBuf, String)>)> {
+    let _turn = if dry { None } else { Some(turn(root)?) };
+    let unfinished: Vec<Cache> = set_aside_before(root)?.into_iter().map(measure).collect();
     if !dry {
-        clear(root)?;
+        clear(root, Duration::ZERO)?;
     }
     let idle = Duration::from_secs_f64(limits.idle_mins * 60.0);
-    let caches = scan(root)?;
-    let outcome = choose(caches, limits, |cache| {
-        if busy(cache, idle) {
-            return Err("in use".into());
+    let mut outcome = choose(scan(root)?, limits, |cache| {
+        if recent(cache.used, idle) || hold(&cache.path).is_none() || busy(&cache.path, idle) {
+            return Err(IN_USE.into());
         }
-        if dry { Ok(()) } else { set_aside(root, &cache.path).map_err(|e| e.to_string()) }
+        if dry { Ok(()) } else { set_aside(root, &cache.path, idle) }
     });
-    let failed = if dry { Vec::new() } else { clear(root)? };
+    outcome.gone.splice(0..0, unfinished);
+    let failed = if dry { Vec::new() } else { clear(root, idle)? };
+    let stays = |c: &mut Cache| failed.iter().any(|(dir, _)| *dir == c.path || *dir == aside(root, &c.path));
+    outcome.left += outcome.gone.extract_if(.., stays).map(|c| c.bytes).sum::<u64>();
     Ok((outcome, failed))
+}
+
+fn turn(root: &Path) -> std::io::Result<File> {
+    let file = File::options().create(true).truncate(false).write(true).open(root.join(TURN))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(std::io::Error::other("another prune is at work here")),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
 }
 
 pub fn choose(
@@ -192,21 +213,26 @@ pub fn choose(
 }
 
 pub fn scan(root: &Path) -> std::io::Result<Vec<Cache>> {
-    let mut found = Vec::new();
-    for outer in dirs(std::fs::read_dir(root)?).filter(|d| !doomed(d)) {
-        if outer.join(MARK).is_file() {
-            found.push(measure(outer));
-        } else if let Ok(inner) = std::fs::read_dir(&outer) {
-            found.extend(dirs(inner).filter(|d| d.join(MARK).is_file()).map(measure));
-        }
-    }
+    let outer = dirs(std::fs::read_dir(root)?).filter(|d| hex(&name(d), 2));
+    let inner = outer.filter_map(|d| std::fs::read_dir(d).ok()).flat_map(dirs);
+    let marked = |d: &PathBuf| hex(&name(d), 14) && d.join(MARK).is_file();
+    let mut found: Vec<Cache> = inner.filter(marked).map(measure).collect();
+    found.retain(|c| marked(&c.path));
     Ok(found)
+}
+
+fn name(dir: &Path) -> Cow<'_, str> {
+    dir.file_name().unwrap_or_default().to_string_lossy()
+}
+
+fn hex(name: &str, digits: usize) -> bool {
+    name.len() == digits && name.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 fn measure(path: PathBuf) -> Cache {
     let (mut bytes, mut used) = (0, read_at(&path));
     walk(&path, |_, meta| {
-        used = used.max(meta.modified().unwrap_or(SystemTime::UNIX_EPOCH));
+        used = latest(used, meta.modified());
         if !meta.is_dir() {
             bytes += meta.len();
         }
@@ -233,21 +259,27 @@ fn read_at(cache: &Path) -> SystemTime {
     times.into_iter().flatten().filter_map(Result::ok).max().unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
-fn busy(cache: &Cache, idle: Duration) -> bool {
-    let used = cache.used.max(read_at(&cache.path));
-    SystemTime::now().duration_since(used).map_or(true, |d| d < idle)
-        || locks(&cache.path).iter().any(|l| held(l))
-        || running(&cache.path)
+fn latest(used: SystemTime, time: std::io::Result<SystemTime>) -> SystemTime {
+    time.ok().filter(|t| *t < SystemTime::now() + EVERY).map_or(used, |t| used.max(t))
 }
 
-fn running(cache: &Path) -> bool {
-    let mut found = false;
+fn recent(used: SystemTime, idle: Duration) -> bool {
+    SystemTime::now().duration_since(used).map_or(true, |d| d < idle)
+}
+
+fn busy(cache: &Path, idle: Duration) -> bool {
+    let (mut used, mut runs) = (read_at(cache), false);
     walk(cache, |entry, meta| {
-        if !found && program(entry, meta) && !meta.permissions().readonly() {
-            found = File::options().write(true).open(entry.path()).is_err();
-        }
+        used = latest(used, meta.modified());
+        runs = runs || running(entry, meta);
     });
-    found
+    runs || recent(used, idle)
+}
+
+fn running(entry: &DirEntry, meta: &Metadata) -> bool {
+    program(entry, meta)
+        && !meta.permissions().readonly()
+        && File::options().write(true).open(entry.path()).is_err()
 }
 
 #[cfg(windows)]
@@ -281,26 +313,54 @@ fn locks(cache: &Path) -> Vec<PathBuf> {
     found
 }
 
-fn held(lock: &Path) -> bool {
-    let Ok(file) = File::options().read(true).write(true).open(lock) else { return true };
-    let held = file.try_lock().is_err();
-    let _ = file.unlock();
-    held
+fn hold(cache: &Path) -> Option<Vec<File>> {
+    let mut held = Vec::new();
+    for lock in locks(cache) {
+        let file = File::options().read(true).write(true).open(lock).ok()?;
+        file.try_lock().ok()?;
+        held.push(file);
+    }
+    Some(held)
 }
 
-fn doomed(dir: &Path) -> bool {
-    dir.file_name().is_some_and(|n| n.to_string_lossy().starts_with(DOOMED))
+fn aside(root: &Path, cache: &Path) -> PathBuf {
+    let hash: Vec<_> = cache.strip_prefix(root).unwrap_or(cache).iter().map(|p| p.to_string_lossy()).collect();
+    root.join(format!("{DOOMED}{}", hash.join("-")))
 }
 
-fn set_aside(root: &Path, cache: &Path) -> std::io::Result<()> {
-    let name: Vec<_> = cache.strip_prefix(root).unwrap_or(cache).iter().map(|p| p.to_string_lossy()).collect();
-    std::fs::rename(cache, root.join(format!("{DOOMED}{}", name.join("-"))))
+pub fn set_aside(root: &Path, cache: &Path, idle: Duration) -> Result<(), String> {
+    let aside = aside(root, cache);
+    let mut held = hold(cache).ok_or(IN_USE)?;
+    if cfg!(windows) {
+        held.clear();
+    }
+    match std::fs::rename(cache, &aside) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        moved => moved.map_err(|e| e.to_string())?,
+    }
+    drop(held);
+    if !busy(&aside, idle) {
+        return Ok(());
+    }
+    std::fs::rename(&aside, cache).map_err(|e| format!("{IN_USE}, but still at {}: {e}", aside.display()))?;
+    Err(IN_USE.into())
 }
 
-fn clear(root: &Path) -> std::io::Result<Vec<(PathBuf, String)>> {
+fn set_aside_before(root: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let found = dirs(std::fs::read_dir(root)?).filter(|d| {
+        let name = name(d);
+        let hash = name.strip_prefix(DOOMED).and_then(|n| n.split_once('-'));
+        hash.is_some_and(|(outer, inner)| hex(outer, 2) && hex(inner, 14))
+    });
+    Ok(found.collect())
+}
+
+pub fn clear(root: &Path, idle: Duration) -> std::io::Result<Vec<(PathBuf, String)>> {
     let mut failed = Vec::new();
-    for dir in dirs(std::fs::read_dir(root)?).filter(|d| doomed(d)) {
-        if let Err(e) = std::fs::remove_dir_all(&dir) {
+    for dir in set_aside_before(root)? {
+        if busy(&dir, idle) {
+            failed.push((dir, IN_USE.into()));
+        } else if let Err(e) = std::fs::remove_dir_all(&dir) {
             failed.push((dir, e.to_string()));
         }
     }
