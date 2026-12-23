@@ -14,6 +14,7 @@ pub fn run(args: &[String]) -> ExitCode {
         Some("record") if args.len() == 1 => {
             record();
             crate::checkouts::daily();
+            crate::builds::daily();
             ExitCode::SUCCESS
         }
         Some("push") if args.len() == 1 => {

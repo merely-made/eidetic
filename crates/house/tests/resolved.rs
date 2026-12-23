@@ -46,6 +46,7 @@ fn house(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_house"))
         .args(args)
         .env("CARGO_HOME", dir.join("no-cargo-home"))
+        .env_remove("CARGO_BUILD_BUILD_DIR")
         .current_dir(dir)
         .output()
         .unwrap()
@@ -154,6 +155,7 @@ fn record_outside_a_repository_and_push_when_pushing_exit_zero() {
         .args(["resolved", "record"])
         .env("GIT_DIR", t.0.join("no-such-git"))
         .env("CARGO_HOME", t.0.join("no-cargo-home"))
+        .env_remove("CARGO_BUILD_BUILD_DIR")
         .current_dir(&t.0)
         .output()
         .unwrap();

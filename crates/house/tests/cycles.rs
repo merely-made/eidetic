@@ -53,6 +53,7 @@ fn house(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_house"))
         .args(args)
         .env("CARGO_HOME", dir.join("no-cargo-home"))
+        .env_remove("CARGO_BUILD_BUILD_DIR")
         .current_dir(dir)
         .output()
         .unwrap()

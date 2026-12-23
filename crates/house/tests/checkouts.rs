@@ -56,6 +56,7 @@ fn record(t: &Tree) -> Output {
         .args(["resolved", "record"])
         .env("GIT_DIR", t.0.join("no-such-git"))
         .env("CARGO_HOME", &t.0)
+        .env_remove("CARGO_BUILD_BUILD_DIR")
         .current_dir(&t.0)
         .output()
         .unwrap()

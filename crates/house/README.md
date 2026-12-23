@@ -16,6 +16,7 @@ house convergence [--manifest PATH]... [--repo NAME] [--rows FEATURE,...] [--tar
 house duplicates [--manifest PATH]... [--repo NAME]
 house watch --floor-gb GB --build-dir DIR [--interval SECS] -- COMMAND [ARGS]...
 house checkouts prune [--cargo-home DIR] [--dry-run]
+house builds prune [--root DIR] [--cache-gb GB] [--total-gb GB] [--idle-mins MINS] [--dry-run]
 house remote --host HOST --floor-gb GB [--branch B] [--repo NAME] [--record PATH] [--interval SECS] [--ssh PROG] [--house PROG] -- COMMAND [ARGS]...
 house remote fetch --host HOST (--run ID | --latest --repo NAME) [--wait] [--record PATH] [--ssh PROG] [--house PROG]
 house remote tests LOG
@@ -354,6 +355,35 @@ goes to `<cargo home>/.house-checkouts-pruned.log`. The stamp is read and writte
 `.house-checkouts-pruned.lock`, created exclusively, so of two commits at once
 one prunes and the other skips; a lock over ten minutes old is a crash's and
 is cleared. Nothing in the prune fails a commit: an error is one line on stderr.
+
+## builds
+
+A machine that sets `CARGO_BUILD_BUILD_DIR` to a shared folder, such as
+`C:/t/build/{workspace-path-hash}`, collects one build cache per checkout
+there, and cargo never removes one. `house builds prune` deletes every cache
+over 60 GB, then the least recently used until the rest hold 300 GB or less.
+The next build of a checkout whose cache went is a cold one.
+
+- The folder is `--root`, else the one `CARGO_BUILD_BUILD_DIR` names before its
+  `{`. Only folders holding cargo's `.rustc_info.json`, one or two levels down,
+  count or are deleted.
+- A cache is in use, and stays, while a cargo holds any of its `.cargo*lock`
+  files, while a program runs from it, or when anything in it was written, or its
+  `.rustc_info.json` read, within the last 60 minutes. A cache over 60 GB that is
+  in use does not push others out in its place.
+- The limits are `--cache-gb`, `--total-gb` and `--idle-mins`, else `cache_gb`,
+  `total_gb` and `idle_mins` in `house-builds.toml` in the shared folder, else
+  the numbers above.
+- A cache is renamed to `.pruned-*` and then deleted, so no build finds half of
+  one. What could not be deleted goes on the next run.
+- `--dry-run` lists what would go on stdout and deletes nothing. Sizes add up
+  file lengths, so a file with several hard links counts once for each.
+
+`house resolved record` starts it at most once a day in the background, as it
+does the checkout prune, with `.house-builds-pruned` in the shared folder as the
+stamp, so a commit under another cargo home does not start a second one. When a
+cache over the limits was in use, the stamp is set back so the next commit an
+hour or more later tries again.
 
 ## remote
 
