@@ -4,6 +4,7 @@ use identity::Ed25519Keypair;
 use insigne::document::Role;
 use insigne::document::device::DeviceDocument;
 use insigne::document::persona::PersonaDocument;
+use insigne::document::root::{RootRecord, SignedRoot};
 use p2panda_core::{Body, Header, SigningKey};
 use serde::{Deserialize, Serialize};
 
@@ -187,4 +188,43 @@ fn a_presentation_stands_only_for_its_own_author_and_persona() {
         Err(PresentationFault::Unverified)
     );
     assert_eq!(PresentationFault::Unverified.code(), "invalid-device-documents");
+}
+
+fn under(root: u8, recorded: &str, devices: &[(&str, u8)]) -> PersonaDocument {
+    let record = RootRecord::new(public(1), public(root)).unwrap();
+    let record = text(record.sign(recorded, signer(&key(1))).unwrap());
+    let mut document = PersonaDocument::under(&SignedRoot::parse(&record).unwrap());
+    for (tag, seed) in devices {
+        document = document.with_device(tag, public(*seed)).unwrap();
+    }
+    document
+}
+
+#[test]
+fn a_writer_binds_to_a_persona_whose_root_is_another_key_until_it_is_replaced() {
+    let stolen = under(30, CREATED, &[(TAG_A, 2)]);
+    let persona = text(stolen.clone().sign(CREATED, signer(&key(30))).unwrap());
+    let device = DeviceDocument::new(&stolen, TAG_A)
+        .and_then(|device| device.with_key(Role::Author, "mesh", public(10)))
+        .unwrap();
+    let device = text(device.sign(CREATED, signer(&key(2))).unwrap());
+
+    let listed = presents(public(10), Some(public(1)), &persona, &device).unwrap();
+    assert_eq!(listed.master, public(1));
+    assert_eq!(
+        presents(public(10), Some(public(30)), &persona, &device),
+        Err(PresentationFault::OtherPersona)
+    );
+
+    let mut directory = Directory::new();
+    directory.take_persona(&persona).unwrap();
+    directory.take_device(&device).unwrap();
+    assert_eq!(operation_writer(&directory, &operation(10, Some(1))), Ok(listed));
+    let restored = under(31, LATER, &[]).sign(LATER, signer(&key(31))).unwrap();
+    directory.take_persona(&text(restored)).unwrap();
+    assert_eq!(
+        operation_writer(&directory, &operation(10, Some(1))),
+        Err(WriterUnlisted::NotYet)
+    );
+    assert!(directory.take_persona(&persona).is_err());
 }
