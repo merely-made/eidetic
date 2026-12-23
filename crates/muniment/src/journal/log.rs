@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::fork::{LogId, Provenance};
+use super::held::Held;
 use super::seq::Seq;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -9,7 +10,8 @@ pub struct Journal<T> {
     id: Option<LogId>,
     #[serde(default)]
     provenance: Option<Provenance>,
-    entries: Vec<T>,
+    #[serde(bound(serialize = "T: Serialize", deserialize = "T: Deserialize<'de>"))]
+    entries: Held<T>,
     #[serde(default)]
     parents: Vec<Vec<Seq>>,
 }
@@ -19,7 +21,7 @@ impl<T> Default for Journal<T> {
         Self {
             id: None,
             provenance: None,
-            entries: Vec::new(),
+            entries: Held::default(),
             parents: Vec::new(),
         }
     }
@@ -85,12 +87,21 @@ impl<T> Journal<T> {
     }
 
     pub fn entries(&self) -> &[T] {
-        &self.entries
+        self.entries.whole()
     }
 
     pub fn from(&self, seq: Seq) -> &[T] {
-        let start = seq.index().min(self.entries.len());
-        &self.entries[start..]
+        self.entries.range(seq.index(), self.len())
+    }
+
+    pub fn range(&self, from: Seq, to: Seq) -> &[T] {
+        self.entries.range(from.index(), to.index())
+    }
+
+    /// Takes back what this journal appended while a clone shared its entries,
+    /// once that clone is gone.
+    pub fn settle(&mut self) {
+        self.entries.settle();
     }
 
     pub fn len(&self) -> usize {
@@ -98,7 +109,7 @@ impl<T> Journal<T> {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.len() == 0
     }
 
     pub fn next_seq(&self) -> Seq {

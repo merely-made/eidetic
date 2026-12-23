@@ -35,11 +35,13 @@ impl<T> Journal<T> {
     where
         T: Serialize,
     {
-        (from.index().min(self.len())..self.len())
-            .map(|index| {
-                let seq = Seq(index as u64);
+        self.from(from)
+            .iter()
+            .zip(from.0..)
+            .map(|(entry, seq)| {
+                let seq = Seq(seq);
                 let value = C::encode(&StoredRef {
-                    entry: &self.entries()[index],
+                    entry,
                     causes: self.parents(seq),
                 })?;
                 Ok(WriteOp::Put {
