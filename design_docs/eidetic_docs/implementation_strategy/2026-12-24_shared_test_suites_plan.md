@@ -199,8 +199,18 @@ any outcome in its list, and an outcome outside it is a surprise again.
 - 2026-12-24: P2 is ready on Mere's branch `suites` and waits for two entries in paredros. All 26
   rows have the counts they had. The two entries are for the suites that state no licence,
   `microdata-rdf` and `owl-test`.
-- 2026-12-24: P3 is ready on the site's branch `suites`. The registry has 19 more standards and a
+- 2026-12-24: P3 is on the site's `main` (`2ef3167`). The registry has 19 more standards and a
   claim for each of Mere's 26 rows. `scripts/wpt-spec-counts.py` now writes Genet's results file.
   From the September census it gives the same counts for all 39 standards as the old one.
 - 2026-12-24: P4 is built on Genet's branch `suites`. The site shows the same 161 rows from
-  Genet's file as from its typed blocks.
+  Genet's file as from its typed blocks. On T-PC the runners before and after the change gave the
+  same result for every file in 11 runs: `dom/abort`, `html/webappapis/timers`, `css/mediaqueries`
+  and `css/css-position` as script tests on both engines, and `css/mediaqueries`,
+  `css/css-position` and `css/css-text/line-breaking` as screenshot tests.
+- 2026-12-24: of F8's three tests the runner has recorded one as varying.
+  `media-query-matches-in-iframe.html` takes 6 s on an idle T-PC. With a limit of 6 s and the
+  machine busy for the first run, it was killed once and failed four times. The other two passed
+  in three runs each of all of `css/css-grid` and `css/css-text` on T-PC. They were seen to flip on
+  the M4 iMac, which could not be reached.
+- 2026-12-24: `house` 0.0.20 is on O-PC, T-PC, Y-PC, Q-PC and X-PC. The M4 iMac could not be
+  reached.
