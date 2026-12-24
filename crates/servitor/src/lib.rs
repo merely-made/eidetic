@@ -15,7 +15,7 @@ pub use deadband::{
     Actuation, ChangeRefusal, Deadband, DeadbandAdmission, DeadbandError, DeadbandRefusal,
     DeadbandTable, IntervalRefusal,
 };
-pub use delegation::{ChainError, DelegationTable, cap_path, mode_action, mode_actions, scope_for};
+pub use delegation::{ChainError, DelegationTable, cap_path, mode_action, scope_for};
 pub use gate::{
     BehaviorPetition, GRANT_PREFIX, Gate, GateError, PROJECTION_MEDIA_TYPE, PROJECTION_TAG,
     read_projection,

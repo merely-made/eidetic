@@ -18,27 +18,42 @@ fn subject_of(provider: &InMemoryProvider) -> Subject {
     Subject::new(provider.master_public_key().to_bytes())
 }
 
+fn adopt_all(
+    table: &mut DelegationTable,
+    issuer: &InMemoryProvider,
+    certs: Vec<DelegationCertificate>,
+    resource: &[u8],
+) {
+    for cert in certs {
+        let signed = SignedDelegationCertificate::issue(issuer, cert).unwrap();
+        table.adopt(signed, resource).unwrap();
+    }
+}
+
+/// The certificate in `table` that names `mode`'s action.
+fn naming(table: &DelegationTable, mode: Mode) -> &SignedDelegationCertificate {
+    table
+        .certificates()
+        .find(|signed| signed.certificate.scope.actions.contains(mode_action(mode)))
+        .unwrap()
+}
+
 fn rooted(mode: Mode, depth: u16) -> (DelegationTable, InMemoryProvider, InMemoryProvider) {
     let user = provider(0);
     let helper = provider(1);
     let mut table = DelegationTable::new(root_key(&user));
-    let cert = root_certificate(
+    let certs = root_certificates(
         root_key(&user),
         subject_of(&helper),
         &scope("trail"),
         mode,
-        b"session-1".to_vec(),
+        b"session-1",
         1_000,
         None,
         depth,
         [7; 32],
     );
-    table
-        .adopt(
-            SignedDelegationCertificate::issue(&user, cert).unwrap(),
-            b"session-1",
-        )
-        .unwrap();
+    adopt_all(&mut table, &user, certs, b"session-1");
     table.set_now(2_000);
     (table, user, helper)
 }
@@ -50,7 +65,7 @@ fn a_root_delegation_covers_within_its_scope() {
     assert!(table.covers(subject, &scope("trail/step"), Mode::Write));
     assert!(
         table.covers(subject, &scope("trail/step"), Mode::Read),
-        "write implies read"
+        "write is granted with a read beside it"
     );
     assert!(
         !table.covers(subject, &scope("notes"), Mode::Write),
@@ -67,23 +82,18 @@ fn powers_stay_closed_through_the_personae_encoding() {
     let user = provider(0);
     let helper = provider(1);
     let mut table = DelegationTable::new(root_key(&user));
-    let cert = root_certificate(
+    let certs = root_certificates(
         root_key(&user),
         subject_of(&helper),
         &Cap::power("nav").unwrap(),
         Mode::Write,
-        b"app".to_vec(),
+        b"app",
         1_000,
         None,
         0,
         [9; 32],
     );
-    table
-        .adopt(
-            SignedDelegationCertificate::issue(&user, cert).unwrap(),
-            b"app",
-        )
-        .unwrap();
+    adopt_all(&mut table, &user, certs, b"app");
     table.set_now(2_000);
 
     let subject = subject_of(&helper);
@@ -108,23 +118,18 @@ fn facet_namespaces_keep_their_dot_hierarchy_through_personae_encoding() {
     let user = provider(0);
     let helper = provider(1);
     let mut table = DelegationTable::new(root_key(&user));
-    let cert = root_certificate(
+    let certs = root_certificates(
         root_key(&user),
         subject_of(&helper),
         &Cap::facet("web.").unwrap(),
         Mode::Write,
-        b"app".to_vec(),
+        b"app",
         1_000,
         None,
         0,
         [10; 32],
     );
-    table
-        .adopt(
-            SignedDelegationCertificate::issue(&user, cert).unwrap(),
-            b"app",
-        )
-        .unwrap();
+    adopt_all(&mut table, &user, certs, b"app");
     table.set_now(2_000);
 
     let subject = subject_of(&helper);
@@ -152,20 +157,21 @@ fn a_forged_root_is_refused() {
     let intruder = provider(5);
     let helper = provider(1);
     let mut table = DelegationTable::new(root_key(&user));
-    let cert = root_certificate(
+    let certs = root_certificates(
         root_key(&intruder),
         subject_of(&helper),
         &scope("trail"),
         Mode::Write,
-        b"session-1".to_vec(),
+        b"session-1",
         1_000,
         None,
         0,
         [3; 32],
     );
-    let signed = SignedDelegationCertificate::issue(&intruder, cert).unwrap();
-    signed.check().expect("it is a validly SIGNED certificate");
-    table.adopt(signed, b"session-1").unwrap();
+    adopt_all(&mut table, &intruder, certs, b"session-1");
+    for signed in table.certificates() {
+        signed.check().expect("it is a validly SIGNED certificate");
+    }
     table.set_now(2_000);
     assert!(
         !table.covers(subject_of(&helper), &scope("trail/x"), Mode::Write),
@@ -205,7 +211,7 @@ fn a_root_link_issued_by_another_key_is_refused() {
 fn a_child_narrows_and_a_widening_child_never_verifies() {
     let (mut table, _user, helper) = rooted(Mode::Delegate, 1);
     let sub = provider(2);
-    let parent_id = table.certificates().next().unwrap().certificate.id();
+    let parent_id = naming(&table, Mode::Write).certificate.id();
 
     let narrow = DelegationCertificate::new(
         DelegationParent::Certificate(parent_id),
@@ -250,7 +256,7 @@ fn a_child_narrows_and_a_widening_child_never_verifies() {
 fn a_holder_without_delegation_depth_cannot_delegate() {
     let (mut table, _user, helper) = rooted(Mode::Delegate, 0);
     let sub = provider(2);
-    let parent_id = table.certificates().next().unwrap().certificate.id();
+    let parent_id = naming(&table, Mode::Read).certificate.id();
     let child = DelegationCertificate::new(
         DelegationParent::Certificate(parent_id),
         helper.master_public_key().to_bytes(),
@@ -275,7 +281,7 @@ fn a_holder_without_delegation_depth_cannot_delegate() {
 fn revoking_a_link_cascades_to_the_whole_subtree() {
     let (mut table, _user, helper) = rooted(Mode::Delegate, 1);
     let sub = provider(2);
-    let parent_id = table.certificates().next().unwrap().certificate.id();
+    let parent_id = naming(&table, Mode::Write).certificate.id();
     let child = DelegationCertificate::new(
         DelegationParent::Certificate(parent_id),
         helper.master_public_key().to_bytes(),
@@ -307,7 +313,7 @@ fn revoking_a_link_cascades_to_the_whole_subtree() {
 #[test]
 fn revoke_root_grants_is_uninstall() {
     let (mut table, _user, helper) = rooted(Mode::Write, 0);
-    assert_eq!(table.revoke_root_grants(subject_of(&helper)), 1);
+    assert_eq!(table.revoke_root_grants(subject_of(&helper)), 2);
     assert!(!table.covers(subject_of(&helper), &scope("trail/x"), Mode::Write));
 }
 
@@ -316,23 +322,18 @@ fn a_bounded_grant_stops_covering_when_the_clock_passes_it() {
     let user = provider(0);
     let helper = provider(1);
     let mut table = DelegationTable::new(root_key(&user));
-    let cert = root_certificate(
+    let certs = root_certificates(
         root_key(&user),
         subject_of(&helper),
         &scope("trail"),
         Mode::Write,
-        b"session-1".to_vec(),
+        b"session-1",
         1_000,
         Some(5_000),
         0,
         [15; 32],
     );
-    table
-        .adopt(
-            SignedDelegationCertificate::issue(&user, cert).unwrap(),
-            b"session-1",
-        )
-        .unwrap();
+    adopt_all(&mut table, &user, certs, b"session-1");
 
     table.set_now(4_999);
     assert!(table.covers(subject_of(&helper), &scope("trail/x"), Mode::Write));
@@ -347,7 +348,7 @@ fn a_bounded_grant_stops_covering_when_the_clock_passes_it() {
 fn a_chain_verifies_from_a_cold_store_in_any_order() {
     let (table, user, helper) = rooted(Mode::Delegate, 1);
     let sub = provider(2);
-    let parent_id = table.certificates().next().unwrap().certificate.id();
+    let parent_id = naming(&table, Mode::Write).certificate.id();
     let child = DelegationCertificate::new(
         DelegationParent::Certificate(parent_id),
         helper.master_public_key().to_bytes(),
@@ -360,7 +361,7 @@ fn a_chain_verifies_from_a_cold_store_in_any_order() {
         [16; 32],
     );
     let child_signed = SignedDelegationCertificate::issue(&helper, child).unwrap();
-    let root_signed = table.certificates().next().unwrap().clone();
+    let root_signed = naming(&table, Mode::Write).clone();
 
     let mut cold = DelegationTable::new(root_key(&user));
     cold.adopt(child_signed, b"session-1").unwrap();
@@ -444,4 +445,59 @@ fn a_certificate_for_another_resource_is_refused() {
     assert!(!table.covers(holder, &scope("trail/x"), Mode::Write));
     assert_eq!(table.adopt(signed, b"session-2"), Ok(id));
     assert!(table.covers(holder, &scope("trail/x"), Mode::Write));
+}
+
+#[test]
+fn every_issued_certificate_names_one_action() {
+    let (table, _user, helper) = rooted(Mode::Delegate, 0);
+    let mut actions: Vec<_> = table
+        .certificates()
+        .map(|signed| {
+            let actions = &signed.certificate.scope.actions;
+            assert_eq!(actions.len(), 1, "{actions:?}");
+            actions.first().unwrap().clone()
+        })
+        .collect();
+    actions.sort();
+    assert_eq!(
+        actions,
+        ["/denizen/delegate", "/denizen/read", "/denizen/write"]
+    );
+    for mode in [Mode::Read, Mode::Write, Mode::Delegate] {
+        assert!(table.covers(subject_of(&helper), &scope("trail/x"), mode));
+    }
+}
+
+#[test]
+fn a_certificate_issued_before_the_split_still_covers_what_it_did() {
+    let mut table = DelegationTable::new(root_key(&provider(0)));
+    table.set_now(2_000);
+    let mut stored = scope_for(&scope("trail"), Mode::Write, b"session-1".to_vec());
+    stored.actions = ["read", "write"].map(String::from).into();
+    table.adopt(for_scope(stored), b"session-1").unwrap();
+    let holder = subject_of(&provider(1));
+    assert!(table.covers(holder, &scope("trail/x"), Mode::Read));
+    assert!(table.covers(holder, &scope("trail/x"), Mode::Write));
+    assert!(!table.covers(holder, &scope("trail/x"), Mode::Delegate));
+}
+
+#[test]
+fn a_child_cannot_take_an_action_its_parent_does_not_name() {
+    let (table, _user, helper) = rooted(Mode::Write, 1);
+    let child = DelegationCertificate::new(
+        DelegationParent::Certificate(naming(&table, Mode::Read).certificate.id()),
+        helper.master_public_key().to_bytes(),
+        subject_of(&provider(2)).0,
+        scope_for(&scope("trail/step"), Mode::Write, b"session-1".to_vec()),
+        1_000,
+        1_000,
+        None,
+        0,
+        [19; 32],
+    );
+    let signed = SignedDelegationCertificate::issue(&helper, child).unwrap();
+    assert!(matches!(
+        table.verify_chain(&signed).unwrap_err(),
+        ChainError::NotAttenuating(_)
+    ));
 }

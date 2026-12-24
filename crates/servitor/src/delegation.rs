@@ -48,7 +48,18 @@ pub fn cap_path(cap: &Cap) -> String {
     }
 }
 
+/// The action a new certificate names for `mode`, spelled as a UCAN command.
 pub fn mode_action(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Read => "/denizen/read",
+        Mode::Write => "/denizen/write",
+        Mode::Delegate => "/denizen/delegate",
+    }
+}
+
+/// The name certificates carried before each held one action. Stored ones still
+/// use it, so it is honoured but never issued.
+fn earlier_action(mode: Mode) -> &'static str {
     match mode {
         Mode::Read => "read",
         Mode::Write => "write",
@@ -56,24 +67,13 @@ pub fn mode_action(mode: Mode) -> &'static str {
     }
 }
 
-pub fn mode_actions(mode: Mode) -> BTreeSet<String> {
-    let mut actions = BTreeSet::new();
-    actions.insert("read".to_string());
-    if mode >= Mode::Write {
-        actions.insert("write".to_string());
-    }
-    if mode >= Mode::Delegate {
-        actions.insert("delegate".to_string());
-    }
-    actions
-}
-
+/// A scope for the one action `mode` names. It does not include the modes below it.
 pub fn scope_for(cap: &Cap, mode: Mode, resource: Vec<u8>) -> CapabilityScope {
     CapabilityScope {
         domain: DENIZEN_DOMAIN.to_string(),
         resource,
         path_prefix: cap_path(cap),
-        actions: mode_actions(mode),
+        actions: BTreeSet::from([mode_action(mode).to_string()]),
     }
 }
 
@@ -217,10 +217,14 @@ impl DelegationTable {
 
     fn covers_inner(&self, subject: Subject, needed: &Cap, mode: Mode) -> bool {
         let path = cap_path(needed);
-        let action = mode_action(mode);
+        let covers = |certificate: &DelegationCertificate| {
+            [mode_action(mode), earlier_action(mode)]
+                .iter()
+                .any(|action| certificate.covers(&path, action, self.now_ms))
+        };
         self.certificates.values().any(|signed| {
             signed.certificate.subject == subject.0
-                && signed.certificate.covers(&path, action, self.now_ms)
+                && covers(&signed.certificate)
                 && self.verify_chain(signed).is_ok()
         })
     }
@@ -232,29 +236,37 @@ impl AuthorityProvider for DelegationTable {
     }
 }
 
+/// One certificate for each action `mode` grants, so write comes with a separate
+/// read. The certificates share `nonce`; their actions give them different ids.
 #[allow(clippy::too_many_arguments)]
-pub fn root_certificate(
+pub fn root_certificates(
     issuer: [u8; 32],
     subject: Subject,
     cap: &Cap,
     mode: Mode,
-    resource: Vec<u8>,
+    resource: &[u8],
     issued_at_ms: u64,
     expires_at_ms: Option<u64>,
     depth: u16,
     nonce: [u8; 32],
-) -> DelegationCertificate {
-    DelegationCertificate::new(
-        DelegationParent::Root(issuer),
-        issuer,
-        subject.0,
-        scope_for(cap, mode, resource),
-        issued_at_ms,
-        issued_at_ms,
-        expires_at_ms,
-        depth,
-        nonce,
-    )
+) -> Vec<DelegationCertificate> {
+    [Mode::Read, Mode::Write, Mode::Delegate]
+        .into_iter()
+        .filter(|granted| *granted <= mode)
+        .map(|granted| {
+            DelegationCertificate::new(
+                DelegationParent::Root(issuer),
+                issuer,
+                subject.0,
+                scope_for(cap, granted, resource.to_vec()),
+                issued_at_ms,
+                issued_at_ms,
+                expires_at_ms,
+                depth,
+                nonce,
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]

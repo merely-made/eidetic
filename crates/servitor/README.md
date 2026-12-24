@@ -29,7 +29,7 @@ Dramatis for signed delegation and proof checking.
 | `cap` | `Cap`, `Capability`, `ScopePath`, `FacetNamespace`, `CapError`, and `assert_capability_laws` |
 | `grant` | `Grant`, `Mode`, `AuthorityProvider`, `GrantTable` |
 | `gate` | `Gate`, `GateError`, `read_projection`, `GRANT_PREFIX`, `PROJECTION_TAG`, `PROJECTION_MEDIA_TYPE` |
-| `delegation` | `DelegationTable`, `ChainError`, `cap_path`, `mode_action`, `mode_actions`, `scope_for`, `root_certificate`, `DENIZEN_DOMAIN` |
+| `delegation` | `DelegationTable`, `ChainError`, `cap_path`, `mode_action`, `scope_for`, `root_certificates`, `DENIZEN_DOMAIN` |
 | `resident` | `ResidentId`, `BodyRevision`, `Lifecycle`, `ResidentBinding`, `Trigger`, `RunTicket`, `AdmissionError`, `admit`, `revalidate` |
 | `run` | `RunHeader`, `RunId`, `Correlation`, `RunLimits`, `Usage`, `Effect`, `EffectKind`, `RunEvent`, `ResultKind`, `RunPhase`, `TerminalOutcome`, `RunError`, `RunReducer` |
 
@@ -123,8 +123,15 @@ tier and the moot tier share one delegation system. `DelegationTable` holds a
 root key, adopts `SignedDelegationCertificate`s signed for the `mere.denizen`
 domain and the resource the host names, revokes by `DelegationId`, and
 verifies chains (`verify_chain`, `ChainError`). `cap_path`, `mode_action`,
-`mode_actions`, and `scope_for` map a `Cap` plus `Mode` into a
-`CapabilityScope`.
+and `scope_for` map a `Cap` plus `Mode` into a `CapabilityScope`.
+
+Each certificate names one action, spelled as a UCAN command: `/denizen/read`,
+`/denizen/write` or `/denizen/delegate`. `root_certificates` returns one for each
+action a mode grants, so write access is a write certificate and a read
+certificate. A holder passes an action on from the certificate that names it.
+Certificates issued earlier put `read`, `write` and `delegate` together under
+those short names; they still cover what they covered, and are never issued now.
+A child with a new name does not attenuate a parent with the short ones.
 
 ## License
 
