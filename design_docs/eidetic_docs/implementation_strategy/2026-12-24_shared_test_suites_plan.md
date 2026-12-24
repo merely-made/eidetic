@@ -196,3 +196,11 @@ any outcome in its list, and an outcome outside it is a surprise again.
 - 2026-12-24: P1. `house suites` 0.0.20. In a scratch copy of paredros it moved the RDF tests from
   `3cbb83bd6d` to `d50a26826f` as one commit of 32 files in 47 s. Checking that the web platform
   tests are unchanged takes under a second on the laptop, so each run can do it.
+- 2026-12-24: P2 is ready on Mere's branch `suites` and waits for the crate on crates.io. All 26
+  rows have the counts they had. Paredros's list still needs entries for the two suites that state
+  no licence, `microdata-rdf` and `owl-test`.
+- 2026-12-24: P3 is ready on the site's branch `suites`. The registry has 19 more standards and a
+  claim for each of Mere's 26 rows. `scripts/wpt-spec-counts.py` now writes Genet's results file.
+  From the September census it gives the same counts for all 39 standards as the old one.
+- 2026-12-24: P4 is built on Genet's branch `suites`. The site shows the same 161 rows from
+  Genet's file as from its typed blocks.
