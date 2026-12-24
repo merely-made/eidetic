@@ -222,3 +222,20 @@ fn blob_collection_keeps_only_domain_traced_references() {
         assert_eq!(store.get_blob(&collect).await.unwrap(), None);
     });
 }
+
+#[test]
+fn operations_stored_with_array_bodies_still_open() {
+    let sk = SigningKey::generate();
+    let operation = make_op(&sk, 0, None, b"an earlier build wrote this");
+    let body = operation.body.as_ref().map(|body| body.to_bytes());
+    let header = operation.header.encode();
+    let earlier = encode_cbor(&(serde_bytes::Bytes::new(&header), &body)).unwrap();
+    let current = encode_op(&operation).unwrap();
+    assert!(current.len() < earlier.len());
+    for stored in [earlier, current] {
+        let opened = decode_op::<Ext>(&stored).unwrap();
+        assert_eq!(opened.hash, operation.hash);
+        assert_eq!(opened.body, operation.body);
+        assert_eq!(decode_any_op(&stored).unwrap().body, operation.body);
+    }
+}

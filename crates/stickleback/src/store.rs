@@ -250,19 +250,52 @@ where
     }
 }
 
+struct StoredBody(Vec<u8>);
+
+impl<'de> serde::Deserialize<'de> for StoredBody {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct BytesOrArray;
+
+        impl<'de> serde::de::Visitor<'de> for BytesOrArray {
+            type Value = StoredBody;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("bytes or an array of bytes")
+            }
+
+            fn visit_bytes<E>(self, bytes: &[u8]) -> Result<StoredBody, E> {
+                Ok(StoredBody(bytes.to_vec()))
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut array: A,
+            ) -> Result<StoredBody, A::Error> {
+                let mut bytes = Vec::with_capacity(array.size_hint().unwrap_or(0));
+                while let Some(byte) = array.next_element()? {
+                    bytes.push(byte);
+                }
+                Ok(StoredBody(bytes))
+            }
+        }
+
+        deserializer.deserialize_any(BytesOrArray)
+    }
+}
 
 fn encode_blob<E: Extensions>(
     header: &Header<E>,
     body: Option<&[u8]>,
 ) -> Result<Vec<u8>, StoreError> {
+    let body = body.map(serde_bytes::Bytes::new);
     encode_cbor(&(serde_bytes::Bytes::new(&header.encode()), body)).map_err(codec)
 }
 
 fn decode_blob<E: Extensions>(bytes: &[u8]) -> Result<(Header<E>, Option<Vec<u8>>), StoreError> {
-    let (header_bytes, body): (serde_bytes::ByteBuf, Option<Vec<u8>>) =
+    let (header_bytes, body): (serde_bytes::ByteBuf, Option<StoredBody>) =
         decode_cbor(bytes).map_err(stale_blob)?;
     let header = Header::decode(&header_bytes).map_err(stale_blob)?;
-    Ok((header, body))
+    Ok((header, body.map(|body| body.0)))
 }
 
 fn stale_blob(error: impl std::fmt::Display) -> StoreError {
@@ -286,14 +319,14 @@ fn decode_op<E: Extensions>(bytes: &[u8]) -> Result<Operation<E>, StoreError> {
 }
 
 fn decode_any_op(bytes: &[u8]) -> Result<AnyOperation, StoreError> {
-    let (header_bytes, body): (serde_bytes::ByteBuf, Option<Vec<u8>>) =
+    let (header_bytes, body): (serde_bytes::ByteBuf, Option<StoredBody>) =
         decode_cbor(bytes).map_err(stale_blob)?;
     let header = p2panda_core::AnyHeader::decode(&header_bytes).map_err(stale_blob)?;
     let hash = header.hash();
     Ok(AnyOperation {
         hash,
         header,
-        body: body.map(Body::from),
+        body: body.map(|body| Body::from(body.0)),
     })
 }
 
