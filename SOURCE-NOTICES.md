@@ -214,6 +214,8 @@ SPDX-License-Identifier: MPL-2.0
 - `crates/quadstore/src/dictionary.rs`
 - `crates/quadstore/src/hash_index.rs`
 - `crates/quadstore/src/index.rs`
+- `crates/quadstore/src/index/counts.rs`
+- `crates/quadstore/src/index/counts_tests.rs`
 - `crates/quadstore/src/index/estimate.rs`
 - `crates/quadstore/src/index/estimate_tests.rs`
 - `crates/quadstore/src/lib.rs`

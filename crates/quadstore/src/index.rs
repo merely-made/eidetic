@@ -1,10 +1,13 @@
+mod counts;
+#[cfg(test)]
+mod counts_tests;
 mod estimate;
 #[cfg(test)]
 mod estimate_tests;
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::block::{Change, Reader, Row};
+use crate::block::{Block, Change, Reader, Row};
 use crate::sorted::{Runs, Sorted, Span};
 use crate::sorting::{Sorting, Stop};
 use crate::{Graphs, Quad, QuadMeta, TermId, View};
@@ -210,7 +213,7 @@ impl QuadIndex {
     }
 
     /// The quads that fit, each once, with the first of its rows that the view admits. Those in the default
-    /// graph come last.
+    /// graph come last. Its `count` is fast, because it doesn't read each quad.
     pub fn pattern(
         &self,
         subject: Option<TermId>,
@@ -348,11 +351,16 @@ struct Found<'a> {
     view: View,
 }
 
+/// Whether every row of a block is held and says no more. Each is then the first of its quad.
+fn is_plain(block: &Block<WIDTH>) -> bool {
+    (WITHDRAWN..WIDTH).all(|column| block.only(column) == Some(0))
+}
+
 /// Where the reading is in a block.
 struct InBlock<'a> {
     left: usize,
     ids: Reader<'a, 4>,
-    /// Nothing if every row of the block is held and says no more. Each is then the first of its quad.
+    /// Nothing if the block is plain.
     more: Option<Reader<'a, 3>>,
 }
 
@@ -379,8 +387,7 @@ impl<'a> Found<'a> {
             if self.view == View::Live && block.only(WITHDRAWN) == Some(1) {
                 continue;
             }
-            let more = [WITHDRAWN, WITHDRAWN + 1, WITHDRAWN + 2];
-            let plain = more.iter().all(|&column| block.only(column) == Some(0));
+            let plain = is_plain(block);
             if plain {
                 // More rows of the last quad can follow in the next block.
                 self.last = block.read(rows.end - 1, self.places).next();
@@ -388,7 +395,8 @@ impl<'a> Found<'a> {
             self.block = Some(InBlock {
                 left: rows.len(),
                 ids: block.read(rows.start, self.places),
-                more: (!plain).then(|| block.read(rows.start, more)),
+                more: (!plain)
+                    .then(|| block.read(rows.start, [WITHDRAWN, WITHDRAWN + 1, WITHDRAWN + 2])),
             });
             return Some(());
         }
@@ -429,6 +437,21 @@ impl Iterator for Found<'_> {
             };
             return Some((quad, meta));
         }
+    }
+
+    /// Reads one row of a plain block, and every row of the others.
+    fn count(mut self) -> usize {
+        let mut quads = 0;
+        while self.next().is_some() {
+            quads += 1;
+            if let Some(InBlock {
+                left, more: None, ..
+            }) = &mut self.block
+            {
+                quads += std::mem::take(left);
+            }
+        }
+        quads
     }
 }
 

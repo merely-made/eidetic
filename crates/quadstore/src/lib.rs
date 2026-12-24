@@ -98,6 +98,15 @@ pub enum Graphs {
     One(TermId),
 }
 
+/// One of the four ids of a quad.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Place {
+    Subject,
+    Predicate,
+    Object,
+    Graph,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum View {
     Live,

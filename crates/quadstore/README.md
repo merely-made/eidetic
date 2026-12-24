@@ -16,6 +16,9 @@ crate never learns what a term is.
 - `QuadIndex::count` and `QuadIndex::estimate` tell a query planner how many rows
   a pattern has, and about how many different terms and how evenly they are used,
   without reading them all.
+- The `count` of a pattern's quads and `QuadIndex::counts`, which lists the
+  different terms in one place with how many quads have each, skip through the
+  blocks. They read rows one by one only where some are withdrawn or say more.
 - `QuadIndexBuilder` collects rows for a new index and can be stopped while it
   sorts them.
 - One index, two views: `View::Live` reads held rows, `View::History` reads all.
