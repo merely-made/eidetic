@@ -233,3 +233,69 @@ fn storage_limits_refuse_before_unseal_and_keep_their_cause() {
         );
     });
 }
+
+#[test]
+fn a_source_captured_on_another_device_keeps_the_record_made_there() {
+    pollster::block_on(async {
+        let (annotator, sealer) = (JsonAnnotator::new(), FixtureSealer::open());
+        let document = doc(Some("https://example.test/kestrel"), 9);
+        let mut record = capture::SourceAnnotator::annotate(&annotator, &document).unwrap();
+        record.0.push(b'\n');
+        let shared = eidetic::ManifestId::of_blob(&record.0);
+        let mut request = CaptureRequest {
+            id: uuid::Uuid::from_u128(1),
+            session: uuid::Uuid::from_u128(2),
+            graph: uuid::Uuid::from_u128(3),
+            node: uuid::Uuid::from_u128(4),
+            url: "https://example.test/kestrel".into(),
+            source: Some(SourceIdentity::of(&document)),
+            keep: true,
+        };
+        let mut store = MemoryBackend::new();
+
+        let mut other = document.clone();
+        other.bytes = b"<p>merlin</p>".to_vec();
+        for (document, record) in [
+            (&other, &record),
+            (&document, &Annotation(b"{}".to_vec())),
+            (
+                &document,
+                &capture::SourceAnnotator::annotate(&annotator, &other).unwrap(),
+            ),
+        ] {
+            sealed::accept_request(&mut store, &sealer, &annotator, &request, document, record)
+                .await
+                .unwrap_err();
+        }
+        assert!(
+            store.list("").await.unwrap().is_empty(),
+            "refusals write nothing"
+        );
+
+        for _ in 0..2 {
+            let stored = sealed::accept_request(
+                &mut store, &sealer, &annotator, &request, &document, &record,
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                stored.annotation_manifest,
+                format!("{}{shared}", sealed::SEALED_TAG)
+            );
+            sealed::verify(&mut store, &sealer, &annotator, &request, &stored)
+                .await
+                .unwrap();
+        }
+        let receipts = sealed::receipts(&mut store, &sealer).await.unwrap();
+        assert_eq!(receipts.len(), 1);
+        assert!(receipts[0].saved);
+        assert_eq!(receipts[0].request, request);
+
+        request.url = "https://example.test/other".into();
+        sealed::accept_request(
+            &mut store, &sealer, &annotator, &request, &document, &record,
+        )
+        .await
+        .unwrap_err();
+    });
+}

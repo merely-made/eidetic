@@ -9,6 +9,13 @@ use crate::models::OpaqueBlob;
 
 const MAX_CUSTODY_PAYLOAD: usize = 512 * 1024;
 
+fn within_limit(document: &FetchedDocument) -> Result<(), CaptureError> {
+    if document.bytes.len() > MAX_CUSTODY_PAYLOAD || document.body.len() > MAX_CUSTODY_PAYLOAD {
+        return Err("Private source exceeds the custody payload limit".into());
+    }
+    Ok(())
+}
+
 fn check_document<A: SourceAnnotator>(
     annotator: &A,
     document: &FetchedDocument,
@@ -62,23 +69,77 @@ pub async fn capture_request<A: SourceAnnotator>(
         .source
         .as_ref()
         .ok_or("sealed capture missing source identity")?;
-    let existing = read_receipt(store, sealer, &key(request.id)).await?;
-    if let Some(held) = &existing {
-        if held.request != *request {
-            return Err("sealed capture request identity conflict".into());
-        }
-        if let Some(stored) = &held.stored {
-            verify(store, sealer, annotator, request, stored).await?;
-            return Ok(stored.clone());
-        }
+    let existing = held_receipt(store, sealer, request).await?;
+    if let Some(stored) = existing.as_ref().and_then(|held| held.stored.as_ref()) {
+        verify(store, sealer, annotator, request, stored).await?;
+        return Ok(stored.clone());
     }
     let document = resolve_document(store, sealer, source, existing.is_some(), document).await?;
-    let document: &FetchedDocument = &document;
-    if document.bytes.len() > MAX_CUSTODY_PAYLOAD || document.body.len() > MAX_CUSTODY_PAYLOAD {
-        return Err("Private source exceeds the custody payload limit".into());
+    within_limit(&document)?;
+    let record = check_document(annotator, &document)?;
+    let started = existing.is_some();
+    deposit(
+        store, sealer, annotator, request, &document, &record, started, false,
+    )
+    .await
+}
+
+pub async fn accept_request<A: SourceAnnotator>(
+    store: &mut dyn crate::Store,
+    sealer: &dyn PayloadSealer,
+    annotator: &A,
+    request: &CaptureRequest,
+    document: &FetchedDocument,
+    record: &A::Record,
+) -> Result<StoredSourceDocument, CaptureError> {
+    let source = request
+        .source
+        .as_ref()
+        .ok_or("sealed capture missing source identity")?;
+    if SourceIdentity::of(document) != *source {
+        return Err("sealed capture request does not match the arriving source".into());
     }
-    let record = check_document(annotator, document)?;
-    let annotation_bytes = crate::TypedPayload::serialize_to_bytes(&record)
+    within_limit(document)?;
+    check_acquisition(annotator, record, source)?;
+    let existing = held_receipt(store, sealer, request).await?;
+    if let Some(stored) = existing.as_ref().and_then(|held| held.stored.as_ref()) {
+        verify(store, sealer, annotator, request, stored).await?;
+        return Ok(stored.clone());
+    }
+    let started = existing.is_some();
+    deposit(
+        store, sealer, annotator, request, document, record, started, true,
+    )
+    .await
+}
+
+async fn held_receipt(
+    store: &mut dyn crate::Store,
+    sealer: &dyn PayloadSealer,
+    request: &CaptureRequest,
+) -> Result<Option<DepositReceipt>, CaptureError> {
+    let existing = read_receipt(store, sealer, &key(request.id)).await?;
+    if existing
+        .as_ref()
+        .is_some_and(|held| held.request != *request)
+    {
+        return Err("sealed capture request identity conflict".into());
+    }
+    Ok(existing)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn deposit<A: SourceAnnotator>(
+    store: &mut dyn crate::Store,
+    sealer: &dyn PayloadSealer,
+    annotator: &A,
+    request: &CaptureRequest,
+    document: &FetchedDocument,
+    record: &A::Record,
+    started: bool,
+    saved: bool,
+) -> Result<StoredSourceDocument, CaptureError> {
+    let annotation_bytes = crate::TypedPayload::serialize_to_bytes(record)
         .map_err(|_| "sealed annotation encoding")?;
     if annotation_bytes.len() > MAX_CUSTODY_PAYLOAD {
         return Err("Private source exceeds the custody payload limit".into());
@@ -95,7 +156,7 @@ pub async fn capture_request<A: SourceAnnotator>(
     {
         return Err("sealed capture artifact roles collide".into());
     }
-    if existing.is_none() {
+    if !started {
         put_receipt(
             store,
             sealer,
@@ -121,7 +182,7 @@ pub async fn capture_request<A: SourceAnnotator>(
         document.acquired_at_ms,
     )
     .await?;
-    save(store, sealer, &record, document.acquired_at_ms).await?;
+    save(store, sealer, record, document.acquired_at_ms).await?;
     let stored = StoredSourceDocument {
         raw_manifest: raw.to_string(),
         annotation_manifest: format!("{SEALED_TAG}{annotation_id}"),
@@ -133,7 +194,7 @@ pub async fn capture_request<A: SourceAnnotator>(
         &DepositReceipt {
             request: request.clone(),
             stored: Some(stored.clone()),
-            saved: false,
+            saved,
         },
     )
     .await?;
@@ -161,11 +222,22 @@ pub async fn verify<A: SourceAnnotator>(
             .ok_or("sealed source marker missing")?,
     )?;
     let record: A::Record = load(store, sealer, id).await?;
+    let raw_id = check_acquisition(annotator, &record, source)?;
+    let _: OpaqueBlob = load(store, sealer, raw_id).await?;
+    let _: OpaqueBlob = load(store, sealer, parse_id(&source.body_hash)?).await?;
+    Ok(())
+}
+
+fn check_acquisition<A: SourceAnnotator>(
+    annotator: &A,
+    record: &A::Record,
+    source: &SourceIdentity,
+) -> Result<crate::ManifestId, CaptureError> {
     annotator
-        .validate(&record)
+        .validate(record)
         .map_err(|_| "sealed source annotation invalid")?;
     let evidence = annotator
-        .evidence(&record)
+        .evidence(record)
         .ok_or("sealed source acquisition evidence missing")?;
     let raw_id = parse_id(&source.hash)?;
     if !evidence.authoritative
@@ -180,9 +252,7 @@ pub async fn verify<A: SourceAnnotator>(
     {
         return Err("sealed capture acquisition mismatch".into());
     }
-    let _: OpaqueBlob = load(store, sealer, raw_id).await?;
-    let _: OpaqueBlob = load(store, sealer, parse_id(&source.body_hash)?).await?;
-    Ok(())
+    Ok(raw_id)
 }
 
 pub async fn acknowledge<A: SourceAnnotator>(

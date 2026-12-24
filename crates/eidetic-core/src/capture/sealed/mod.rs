@@ -5,7 +5,7 @@ use crate::capture::CaptureError;
 use crate::{PayloadSealer, TypedPayload};
 
 pub use receipt::receipts;
-pub use request::{acknowledge, capture_request, verify};
+pub use request::{accept_request, acknowledge, capture_request, verify};
 
 pub const RECEIPT_PREFIX: &str = "turnstone/sealed-source-capture/v1/";
 pub const SEALED_TAG: &str = "sealed-v1:";
