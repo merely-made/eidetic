@@ -1,4 +1,4 @@
-# house hooks --no-decisions --bans . --bans crates/house --bans crates/line-ceiling --bans crates/responsa
+# house hooks --no-decisions --bans . --bans crates/house --bans crates/line-ceiling --bans crates/paredros --bans crates/responsa
 fail_fast: true
 default_install_hook_types: [pre-commit, post-commit, pre-push]
 default_stages: [pre-commit]
@@ -32,6 +32,12 @@ repos:
       - id: convergence-crates-line-ceiling
         name: convergence crates/line-ceiling
         entry: house convergence --manifest crates/line-ceiling/Cargo.toml
+        language: system
+        files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
+        pass_filenames: false
+      - id: convergence-crates-paredros
+        name: convergence crates/paredros
+        entry: house convergence --manifest crates/paredros/Cargo.toml
         language: system
         files: '(^|/)(Cargo\.toml|rust-toolchain(\.toml)?|deny\.toml|duplicates\.toml|\.pre-commit-config\.yaml|\.cargo/.*|[^/]+\.rs)$'
         pass_filenames: false
