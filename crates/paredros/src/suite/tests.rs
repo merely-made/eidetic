@@ -134,7 +134,9 @@ fn a_missing_suite_is_an_error_with_the_command_that_gets_it() {
     );
     let error = suites.suite("plain").unwrap_err();
     assert!(
-        error.0.contains("git clone https://example.org/plain"),
+        error
+            .0
+            .contains("git clone -c core.autocrlf=false https://example.org/plain"),
         "{error}"
     );
     let error = suites.suite("other").unwrap_err();

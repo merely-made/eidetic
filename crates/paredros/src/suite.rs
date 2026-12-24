@@ -111,7 +111,8 @@ impl Suites {
             Kept::Paredros => {
                 let root = self.root.display();
                 (
-                    self.root.join(path),
+                    // The system's own separators, for programs that compare paths.
+                    self.root.join(path).components().collect(),
                     format!("git -C \"{root}\" sparse-checkout add {path}"),
                 )
             }
@@ -120,7 +121,8 @@ impl Suites {
                 let (from, to) = (&listed.upstream, folder.display());
                 let fix = match &listed.file {
                     Some(file) => format!("curl --create-dirs -o \"{to}/{file}\" {from}"),
-                    None => format!("git clone {from} \"{to}\""),
+                    // The suites are compared byte for byte.
+                    None => format!("git clone -c core.autocrlf=false {from} \"{to}\""),
                 };
                 (folder, fix)
             }
