@@ -111,7 +111,8 @@ At Genet `3cfa35775e7`, Mere `81c4624b6`, merelyllc.com `cb41395`, Eidetic `8431
 
 **`suites.toml` in paredros** stays the list of suites, with new optional fields: `kept = "crates"`
 for a suite that states no licence, whose files are a plain clone in `Code/crates` (`microdata-rdf`
-and `owl-test`, so Mere's `ELSEWHERE` list goes); `only`, the parts of upstream that the copy holds;
+and `owl-test`, so Mere's `ELSEWHERE` list goes); `file`, for a suite that is one file with no
+repository upstream, where `commit` is the file's Git blob id (`owl-test`); `only`, the parts of upstream that the copy holds;
 `make` and `finish`, scripts in paredros for a refresh; and `held`, why a refresh of everything
 leaves a suite alone.
 
@@ -121,7 +122,8 @@ leaves a suite alone.
   `PAREDROS_DIR` names another copy and replaces `GENET_WPT_TESTS_ROOT`, `W3C_SUITES_DIR` and
   `MERE_DATA_SHAPES_DIR`.
 - `suite(path)` gives the folder and the entry of the list. A missing copy is an error with the
-  command that gets it, either a clone or a sparse checkout.
+  command that gets it, either a clone or a sparse checkout. `paredros::suite!(path)` is the same
+  for a test, which panics with that command.
 - `Suite::tree()` is the Git id of the suite's files. It says exactly which files ran, and a README
   commit does not move it (F3). `Suite::check(within)` fails if files there differ from what Git
   has, and `check_at(commit, within)` also if the suite is at another upstream commit.

@@ -4,10 +4,8 @@
 //! beside the repository that runs them. `PAREDROS_DIR` names another copy.
 //!
 //! ```no_run
-//! let suites = paredros::Suites::beside(env!("CARGO_MANIFEST_DIR"))?;
-//! let rdf = suites.suite("rdf-tests")?;
+//! let rdf = paredros::suite!("rdf-tests");
 //! println!("{} at {}", rdf.folder().display(), rdf.commit());
-//! # Ok::<(), paredros::Error>(())
 //! ```
 
 mod git;
@@ -28,8 +26,15 @@ pub const REPOSITORY: &str = "https://github.com/merely-made/paredros.git";
 pub const LIST: &str = "suites.toml";
 
 /// What went wrong, with the command that fixes it where there is one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Error(pub String);
+
+/// The message as it is, so that a test's `unwrap` shows the command on its own line.
+impl fmt::Debug for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -40,6 +45,20 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// The [`Suite`] at a path of the list, for a test in the crate that calls this.
+///
+/// # Panics
+///
+/// If the suite is not here, with the command that gets it.
+#[macro_export]
+macro_rules! suite {
+    ($path:expr) => {
+        $crate::Suites::beside(env!("CARGO_MANIFEST_DIR"))
+            .and_then(|suites| suites.suite($path))
+            .unwrap()
+    };
+}
 
 /// The operating system, as a results row names it.
 #[must_use]

@@ -42,7 +42,12 @@ impl Suites {
                     "{DIR_VARIABLE} names {root}, which has no {LIST}"
                 )));
             }
-            return Self::at(root);
+            let mut suites = Self::at(root)?;
+            // The plain clones stay beside the repository that asks.
+            if let Ok(main) = main_checkout(inside) {
+                suites.crates = crates_beside(&main);
+            }
+            return Ok(suites);
         }
         let root = main_checkout(inside)?.with_file_name("paredros");
         if !root.join(LIST).is_file() {
@@ -67,11 +72,9 @@ impl Suites {
         let error = |why: &dyn std::fmt::Display| Error(format!("{}: {why}", path.display()));
         let text = fs::read_to_string(&path).map_err(|why| error(&why))?;
         let list: List = toml::from_str(&text).map_err(|why| error(&why))?;
-        // Code/repos/paredros and Code/crates.
-        let crates = root.ancestors().nth(2).unwrap_or(&root).join("crates");
         Ok(Self {
+            crates: crates_beside(&root),
             root,
-            crates,
             listed: list.suite,
         })
     }
@@ -114,7 +117,11 @@ impl Suites {
             }
             Kept::Crates => {
                 let folder = self.crates.join(path);
-                let fix = format!("git clone {} \"{}\"", listed.upstream, folder.display());
+                let (from, to) = (&listed.upstream, folder.display());
+                let fix = match &listed.file {
+                    Some(file) => format!("curl --create-dirs -o \"{to}/{file}\" {from}"),
+                    None => format!("git clone {from} \"{to}\""),
+                };
                 (folder, fix)
             }
         };
@@ -129,6 +136,12 @@ impl Suites {
             listed: listed.clone(),
         })
     }
+}
+
+/// `Code/crates`, from `Code/repos/<repository>`.
+fn crates_beside(repository: &Path) -> PathBuf {
+    let code = repository.ancestors().nth(2).unwrap_or(repository);
+    code.join("crates")
 }
 
 impl Suite {
@@ -155,6 +168,9 @@ impl Suite {
     ///
     /// If Git does not know the folder.
     pub fn tree(&self) -> Result<String> {
+        if let Some(file) = &self.listed.file {
+            return git(&self.folder, &["hash-object", "--no-filters", file]);
+        }
         git(&self.folder, &["rev-parse", "HEAD:./"])
     }
 
@@ -183,13 +199,19 @@ impl Suite {
     pub fn check(&self, within: &str) -> Result<()> {
         let folder = self.folder.display();
         if self.listed.kept == Kept::Crates {
-            let head = git(&self.folder, &["rev-parse", "HEAD"])?;
+            let head = match self.listed.file {
+                Some(_) => self.tree()?,
+                None => git(&self.folder, &["rev-parse", "HEAD"])?,
+            };
             if head != self.listed.commit {
                 let listed = &self.listed.commit;
                 return Err(Error(format!(
                     "{folder} is at {head}, and {LIST} says {listed}"
                 )));
             }
+        }
+        if self.listed.file.is_some() {
+            return Ok(());
         }
         let within = if within.is_empty() { "." } else { within };
         let changed = git(&self.folder, &["status", "--porcelain", "--", within])?;

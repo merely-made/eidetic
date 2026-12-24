@@ -172,11 +172,12 @@ impl Results {
         }
     }
 
-    /// Where two files disagree, their dates aside. One line for each row.
+    /// Where two files disagree, whenever and on whichever system they ran. One line for each row.
     #[must_use]
     pub fn differences(&self, new: &Self) -> Vec<String> {
-        let undated = |row: &Row| Measured {
+        let counted = |row: &Row| Measured {
             on: String::new(),
+            system: None,
             ..row.measured.clone()
         };
         let find = |rows: &Self, key| rows.result.iter().find(|row| row.key() == key).cloned();
@@ -184,7 +185,7 @@ impl Results {
         for old in &self.result {
             match find(new, old.key()) {
                 None => lines.push(format!("{}: only in the file", old.name())),
-                Some(now) if undated(&now) != undated(old) => {
+                Some(now) if counted(&now) != counted(old) => {
                     let (was, is) = (old.measured.inline(), now.measured.inline());
                     lines.push(format!("{}: the file has {was}, the run {is}", old.name()));
                 }
@@ -216,7 +217,9 @@ impl Results {
 }
 
 impl Measured {
-    fn check(&self) -> Vec<String> {
+    /// Everything that is wrong with the counts.
+    #[must_use]
+    pub fn check(&self) -> Vec<String> {
         let mut errors = Vec::new();
         let digits = |range| {
             self.on

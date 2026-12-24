@@ -30,6 +30,10 @@ pub struct Listed {
     pub run_by: Vec<String>,
     #[serde(default)]
     pub changes: Option<String>,
+    /// The only file of a suite that has no repository upstream. `commit` is then the file's Git
+    /// blob id.
+    #[serde(default)]
+    pub file: Option<String>,
     /// What the copy holds of upstream's top folder, if not all of it.
     #[serde(default)]
     pub only: Vec<String>,

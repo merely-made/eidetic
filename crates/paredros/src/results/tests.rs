@@ -93,7 +93,7 @@ fn rows_of_one_standard_differ_in_engine_or_graphics() {
 }
 
 #[test]
-fn a_difference_is_anything_but_the_date() {
+fn a_difference_is_anything_but_the_date_and_the_system() {
     let file = Results::new(vec![
         row("a", "x", None),
         row("b", "x", None),
@@ -105,6 +105,7 @@ fn a_difference_is_anything_but_the_date() {
         row("d", "x", None),
     ]);
     run.result[0].measured.on = "2027-01-01".to_owned();
+    run.result[0].measured.system = Some("Linux".to_owned());
     run.result[1].measured.tree = Some("ab12".to_owned());
     let lines = file.differences(&run);
     assert_eq!(lines.len(), 3, "{lines:?}");

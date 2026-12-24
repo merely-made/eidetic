@@ -9,14 +9,14 @@ cloned beside the repositories that use it and is never a Cargo dependency. This
 code that finds it.
 
 ```rust,no_run
-let suites = paredros::Suites::beside(env!("CARGO_MANIFEST_DIR"))?;
-let rdf = suites.suite("rdf-tests")?;
+let rdf = paredros::suite!("rdf-tests"); // for a test: it panics if the suite is not here
 rdf.check("")?; // the files are the ones that Git and the list name
 println!("{} at {}, tree {}", rdf.folder().display(), rdf.commit(), rdf.tree()?);
 # Ok::<(), paredros::Error>(())
 ```
 
 A missing copy is an error that names the command to get it. `PAREDROS_DIR` names another copy.
+`Suites::beside` gives the error to a program instead of a panic.
 
 `paredros::results` is the file `spec-results.toml` that merelyllc.com's list of standards reads:
 one row for each standard, engine and graphics driver, with the tests that pass, the tests whose

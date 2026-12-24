@@ -44,7 +44,7 @@ use. `PAREDROS_DIR` or `--dir` names another copy. SUITE is a suite's `path` in
   licence file changed. In `suites.toml`, `only` lists the parts of upstream
   that the copy holds, `make` names a script that makes the files from a
   checkout of upstream (arguments: the checkout, the suite's folder, the
-  commit), `finish` one that runs after the files are in place (argument: the
+  commit), `file` names the only file of a suite without a repository, `finish` one that runs after the files are in place (argument: the
   commit), and `held` says why a refresh of everything leaves a suite alone.
 
 ## line-ceiling and decisions

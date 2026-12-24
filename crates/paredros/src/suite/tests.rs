@@ -19,6 +19,15 @@ upstream = "https://example.org/plain"
 commit = "2222222222222222222222222222222222222222"
 date = "2026-12-24"
 kept = "crates"
+
+[[suite]]
+name = "One file"
+path = "one"
+upstream = "https://example.org/one.rdf"
+commit = "78981922613b2afb6025042ff6bd878ac1994e85"
+date = "2009-10-27"
+kept = "crates"
+file = "one.rdf"
 "#;
 
 /// Code/repos/{genet,paredros}, Code/worktrees/lane and Code/crates.
@@ -130,7 +139,9 @@ fn a_missing_suite_is_an_error_with_the_command_that_gets_it() {
     );
     let error = suites.suite("other").unwrap_err();
     assert!(
-        error.0.contains("has no other. It has small/tests, plain"),
+        error
+            .0
+            .contains("has no other. It has small/tests, plain, one"),
         "{error}"
     );
 }
@@ -141,6 +152,11 @@ fn a_named_copy_wins_and_must_be_one() {
     let (named, inside) = (code.path("repos/paredros"), code.path("worktrees/lane"));
     let suites = Suites::find(Some(named.clone()), Path::new("nowhere")).unwrap();
     assert_eq!(suites.root(), named);
+    code.file("elsewhere/deep/copy/suites.toml", LISTED);
+    code.file("crates/plain/a.ttl", "a");
+    let moved = Suites::find(Some(code.path("elsewhere/deep/copy")), &inside).unwrap();
+    let plain = moved.suite("plain").unwrap();
+    assert_eq!(plain.folder(), code.path("crates/plain"));
     let error = Suites::find(Some(code.path("worktrees")), &inside).unwrap_err();
     assert!(error.0.contains(DIR_VARIABLE), "{error}");
 }
@@ -159,6 +175,23 @@ fn a_suite_without_a_licence_is_a_plain_clone_at_the_listed_commit() {
     assert_eq!(suite.tree().unwrap().len(), 40);
     let error = suite.check("").unwrap_err();
     assert!(error.0.contains("suites.toml says 2222"), "{error}");
+}
+
+#[test]
+fn a_suite_of_one_file_is_known_by_the_files_id() {
+    let code = Code::new("file").with_paredros();
+    let suites = Suites::at(code.path("repos/paredros")).unwrap();
+    let missing = suites.suite("one").unwrap_err();
+    assert!(
+        missing.0.contains("one.rdf\" https://example.org/one.rdf"),
+        "{missing}"
+    );
+    code.file("crates/one/one.rdf", "a\n");
+    let suite = suites.suite("one").unwrap();
+    suite.check("").unwrap();
+    assert_eq!(suite.tree().unwrap(), suite.commit());
+    code.file("crates/one/one.rdf", "b\n");
+    assert!(suite.check("").is_err());
 }
 
 #[test]

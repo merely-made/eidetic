@@ -67,6 +67,9 @@ pub fn run(suites: &Suites, names: &[String], to: Option<&str>) -> Result<String
 fn one(suites: &Suites, listed: &Listed, to: Option<&str>) -> Result<String, String> {
     let root = suites.root();
     let path = &listed.path;
+    if listed.file.is_some() {
+        return Ok(format!("{path}: one file without a repository, left as it is"));
+    }
     let target = match to {
         Some(commit) => commit.to_owned(),
         None => newest(root, &listed.upstream)?,
