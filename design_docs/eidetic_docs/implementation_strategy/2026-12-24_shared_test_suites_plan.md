@@ -1,7 +1,7 @@
 # Shared test suites plan: one lookup, one results file, one monthly refresh
 
 **Status (2026-12-24):** in progress (Mark: "go ahead and start on unifying those three
-things"). The forks are answered (D1 to D8). Nothing is built.
+things"). The forks are answered (D1 to D8). P0 is done but for publishing, and P1 but for the installs.
 
 Outside standards tests live in `paredros` (`merely-made/paredros`), cloned beside the
 repositories that run them. Each of those repositories still finds the tests, records its counts
@@ -109,24 +109,25 @@ At Genet `3cfa35775e7`, Mere `81c4624b6`, merelyllc.com `cb41395`, Eidetic `8431
 
 ## Target shape
 
-**`suites.toml` in paredros** stays the list of suites. A suite may say `kept = "crates"`: it
-states no licence, so its files are a plain clone in `Code/crates` and the list holds only its
-source and commit. `microdata-rdf` and `owl-test` get such entries, and Mere's `ELSEWHERE` list
-goes. A suite may name a script in paredros that finishes its refresh (`finish`), such as the one
-that makes the web platform tests' manifest.
+**`suites.toml` in paredros** stays the list of suites, with new optional fields: `kept = "crates"`
+for a suite that states no licence, whose files are a plain clone in `Code/crates` (`microdata-rdf`
+and `owl-test`, so Mere's `ELSEWHERE` list goes); `only`, the parts of upstream that the copy holds;
+`make` and `finish`, scripts in paredros for a refresh; and `held`, why a refresh of everything
+leaves a suite alone.
 
 **The crate `paredros`** (`crates/paredros`, its own workspace like `house`):
 
 - `Suites::beside(checkout)` finds paredros beside the main checkout of a worktree or clone.
   `PAREDROS_DIR` names another copy and replaces `GENET_WPT_TESTS_ROOT`, `W3C_SUITES_DIR` and
   `MERE_DATA_SHAPES_DIR`.
-- `suite(name)` gives the folder, the upstream commit and the licence. A missing copy is an error
-  with the command that gets it, either a clone or a sparse checkout.
-- `Suite::state()` gives the upstream commit and the Git tree of the suite's folder, and fails if
-  the folder has uncommitted changes. The tree says exactly which files ran, and a README commit
-  does not move it (F3).
+- `suite(path)` gives the folder and the entry of the list. A missing copy is an error with the
+  command that gets it, either a clone or a sparse checkout.
+- `Suite::tree()` is the Git id of the suite's files. It says exactly which files ran, and a README
+  commit does not move it (F3). `Suite::check(within)` fails if files there differ from what Git
+  has, and `check_at(commit, within)` also if the suite is at another upstream commit.
 - `results` holds the types of the results file, with reading, writing and comparing. The site and
   the runners use the same types, so the format is defined once.
+- `system()` and `graphics(backend, adapter, driver)` give D4's names.
 
 **The results file** keeps the schema `merely.spec-results/v1`. New fields are optional, so the
 files of Bole and Didgeridoo stay as they are:
@@ -135,7 +136,7 @@ files of Bole and Didgeridoo stay as they are:
 # Illustrative.
 [[result]]
 spec = "webgl"
-measured = { on = "2027-01-05", scope = "…", engine = "vano", suite = "wpt/webgl/tests", commit = "2b9666b8a8", tree = "…", wpt_pass = 6681, wpt_total = 6684, varies = 2, system = "Linux", graphics = "Vulkan, AMD Radeon Graphics (RADV RENOIR), Mesa 26.3.2" }
+measured = { on = "2027-01-05", scope = "…", engine = "vano", suite = "wpt/webgl/tests", commit = "2b9666b8a8", tree = "…", system = "Linux", graphics = "Vulkan, AMD Radeon Graphics (RADV RENOIR), Mesa 26.3.2", wpt_pass = 6681, wpt_vary = 2, wpt_total = 6684 }
 ```
 
 A file may hold several rows for one specification if they differ in engine or graphics. A claim
@@ -143,13 +144,15 @@ then says which row it shows (`measured_from.engine`, `measured_from.graphics`).
 
 Invariants:
 
-- pass + fail + varies = total. A varying test is in the total and in neither of the others.
+- A varying test is in its total and not among the passes: `wpt_vary` with `wpt_total`,
+  `files_vary` with `files`, `reftests_vary` with `reftests_run`.
 - A row with `graphics` came from a program that drew. Counts from different graphics never add up
   to one row.
 - A run compares only against records of the same suite tree.
 
-**`house suites`**: `list`, `path NAME`, `state NAME`, `check` (every suite is clean and matches the
-list) and `refresh [NAME...] [--to COMMIT]`.
+**`house suites`**: `list`, `path SUITE`, `state SUITE`, `check` (every suite is clean and matches
+the list) and `refresh [SUITE...] [--to COMMIT]`, which makes one commit for each suite and does not
+push.
 
 **Genet's runner** reruns a test that differs from its record, up to 5 times in total. An
 expectation holds either `status` or `varies`, the list of outcomes seen. A varying record matches
@@ -186,3 +189,8 @@ any outcome in its list, and an outcome outside it is a surprise again.
 ## Progress
 
 - 2026-12-24: plan written, D1 to D8 ruled.
+- 2026-12-24: P0. The crate reads Mere's 26 rows, Bole's 2 and Didgeridoo's 1 and writes them back
+  with every value the same. Not published yet.
+- 2026-12-24: P1. `house suites` 0.0.20. In a scratch copy of paredros it moved the RDF tests from
+  `3cbb83bd6d` to `d50a26826f` as one commit of 32 files in 47 s. Checking that the web platform
+  tests are unchanged takes under a second on the laptop, so each run can do it.

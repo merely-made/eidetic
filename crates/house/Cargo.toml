@@ -1,9 +1,9 @@
 [package]
 rust-version = "1.97.1"
 name = "house"
-version = "0.0.19"
+version = "0.0.20"
 repository = "https://github.com/merely-made/eidetic"
-description = "The family's repository checks in one command: line ceiling, decisions, resolved-version notes, the canonical hook file, family cycles, the doc audit, consumers' fork patch rows, the lint baseline, a build watchdog, the git checkout and build cache prunes, the remote runner and fleet installs"
+description = "The family's repository checks in one command: line ceiling, decisions, resolved-version notes, the canonical hook file, family cycles, the doc audit, consumers' fork patch rows, the lint baseline, a build watchdog, the git checkout and build cache prunes, the remote runner, fleet installs and the shared standards tests"
 readme = "README.md"
 keywords = ["pre-commit", "hooks", "lint", "git-notes"]
 categories = ["development-tools", "command-line-utilities"]
@@ -12,6 +12,7 @@ license = "MPL-2.0"
 
 [dependencies]
 line-ceiling = { path = "../line-ceiling", version = "0.0.1" }
+paredros = { path = "../paredros", version = "0.1.0" }
 responsa = { path = "../responsa", version = "0.0.4" }
 regex = "1"
 serde = { version = "1", features = ["derive"] }

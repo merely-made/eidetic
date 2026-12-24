@@ -1,0 +1,25 @@
+# paredros
+
+Finds the outside standards tests that sit beside a repository, and reads and writes the counts
+they gave.
+
+The tests are in [merely-made/paredros](https://github.com/merely-made/paredros), which lists each
+suite with its upstream commit and licence in `suites.toml`. It holds about 200,000 files, so it is
+cloned beside the repositories that use it and is never a Cargo dependency. This crate has only the
+code that finds it.
+
+```rust,no_run
+let suites = paredros::Suites::beside(env!("CARGO_MANIFEST_DIR"))?;
+let rdf = suites.suite("rdf-tests")?;
+rdf.check("")?; // the files are the ones that Git and the list name
+println!("{} at {}, tree {}", rdf.folder().display(), rdf.commit(), rdf.tree()?);
+# Ok::<(), paredros::Error>(())
+```
+
+A missing copy is an error that names the command to get it. `PAREDROS_DIR` names another copy.
+
+`paredros::results` is the file `spec-results.toml` that merelyllc.com's list of standards reads:
+one row for each standard, engine and graphics driver, with the tests that pass, the tests whose
+result varies between runs, and the total.
+
+Versions 0.0.1 and 0.0.2 held the name for a game that is now `eponym`.

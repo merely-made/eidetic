@@ -1,0 +1,36 @@
+[package]
+rust-version = "1.97.1"
+name = "paredros"
+version = "0.1.0"
+repository = "https://github.com/merely-made/eidetic"
+description = "Finds the outside standards tests that sit beside a repository, and reads and writes the counts they gave"
+readme = "README.md"
+keywords = ["conformance", "wpt", "test262", "testing"]
+categories = ["development-tools::testing"]
+edition = "2024"
+license = "MPL-2.0"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+
+[lints]
+workspace = true
+
+[workspace]
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+unreachable_pub = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+all = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+missing_safety_doc = "warn"
+undocumented_unsafe_blocks = "warn"
+too_many_lines = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"

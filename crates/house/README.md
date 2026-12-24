@@ -21,7 +21,31 @@ house builds prune [--root DIR] [--cache-gb GB] [--total-gb GB] [--idle-mins MIN
 house remote --host HOST --floor-gb GB [--branch B] [--repo NAME] [--record PATH] [--interval SECS] [--ssh PROG] [--house PROG] -- COMMAND [ARGS]...
 house remote fetch --host HOST (--run ID | --latest --repo NAME) [--wait] [--record PATH] [--ssh PROG] [--house PROG]
 house remote tests LOG
+house suites list | path SUITE | state SUITE [--within FOLDER] | check [SUITE]... | refresh [SUITE]... [--to COMMIT]  (each with [--dir DIR])
 ```
+
+## suites
+
+Finds the outside standards tests in `paredros`, cloned beside the repository
+that this runs in, through the [paredros](../paredros) crate that the Rust tests
+use. `PAREDROS_DIR` or `--dir` names another copy. SUITE is a suite's `path` in
+`suites.toml`.
+
+- `list` prints each suite's path, upstream commit, date and name, and `path`
+  the folder of one.
+- `state` prints one JSON object for a script to record: `suite`, `folder`,
+  `commit` (upstream's), `date` and `tree` (the Git id of the suite's files,
+  which a change elsewhere in paredros does not move). It fails when files below
+  `--within` differ from what Git has.
+- `check` does that for whole suites, and wants each licence file in place.
+- `refresh` moves suites to upstream's newest commit, or to `--to`, with one
+  commit in paredros for each, and does not push. Without a name it takes every
+  suite that is not `held`. It wants a clean copy to start from, and says when a
+  licence file changed. In `suites.toml`, `only` lists the parts of upstream
+  that the copy holds, `make` names a script that makes the files from a
+  checkout of upstream (arguments: the checkout, the suite's folder, the
+  commit), `finish` one that runs after the files are in place (argument: the
+  commit), and `held` says why a refresh of everything leaves a suite alone.
 
 ## line-ceiling and decisions
 
