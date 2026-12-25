@@ -120,11 +120,22 @@ impl DataKeyring {
 
     pub fn install(&mut self, secret: GroupSecret) {
         let epoch = secret.id();
+        let age = (secret.timestamp(), epoch);
         let was_present = self.secrets.contains(&epoch);
         let current = std::mem::replace(&mut self.secrets, SecretBundle::init());
         self.secrets = SecretBundle::insert(current, secret);
         if !was_present && self.epoch_order_version == 1 {
-            self.installed_epochs.push(epoch);
+            // Two members can rotate without seeing each other, so an older secret can arrive last.
+            let at = self
+                .installed_epochs
+                .iter()
+                .rposition(|held| {
+                    self.secrets
+                        .get(held)
+                        .is_some_and(|held| (held.timestamp(), held.id()) < age)
+                })
+                .map_or(0, |before| before + 1);
+            self.installed_epochs.insert(at, epoch);
         }
     }
 
@@ -337,6 +348,30 @@ mod tests {
         assert_eq!(reopened.epochs_oldest_first(), alice.epochs_oldest_first());
         assert_eq!(reopened.open(&old).unwrap(), b"history");
         assert_eq!(reopened.open(&new).unwrap(), b"after removal");
+    }
+
+    #[test]
+    fn an_older_secret_arriving_last_takes_its_place_in_the_order() {
+        let rng = Rng::default();
+        let mut alice = DataKeyring::new();
+        let first = alice.rotate(&rng).unwrap();
+        let second = alice.rotate(&rng).unwrap();
+        let third = alice.rotate(&rng).unwrap();
+        let order = [first.id(), second.id(), third.id()];
+
+        for arrival in [
+            [&first, &third, &second],
+            [&third, &first, &second],
+            [&third, &second, &first],
+        ] {
+            let mut ring = DataKeyring::new();
+            for secret in arrival {
+                ring.install(secret.clone());
+            }
+            assert_eq!(ring.epochs_oldest_first(), Some(order.as_slice()));
+            let reopened = DataKeyring::from_bytes(&ring.to_bytes().unwrap()).unwrap();
+            assert_eq!(reopened.current_epoch(), Some(third.id()));
+        }
     }
 
     #[test]

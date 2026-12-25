@@ -505,3 +505,58 @@ fn a_retention_window_forgets_old_epochs_and_keeps_recent_ones_readable() {
     assert_eq!(alone.open(&sealed[2].1).unwrap(), [2]);
     assert!(alone.open(&sealed[1].1).is_err());
 }
+
+#[test]
+fn members_who_remove_different_people_at_once_settle_on_one_membership() {
+    let group = GroupSessionId([0x47; 32]);
+    let (mut sessions, bundles): (Vec<_>, Vec<_>) = (1u8..=4)
+        .map(|seed| GroupSession::new(group, &InMemoryProvider::from_seed([seed; 32])).unwrap())
+        .unzip();
+    register_all(&mut sessions.iter_mut().collect::<Vec<_>>(), &bundles);
+    let [alice, bob, charlie, dave] = &mut sessions[..] else {
+        unreachable!()
+    };
+    let ids = [alice, bob, charlie, dave].map(|session| session.member());
+    let [alice, bob, charlie, dave] = &mut sessions[..] else {
+        unreachable!()
+    };
+    let created = alice.create(&ids).unwrap();
+    for session in [&mut *bob, charlie, dave] {
+        let direct = created.direct_for(session.member());
+        session
+            .process(alice.personae_root(), &created.control, direct)
+            .unwrap();
+    }
+
+    let by_alice = alice.remove(ids[2]).unwrap();
+    let by_bob = bob.remove(ids[3]).unwrap();
+    alice
+        .process(bob.personae_root(), &by_bob.control, by_bob.direct_for(ids[0]))
+        .unwrap();
+    bob.process(
+        alice.personae_root(),
+        &by_alice.control,
+        by_alice.direct_for(ids[1]),
+    )
+    .unwrap();
+
+    let left = BTreeSet::from([ids[0], ids[1]]);
+    assert_eq!(alice.members().unwrap(), left);
+    assert_eq!(bob.members().unwrap(), left);
+    assert_eq!(alice.current_epoch(), bob.current_epoch());
+
+    // Each removal's own secret reached the person the other one removed. A rotation made after
+    // both are known does not.
+    let rotated = alice.update().unwrap();
+    bob.process(
+        alice.personae_root(),
+        &rotated.control,
+        rotated.direct_for(ids[1]),
+    )
+    .unwrap();
+    let sealed = alice.seal_random(b"after both removals").unwrap();
+    assert_eq!(bob.open(&sealed).unwrap(), b"after both removals");
+    assert!(rotated.direct_for(ids[2]).is_none() && rotated.direct_for(ids[3]).is_none());
+    assert!(!sessions[2].keyring.contains(&sealed.epoch));
+    assert!(!sessions[3].keyring.contains(&sealed.epoch));
+}
