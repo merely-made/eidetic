@@ -1,6 +1,8 @@
 #[cfg(test)]
 mod apply_tests;
 mod block;
+#[cfg(test)]
+mod derived_tests;
 mod dictionary;
 mod hash_index;
 mod index;
@@ -107,17 +109,23 @@ pub enum Place {
     Graph,
 }
 
+/// What a reader sees.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum View {
+    /// What is held.
     Live,
+    /// What is held, and what was withdrawn.
     History,
+    /// What is held, and what [`QuadIndex::derive`] added. The latter is not `held`.
+    Combined,
 }
 
 impl View {
+    /// Whether it shows a quad that was asserted or withdrawn with this.
     #[must_use]
     pub const fn admits(self, meta: &QuadMeta) -> bool {
         match self {
-            View::Live => meta.held,
+            View::Live | View::Combined => meta.held,
             View::History => true,
         }
     }

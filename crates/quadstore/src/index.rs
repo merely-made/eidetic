@@ -1,25 +1,36 @@
+mod builder;
 mod counts;
 #[cfg(test)]
 mod counts_tests;
+mod derived;
 mod estimate;
 #[cfg(test)]
 mod estimate_tests;
+mod found;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
-use crate::block::{Block, Change, Reader, Row};
-use crate::sorted::{Runs, Sorted, Span};
-use crate::sorting::{Sorting, Stop};
+use crate::block::{Change, Row};
+use crate::sorted::{Sorted, Span};
+use crate::sorting::each;
 use crate::{Graphs, Quad, QuadMeta, TermId, View};
 
+pub use builder::QuadIndexBuilder;
 pub use estimate::{Estimate, Terms};
+use found::Found;
 
-/// The columns of a row after the four ids: 1 if the row is withdrawn, the asserter, and the statement. A
-/// missing one is 0. Rows of one quad are therefore in the order of `QuadMeta::rank`.
-const WITHDRAWN: usize = 4;
+/// The columns of a row after the four ids: its state, the asserter, and the statement. A missing one is 0. Rows
+/// of one quad are therefore in the order of `QuadMeta::rank`.
+const STATE: usize = 4;
 const WIDTH: usize = 7;
-/// How many rows a builder keeps in one piece.
-const CHUNK: usize = 1 << 16;
+
+const HELD: u32 = 0;
+/// Such a row says no more, and its quad has no held row.
+const DERIVED: u32 = 1;
+const WITHDRAWN: u32 = 2;
+
+/// So many changes are worth another core.
+const MANY: usize = if cfg!(test) { 10 } else { 1_000 };
 
 /// Quads in every order that a pattern can need. The first letter is what they are sorted by first.
 #[derive(Clone, Copy, Debug)]
@@ -83,6 +94,16 @@ impl Order {
     }
 }
 
+impl View {
+    const fn shows(self, state: u32) -> bool {
+        match self {
+            Self::Live => state == HELD,
+            Self::History => state != DERIVED,
+            Self::Combined => state != WITHDRAWN,
+        }
+    }
+}
+
 impl Graphs {
     /// The graph to look for among the named ones.
     fn one(self) -> Option<TermId> {
@@ -99,7 +120,7 @@ fn row(quad: &Quad, meta: &QuadMeta) -> Row<WIDTH> {
         quad.predicate.as_u32(),
         quad.object.as_u32(),
         quad.graph.as_u32(),
-        u32::from(!meta.held),
+        if meta.held { HELD } else { WITHDRAWN },
         meta.asserter.map_or(0, TermId::as_u32),
         meta.statement.map_or(0, TermId::as_u32),
     ]
@@ -112,8 +133,10 @@ fn row(quad: &Quad, meta: &QuadMeta) -> Row<WIDTH> {
 pub struct QuadIndex {
     default: [Sorted<WIDTH>; DEFAULT_ORDERS],
     named: [Sorted<WIDTH>; ORDERS.len()],
-    /// Each named graph, with how many held rows it has, and how many rows.
-    graphs: Sorted<3>,
+    /// Each named graph, with how many rows of each state it has.
+    graphs: Sorted<4>,
+    /// How many derived rows there are.
+    derived: usize,
 }
 
 impl QuadIndex {
@@ -131,88 +154,112 @@ impl QuadIndex {
         withdrawn: impl IntoIterator<Item = (Quad, QuadMeta)>,
         removed: impl IntoIterator<Item = (Quad, QuadMeta)>,
     ) {
-        // Whether each row that is named was there, and whether it is in the end.
-        let mut touched: HashMap<Row<WIDTH>, (bool, bool)> = HashMap::new();
-        let mut set = |quad: Quad, meta: QuadMeta, there: bool| {
-            touched
-                .entry(row(&quad, &meta))
-                .and_modify(|known| known.1 = there)
-                .or_insert_with(|| (self.contains(&quad, &meta), there));
-        };
+        let mut named = Vec::new();
         for (quad, meta) in removed {
-            set(quad, meta, false);
+            named.push((row(&quad, &meta), false));
         }
         for (quad, meta) in asserted {
-            set(quad, meta, true);
+            if meta.held && self.derived != 0 {
+                named.push((derived::row(&quad), false));
+            }
+            named.push((row(&quad, &meta), true));
         }
         for (quad, meta) in withdrawn {
-            set(quad, QuadMeta { held: true, ..meta }, false);
-            set(
-                quad,
-                QuadMeta {
-                    held: false,
-                    ..meta
-                },
-                true,
-            );
+            named.push((row(&quad, &QuadMeta { held: true, ..meta }), false));
+            let held = false;
+            named.push((row(&quad, &QuadMeta { held, ..meta }), true));
         }
-        let changes = touched.into_iter().filter(|(_, (was, is))| was != is);
-        let (default, named): (Vec<_>, Vec<_>) = changes
-            .map(|(row, (_, is))| (row, is))
-            .partition(|(row, _)| row[3] == TermId::DEFAULT_GRAPH.as_u32());
-        self.count_graphs(&named);
+        self.set(named);
+    }
+
+    /// Puts each row in or takes it out. The last word on a row counts.
+    fn set(&mut self, mut named: Vec<Change<WIDTH>>) {
+        #[cfg(feature = "parallel")]
+        if named.len() > MANY {
+            use rayon::prelude::*;
+            named.par_sort_by_key(|(row, _)| *row);
+        }
+        named.sort_by_key(|(row, _)| *row);
+        named.dedup_by(|later, kept| {
+            let same = later.0 == kept.0;
+            kept.1 = if same { later.1 } else { kept.1 };
+            same
+        });
+        let is_default = |row: &Row<WIDTH>| row[3] == TermId::DEFAULT_GRAPH.as_u32();
+        let changes = each(named.chunks(MANY).collect(), |named: &[Change<WIDTH>]| {
+            let mut default = self.default[0].finder();
+            let mut others = self.named[0].finder();
+            let changes = named.iter().filter(|(row, there)| {
+                let finder = if is_default(row) {
+                    &mut default
+                } else {
+                    &mut others
+                };
+                finder.first(row).is_some() != *there
+            });
+            Some(changes.copied().collect::<Vec<_>>())
+        });
+        let changes = changes.expect("nothing stops it").into_iter().flatten();
+        let (default, named): (Vec<_>, Vec<_>) = changes.partition(|(row, _)| is_default(row));
+        let by = |there: bool| if there { 1 } else { -1 };
+        let states = named
+            .iter()
+            .map(|(row, there)| (row[3], row[STATE], by(*there)));
+        self.count_graphs(states);
+        for (row, there) in default.iter().chain(&named) {
+            if row[STATE] == DERIVED {
+                self.derived = self.derived.wrapping_add_signed(by(*there) as isize);
+            }
+        }
         change(&mut self.default, &default);
         change(&mut self.named, &named);
     }
 
-    fn count_graphs(&mut self, changes: &[Change<WIDTH>]) {
-        let mut counts: BTreeMap<u32, (i64, i64)> = BTreeMap::new();
-        for (row, there) in changes {
-            let by = if *there { 1 } else { -1 };
-            let (held, rows) = counts.entry(row[3]).or_default();
-            *held += by * i64::from(row[WITHDRAWN] == 0);
-            *rows += by;
+    /// Adds to how many rows of a state a graph has.
+    fn count_graphs(&mut self, changes: impl Iterator<Item = (u32, u32, i64)>) {
+        let mut counts: BTreeMap<u32, [i64; 3]> = BTreeMap::new();
+        for (graph, state, by) in changes {
+            counts.entry(graph).or_default()[state as usize] += by;
         }
         let mut changes = Vec::with_capacity(2 * counts.len());
-        for (graph, (held, rows)) in counts {
+        for (graph, counts) in counts {
             let old = self.graphs.rows(self.graphs.span(&[graph])).next();
-            let count = |old: u32, by: i64| {
-                u32::try_from(i64::from(old) + by).expect("a graph has 0 to u32::MAX rows")
-            };
-            let [_, old_held, old_rows] = old.unwrap_or([graph, 0, 0]);
-            let new = [graph, count(old_held, held), count(old_rows, rows)];
+            let mut new = old.unwrap_or([graph, 0, 0, 0]);
+            for (count, by) in new[1..].iter_mut().zip(counts) {
+                let sum = u32::try_from(i64::from(*count) + by);
+                *count = sum.expect("a graph has 0 to u32::MAX rows");
+            }
             if old == Some(new) {
                 continue;
             }
             changes.extend(old.map(|old| (old, false)));
-            changes.extend((new[2] != 0).then_some((new, true)));
+            changes.extend((new[1..] != [0; 3]).then_some((new, true)));
         }
         changes.sort_unstable();
         self.graphs.change(&changes);
     }
 
     fn list_graphs(&mut self) {
-        let mut graphs: Vec<[u32; 3]> = Vec::new();
-        let mut add = |graph: u32, withdrawn: u32, count: u32| {
+        let mut graphs: Vec<Row<4>> = Vec::new();
+        let mut add = |graph: u32, state: u32, count: u32| {
             if graphs.last().is_none_or(|last| last[0] != graph) {
-                graphs.push([graph, 0, 0]);
+                graphs.push([graph, 0, 0, 0]);
             }
-            let [_, held, rows] = graphs.last_mut().expect("there is one");
-            *held += if withdrawn == 0 { count } else { 0 };
-            *rows += count;
+            let last = graphs.last_mut().expect("there is one");
+            last[1 + state as usize] += count;
         };
         let rows = &self.named[Order::Gspo as usize];
         for (block, rows) in rows.runs(rows.span(&[])) {
-            if let (Some(graph), Some(withdrawn)) = (block.only(0), block.only(WITHDRAWN)) {
-                add(graph, withdrawn, rows.len() as u32);
+            if let (Some(graph), Some(state)) = (block.only(0), block.only(STATE)) {
+                add(graph, state, rows.len() as u32);
             } else {
-                block.rows().for_each(|row| add(row[0], row[WITHDRAWN], 1));
+                block.rows().for_each(|row| add(row[0], row[STATE], 1));
             }
         }
         self.graphs = Sorted::new(graphs.len(), |at| graphs[at]);
     }
 
-    /// The quads that fit, each once, with the first of its rows that the view admits. Those in the default
+    /// The quads that fit, each once, with the first of its rows that the view shows. Those in the default
     /// graph come last. Its `count` is fast, because it doesn't read each quad.
     pub fn pattern(
         &self,
@@ -232,7 +279,8 @@ impl QuadIndex {
         found
     }
 
-    /// How many rows `pattern` goes through. It counts a quad once for each of its rows, and withdrawn ones too.
+    /// How many rows `pattern` goes through. It counts a quad once for each of its rows, and withdrawn and derived
+    /// ones too.
     #[must_use]
     pub fn count(
         &self,
@@ -260,16 +308,17 @@ impl QuadIndex {
     pub fn graph_names(&self, view: View) -> impl Iterator<Item = TermId> {
         self.graphs
             .rows(self.graphs.span(&[]))
-            .filter(move |[_, held, _]| view == View::History || *held != 0)
+            .filter(move |counts| shows_some(view, counts))
             .map(|[graph, ..]| term(graph))
     }
 
     #[must_use]
     pub fn contains_graph(&self, graph: TermId, view: View) -> bool {
         let mut found = self.graphs.rows(self.graphs.span(&[graph.as_u32()]));
-        found.any(|[_, held, _]| view == View::History || held != 0)
+        found.any(|counts| shows_some(view, &counts))
     }
 
+    /// How many rows there are, whatever a view shows.
     #[must_use]
     pub fn len(&self) -> usize {
         self.default[0].len() + self.named[0].len()
@@ -294,25 +343,35 @@ impl QuadIndex {
     }
 }
 
+/// Whether a view shows a row of a graph with so many rows of each state.
+fn shows_some(view: View, counts: &Row<4>) -> bool {
+    let mut states = (HELD..).zip(&counts[1..]);
+    states.any(|(state, count)| *count != 0 && view.shows(state))
+}
+
 fn change(orders: &mut [Sorted<WIDTH>], changes: &[Change<WIDTH>]) {
     if changes.is_empty() {
         return;
     }
-    let one = |(order, sorted): (&Order, &mut Sorted<WIDTH>)| {
-        let mut changes: Vec<_> = changes
-            .iter()
-            .map(|(row, there)| (order.row(row), *there))
-            .collect();
-        changes.sort_unstable();
-        sorted.change(&changes);
+    let in_order = |order: Order| {
+        let changes = changes.iter().map(|(row, there)| (order.row(row), *there));
+        changes.collect::<Vec<_>>()
     };
     #[cfg(feature = "parallel")]
-    if changes.len() > 1_000 {
+    if changes.len() > MANY {
         use rayon::prelude::*;
-        ORDERS.par_iter().zip(orders).for_each(one);
+        ORDERS.par_iter().zip(orders).for_each(|(order, sorted)| {
+            let mut changes = in_order(*order);
+            changes.par_sort_unstable();
+            sorted.change_many(changes.len(), |at| changes[at]);
+        });
         return;
     }
-    ORDERS.iter().zip(orders).for_each(one);
+    for (order, sorted) in ORDERS.into_iter().zip(orders) {
+        let mut changes = in_order(order);
+        changes.sort_unstable();
+        sorted.change(&changes);
+    }
 }
 
 fn term(id: u32) -> TermId {
@@ -340,243 +399,4 @@ fn span_in(
     }
     let sorted = &orders[order as usize];
     (order, sorted, sorted.span(&prefix[..length]))
-}
-
-struct Found<'a> {
-    runs: Runs<'a, WIDTH>,
-    after: Option<Runs<'a, WIDTH>>,
-    block: Option<InBlock<'a>>,
-    last: [u32; 4],
-    places: [usize; 4],
-    view: View,
-}
-
-/// Whether every row of a block is held and says no more. Each is then the first of its quad.
-fn is_plain(block: &Block<WIDTH>) -> bool {
-    (WITHDRAWN..WIDTH).all(|column| block.only(column) == Some(0))
-}
-
-/// Where the reading is in a block.
-struct InBlock<'a> {
-    left: usize,
-    ids: Reader<'a, 4>,
-    /// Nothing if the block is plain.
-    more: Option<Reader<'a, 3>>,
-}
-
-impl<'a> Found<'a> {
-    fn new(orders: &'a [Sorted<WIDTH>], bound: [Option<TermId>; 4], view: View) -> Self {
-        let (order, sorted, span) = span(orders, bound);
-        Self {
-            runs: sorted.runs(span),
-            after: None,
-            block: None,
-            last: [0; 4],
-            places: order.places(),
-            view,
-        }
-    }
-
-    /// Goes to the next block that has something for the view.
-    fn advance(&mut self) -> Option<()> {
-        loop {
-            let Some((block, rows)) = self.runs.next() else {
-                self.runs = self.after.take()?;
-                continue;
-            };
-            if self.view == View::Live && block.only(WITHDRAWN) == Some(1) {
-                continue;
-            }
-            let plain = is_plain(block);
-            if plain {
-                // More rows of the last quad can follow in the next block.
-                self.last = block.read(rows.end - 1, self.places).next();
-            }
-            self.block = Some(InBlock {
-                left: rows.len(),
-                ids: block.read(rows.start, self.places),
-                more: (!plain)
-                    .then(|| block.read(rows.start, [WITHDRAWN, WITHDRAWN + 1, WITHDRAWN + 2])),
-            });
-            return Some(());
-        }
-    }
-}
-
-impl Iterator for Found<'_> {
-    type Item = (Quad, QuadMeta);
-
-    #[inline]
-    fn next(&mut self) -> Option<(Quad, QuadMeta)> {
-        loop {
-            let Some(block) = self.block.as_mut().filter(|block| block.left != 0) else {
-                self.advance()?;
-                continue;
-            };
-            block.left -= 1;
-            let ids = block.ids.next();
-            let mut meta = QuadMeta::HELD;
-            if let Some(more) = &mut block.more {
-                let [withdrawn, asserter, statement] = more.next();
-                if ids == self.last || (withdrawn != 0 && self.view == View::Live) {
-                    continue;
-                }
-                self.last = ids;
-                meta = QuadMeta {
-                    held: withdrawn == 0,
-                    asserter: TermId::from_u32(asserter),
-                    statement: TermId::from_u32(statement),
-                };
-            }
-            let [subject, predicate, object, graph] = ids.map(term);
-            let quad = Quad {
-                subject,
-                predicate,
-                object,
-                graph,
-            };
-            return Some((quad, meta));
-        }
-    }
-
-    /// Reads one row of a plain block, and every row of the others.
-    fn count(mut self) -> usize {
-        let mut quads = 0;
-        while self.next().is_some() {
-            quads += 1;
-            if let Some(InBlock {
-                left, more: None, ..
-            }) = &mut self.block
-            {
-                quads += std::mem::take(left);
-            }
-        }
-        quads
-    }
-}
-
-/// Collects rows for a new index.
-#[derive(Debug, Default)]
-pub struct QuadIndexBuilder {
-    /// The held rows that have neither asserter nor statement: in the default graph, and in the others.
-    default: Chunks<3>,
-    named: Chunks<4>,
-    /// All others.
-    more: Chunks<WIDTH>,
-}
-
-/// Grows without a copy of everything.
-#[derive(Debug, Default)]
-struct Chunks<const N: usize>(Vec<Vec<[u32; N]>>);
-
-impl<const N: usize> Chunks<N> {
-    fn push(&mut self, row: [u32; N]) {
-        match self.0.last_mut() {
-            Some(last) if last.len() < CHUNK => last.push(row),
-            _ => self.0.push(vec![row]),
-        }
-    }
-
-    fn len(&self) -> usize {
-        self.0.iter().map(Vec::len).sum()
-    }
-
-    fn take(self) -> impl Iterator<Item = [u32; N]> {
-        self.0.into_iter().flatten()
-    }
-
-    fn sorting(self) -> Sorting<N> {
-        let mut rows = Vec::with_capacity(self.len());
-        self.0.into_iter().for_each(|chunk| rows.extend(chunk));
-        Sorting::new(rows)
-    }
-}
-
-impl QuadIndexBuilder {
-    pub fn push(&mut self, quad: &Quad, meta: &QuadMeta) {
-        let row = row(quad, meta);
-        let [subject, predicate, object, graph, more @ ..] = row;
-        if more != [0; 3] {
-            self.more.push(row);
-        } else if quad.graph.is_default_graph() {
-            self.default.push([subject, predicate, object]);
-        } else {
-            self.named.push([subject, predicate, object, graph]);
-        }
-    }
-
-    /// How many rows there are, counting a repeated one each time.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.default.len() + self.named.len() + self.more.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    #[must_use]
-    #[expect(clippy::missing_panics_doc, reason = "nothing stops it")]
-    pub fn finish(self) -> QuadIndex {
-        self.finish_unless(&|| false).expect("nothing stops it")
-    }
-
-    /// Gives up soon after `stop` says so. It is asked every few milliseconds, with the feature `parallel` by
-    /// several threads.
-    pub fn finish_unless(self, stop: &(dyn Fn() -> bool + Sync)) -> Option<QuadIndex> {
-        let mut index = QuadIndex::default();
-        let default_graph = TermId::DEFAULT_GRAPH.as_u32();
-        let (mut more, mut more_named): (Vec<_>, Vec<_>) =
-            self.more.take().partition(|row| row[3] == default_graph);
-        let full = |[a, b, c, d]: [u32; 4]| [a, b, c, d, 0, 0, 0];
-        if more.is_empty() {
-            let full = |[a, b, c]: [u32; 3]| full([a, b, c, default_graph]);
-            fill(&mut index.default, self.default.sorting(), full, stop)?;
-        } else {
-            more.extend(
-                self.default
-                    .take()
-                    .map(|[a, b, c]| full([a, b, c, default_graph])),
-            );
-            fill(&mut index.default, Sorting::new(more), |row| row, stop)?;
-        }
-        if more_named.is_empty() {
-            fill(&mut index.named, self.named.sorting(), full, stop)?;
-        } else {
-            more_named.extend(self.named.take().map(full));
-            fill(&mut index.named, Sorting::new(more_named), |row| row, stop)?;
-        }
-        index.list_graphs();
-        Some(index)
-    }
-}
-
-/// Sorts rows into each order. `full` adds the columns that they leave out because all have the same there.
-fn fill<const N: usize>(
-    orders: &mut [Sorted<WIDTH>],
-    mut rows: Sorting<N>,
-    full: impl Fn([u32; N]) -> Row<WIDTH> + Sync,
-    stop: Stop<'_>,
-) -> Option<()> {
-    // Each order comes from the one before it, sorted by one or two columns more.
-    let steps = [
-        (Order::Spog, N),
-        (Order::Ospg, 1),
-        (Order::Posg, 1),
-        (Order::Gpos, 1),
-        (Order::Gspo, 2),
-        (Order::Gosp, 2),
-    ];
-    for (order, new) in steps.into_iter().take(orders.len()) {
-        let columns = order.columns().into_iter().chain(4..WIDTH);
-        let columns: Vec<_> = columns.filter(|&column| column < N).collect();
-        rows.by(&columns, N - new, stop)?;
-        if new == N {
-            rows.rows.dedup();
-        }
-        let row = |at: usize| order.row(&full(rows.rows[at]));
-        orders[order as usize] = Sorted::new_unless(rows.rows.len(), row, stop)?;
-    }
-    Some(())
 }

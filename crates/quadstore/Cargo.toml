@@ -1,9 +1,9 @@
 [package]
 rust-version = "1.97.1"
 name = "quadstore"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
-description = "A quad index over dense term ids, sorted for every pattern and packed in small blocks, with cheap copies, in-place edits, and live and history views. No dependencies by default."
+description = "A quad index over dense term ids, sorted for every pattern and packed in small blocks, with cheap copies, in-place edits, derived quads, and live and history views. No dependencies by default."
 repository = "https://github.com/merely-made/eidetic"
 keywords = [
     "rdf",

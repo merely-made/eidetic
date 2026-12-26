@@ -1,7 +1,8 @@
 use std::collections::VecDeque;
 use std::ops::Range;
 
-use super::{ORDERS, QuadIndex, WIDTH, WITHDRAWN, is_plain, span_in, term};
+use super::found::Shown;
+use super::{ORDERS, QuadIndex, STATE, WIDTH, span_in, term};
 use crate::block::Block;
 use crate::sorted::Runs;
 use crate::{Graphs, Place, TermId, View};
@@ -55,10 +56,13 @@ struct Counts<'a> {
 
 impl Counts<'_> {
     fn read(&mut self, block: &Block<WIDTH>, rows: Range<usize>) {
-        if self.view == View::Live && block.only(WITHDRAWN) == Some(1) {
+        let shown = Shown::of(block, self.view);
+        if shown == Shown::None {
             return;
         }
-        if is_plain(block) {
+        if shown == Shown::ByState && self.view == View::Combined
+            || matches!(shown, Shown::All { .. })
+        {
             self.last = block.read(rows.end - 1, [0, 1, 2, 3]).next();
             if let Some(id) = block.only(self.column) {
                 self.add(id, rows.len());
@@ -71,11 +75,11 @@ impl Counts<'_> {
             }
             return;
         }
-        let mut reader = block.read(rows.start, [0, 1, 2, 3, WITHDRAWN]);
+        let mut reader = block.read(rows.start, [0, 1, 2, 3, STATE]);
         for _ in rows {
-            let [a, b, c, d, withdrawn] = reader.next();
+            let [a, b, c, d, state] = reader.next();
             let ids = [a, b, c, d];
-            if ids == self.last || (withdrawn != 0 && self.view == View::Live) {
+            if ids == self.last || !self.view.shows(state) {
                 continue;
             }
             self.last = ids;

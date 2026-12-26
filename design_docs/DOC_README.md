@@ -37,7 +37,7 @@ Canonical migration and current receipts: `mere/design_docs/mere_docs/implementa
 - [2026-07-08_chartulary_g0](eidetic_docs/technical_architecture/2026-07-08_chartulary_g0.md): G0 of the generic graph substrate: the generic graph, capability traits, default payloads and two-ring taxonomy.
 - [2026-07-08_chartulary_g1](eidetic_docs/technical_architecture/2026-07-08_chartulary_g1.md): G1: the edit spine, an event-sourced graph where mutations are logged edits and replay rebuilds the graph.
 - [2026-07-08_chartulary_g2](eidetic_docs/technical_architecture/2026-07-08_chartulary_g2.md): G2: fork and lineage, self-contained graph forks and per-node derivation records.
-- [2026-11-09_chartulary_g3_quads](eidetic_docs/technical_architecture/2026-11-09_chartulary_g3_quads.md): G3, now the crate `quadstore`: a quad index over dense term ids, sorted for every pattern and packed in small blocks (0.2.0, 2026-12-23), with cheap copies, in-place edits, and live and history views; P1 of Mere's quad index plan.
+- [2026-11-09_chartulary_g3_quads](eidetic_docs/technical_architecture/2026-11-09_chartulary_g3_quads.md): G3, now the crate `quadstore`: a quad index over dense term ids, sorted for every pattern and packed in small blocks (0.3.0, 2026-12-26), with cheap copies, in-place edits, derived quads, and live and history views; P1 of Mere's quad index plan.
 
 ## Evidence archive
 

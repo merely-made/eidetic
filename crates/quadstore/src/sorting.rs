@@ -112,10 +112,9 @@ pub(crate) fn each<T: Send, R: Send>(
     work: impl Fn(T) -> Option<R> + Sync + Send,
 ) -> Option<Vec<R>> {
     #[cfg(feature = "parallel")]
-    {
+    if items.len() > 1 {
         use rayon::prelude::*;
-        items.into_par_iter().map(work).collect()
+        return items.into_par_iter().map(work).collect();
     }
-    #[cfg(not(feature = "parallel"))]
     items.into_iter().map(work).collect()
 }

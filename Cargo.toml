@@ -50,7 +50,7 @@ version = ">=0.1.1"
 path = "crates/hodograph"
 
 [workspace.dependencies.quadstore]
-version = ">=0.2.0"
+version = ">=0.3.0"
 path = "crates/quadstore"
 
 [workspace.dependencies.fieldbook]

@@ -86,6 +86,15 @@ impl<const W: usize> Block<W> {
         (self.bits[column] == 0).then_some(self.lowest[column])
     }
 
+    /// No less than each value of a column.
+    pub(crate) fn at_most(&self, column: usize) -> u32 {
+        self.lowest[column].saturating_add(mask(self.bits[column].into()) as u32)
+    }
+
+    pub(crate) fn can_have(&self, column: usize, value: u32) -> bool {
+        (self.lowest[column]..=self.at_most(column)).contains(&value)
+    }
+
     pub(crate) fn row(&self, at: usize) -> Row<W> {
         self.read(at, std::array::from_fn(|column| column)).next()
     }
@@ -115,7 +124,7 @@ impl<const W: usize> Block<W> {
     }
 
     /// How the row at `at` compares with `prefix`, as far as that goes.
-    fn compare(&self, at: usize, prefix: &[u32]) -> Ordering {
+    pub(crate) fn compare(&self, at: usize, prefix: &[u32]) -> Ordering {
         let bit = at * self.row_bits();
         let values = prefix.iter().enumerate();
         values
@@ -229,7 +238,7 @@ impl Column {
 }
 
 /// The first number from `low` up to `high` that is not `before` what is looked for.
-fn first_not(mut low: usize, mut high: usize, before: impl Fn(usize) -> bool) -> usize {
+pub(crate) fn first_not(mut low: usize, mut high: usize, before: impl Fn(usize) -> bool) -> usize {
     while low < high {
         let middle = low.midpoint(high);
         if before(middle) {

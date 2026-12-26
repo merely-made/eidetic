@@ -184,4 +184,23 @@ fn main() {
         "reads after apply: point {point:.5} ms, bound predicate {scan:.3} ms; {} bytes",
         index.memory_bytes()
     );
+
+    let derived = (0..8 * nodes).map(|k| Quad {
+        subject: node(k % nodes),
+        predicate: predicate(nodes, k / nodes),
+        object: node(k / 8),
+        graph: graph(nodes, k),
+    });
+    let held = index.len();
+    let t = Instant::now();
+    index.derive(derived, []);
+    println!(
+        "derive {} rows: {:.1} ms, {} bytes",
+        index.len() - held,
+        t.elapsed().as_secs_f64() * 1e3,
+        index.memory_bytes()
+    );
+    let t = Instant::now();
+    index.clear_derived();
+    println!("take them back: {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
 }

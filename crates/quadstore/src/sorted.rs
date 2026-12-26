@@ -1,5 +1,7 @@
 //! Rows of numbers in order, in small packed blocks.
 
+mod many;
+
 use std::cmp::Ordering;
 use std::mem::size_of;
 use std::ops::Range;

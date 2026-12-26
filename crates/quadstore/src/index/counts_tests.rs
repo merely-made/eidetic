@@ -77,3 +77,21 @@ fn counts_are_those_of_the_quads() {
     let counts = empty.counts(None, None, None, Graphs::Named, Place::Graph, View::Live);
     assert_eq!(counts.map(Iterator::count), Some(0));
 }
+
+/// Its held row can end a block, and a withdrawn one begin the next.
+#[test]
+fn a_quad_with_rows_in_two_blocks_is_counted_once() {
+    let at = |raw| Quad::in_default_graph(id(raw), id(7), id(9));
+    let gone = QuadMeta {
+        held: false,
+        ..QuadMeta::HELD
+    };
+    let default = Graphs::One(TermId::DEFAULT_GRAPH);
+    for edge in 254..=258 {
+        let held = (1..=600).map(|raw| (at(raw), QuadMeta::HELD));
+        let index = QuadIndex::build(held.chain([(at(edge), gone)]));
+        assert_eq!(counted(&index, &at(edge), default, View::History), 10);
+        let all = index.counts(None, None, None, default, Place::Predicate, View::History);
+        assert!(all.unwrap().eq([(id(7), 600)]), "{edge}");
+    }
+}

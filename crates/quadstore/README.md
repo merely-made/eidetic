@@ -18,17 +18,21 @@ crate never learns what a term is.
   without reading them all.
 - The `count` of a pattern's quads and `QuadIndex::counts`, which lists the
   different terms in one place with how many quads have each, skip through the
-  blocks. They read rows one by one only where some are withdrawn or say more.
+  blocks. They read rows one by one only where some are not in the view or say
+  more.
 - `QuadIndexBuilder` collects rows for a new index and can be stopped while it
   sorts them.
-- One index, two views: `View::Live` reads held rows, `View::History` reads all.
+- `QuadIndex::derive` adds quads that follow from the held ones, and takes them
+  back. They are in the same orders, and a quad that is held is not added.
+- One index, three views: `View::Live` reads what is held, `View::History` also
+  what was withdrawn, and `View::Combined` what is held and what was derived.
 - `QuadMeta` carries `held`, and an optional asserter and statement.
 - `Dictionary` keeps each term once and numbers it. Whoever keeps the terms in
   a form of their own, as Mere's engine does, takes `HashIndex` for that.
 
 Mere's engine implements its SPARQL evaluator's dataset seam over this index.
 `periplus::rdf::Term` works as a term as well. `examples/quads_apply.rs` times
-building, reading and editing (`cargo run --release -p quadstore --example
+building, reading, editing and deriving (`cargo run --release -p quadstore --example
 quads_apply`).
 
 No dependencies by default. The feature `parallel` sorts and packs on every core
