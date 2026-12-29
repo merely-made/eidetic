@@ -97,6 +97,38 @@ pub trait Owner<R> {
     fn submit(&mut self, request: &R) -> Outcome<Self::Receipt, Self::Failure>;
 }
 
+/// Dispatch ordered targets through a router (use an enum for mixed
+/// domains). Return one result per input, including preflight failures.
+/// An owner, not the router, defines the unit of atomicity.
+pub fn dispatch<R, O: Owner<R>>(
+    router: &mut O,
+    requests: &[R],
+) -> Vec<Outcome<O::Receipt, O::Failure>> {
+    let mut refused = false;
+    let mut results: Vec<_> = requests
+        .iter()
+        .map(|request| match router.check(request) {
+            Ok(()) => Outcome::Unattempted,
+            Err(reason) => {
+                refused = true;
+                reason.into()
+            }
+        })
+        .collect();
+    if !refused {
+        for (request, slot) in requests.iter().zip(&mut results) {
+            *slot = router.submit(request);
+            if matches!(
+                slot,
+                Outcome::Stale | Outcome::Refused(_) | Outcome::Unattempted
+            ) {
+                break;
+            }
+        }
+    }
+    results
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Rejection<F> {
     Stale,

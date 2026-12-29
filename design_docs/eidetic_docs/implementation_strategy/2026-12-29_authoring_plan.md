@@ -27,6 +27,26 @@ remain authoritative.
 
   Links: area The stack · draws on authoring D1 · plans authoring · summary Only disclose the material granted to this invocation.
 
+- **D5. Compound commands (Mark, 2026-12-29).** Applies D1.
+  “Check all known targets before submitting, stop on the first rejection and show each applied, failed or unattempted result. (Recommended)”
+
+  Links: area The stack · draws on authoring D1 · plans authoring · summary Preflight all owners and report any partial completion.
+
+- **D6. Identity through edits (Mark, 2026-12-29).** Refines D3.
+  “Keep identity through explicit same-document moves; copying or transferring to another document creates a derived identity. A complete replacement needs explicit continuity evidence. (Recommended)”
+
+  Links: area The stack · draws on authoring D3 · plans authoring · summary Moves preserve identity; copies derive, replacement needs evidence.
+
+- **D7. Guest addressing (Mark, 2026-12-29).** Refines D4.
+  “Give new components invocation-local handles and relative coordinates. Only the host resolves real documents, revisions and durable IDs. (Recommended)”
+
+  Links: area The stack · draws on authoring D4 · plans authoring · summary Resolve guest handles against a single granted invocation.
+
+- **D8. Contract distribution (Mark, 2026-12-29).** Applies D1.
+  “A separately versioned authoring WIT package distributed by Graphshell, with typed domain interfaces; keep the host-neutral Rust contract in Eidetic. (Recommended)”
+
+  Links: area The stack · draws on authoring D1, graphshell:wasm-components D5 · plans authoring · summary Independent WIT version distributed by Graphshell.
+
 ## Phases and done-conditions
 
 **Owner boundary.** The host binds request, author, schema, owner, target
@@ -69,3 +89,8 @@ refusal, including stale authorizations and attempts to escape a grant.
 - 2026-12-29. Added the typed owner request and outcomes. A committed
   text edit checks its installed after image. Refresh maps across an
   unbroken sequence of these edits; a caret tied with a change refuses.
+- 2026-12-29. Implemented ordered dispatch with all-target preflight,
+  one-shot relative text grants and transfer tracking. A refresh checks
+  the read range of a copy too, even though that range is not written.
+  Owners provide persistent IDs and edition keys; a session stamp alone
+  cannot name an edition after reopening.

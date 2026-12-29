@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::{fmt, sync::Arc};
 
 pub mod authoring;
+pub mod grant;
+pub mod parts;
 mod refresh;
 pub use refresh::{CommittedEdit, RefreshError};
 
@@ -88,6 +90,7 @@ pub struct Proposal {
     edits: Vec<TextEdit>,
     preview: String,
     ranges: Vec<ChangedRange>,
+    transfers: Vec<parts::Transfer>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,6 +173,7 @@ impl Proposal {
             edits,
             preview,
             ranges,
+            transfers: vec![],
         })
     }
 

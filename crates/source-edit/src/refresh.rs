@@ -8,6 +8,7 @@ pub struct CommittedEdit {
     before: SourceSnapshot,
     after: SourceSnapshot,
     ranges: Vec<ChangedRange>,
+    pub(crate) transfers: Vec<crate::parts::Transfer>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +37,7 @@ impl Proposal {
             before: self.base.clone(),
             after,
             ranges: self.ranges.clone(),
+            transfers: self.transfers.clone(),
         })
     }
 
@@ -51,8 +53,14 @@ impl Proposal {
     ) -> Result<Self, RefreshError> {
         let mut base = &self.base;
         let mut edits = self.edits.clone();
+        let mut transfers = self.transfers.clone();
         for step in history {
             step.before.check(base.stamp(), base.source())?;
+            for transfer in &mut transfers {
+                transfer.source = step.map_untouched(transfer.source.clone())?;
+                let point = transfer.destination;
+                transfer.destination = step.map_untouched(point..point)?.start;
+            }
             for TextEdit { start, end, .. } in &mut edits {
                 let mapped = step.map_untouched(*start..*end)?;
                 *start = mapped.start;
@@ -61,11 +69,19 @@ impl Proposal {
             base = &step.after;
         }
         current.check(base.stamp(), base.source())?;
-        Ok(current.propose(edits)?)
+        let mut proposal = current.propose(edits)?;
+        proposal.transfers = transfers;
+        Ok(proposal)
     }
 }
 
 impl CommittedEdit {
+    pub(crate) fn inserted_at(&self, destination: usize) -> Option<usize> {
+        self.ranges
+            .iter()
+            .find(|r| r.base_start == destination && r.base_end == destination)
+            .map(|r| r.result_start)
+    }
     pub fn before(&self) -> &SourceSnapshot {
         &self.before
     }

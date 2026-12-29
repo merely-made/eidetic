@@ -1,6 +1,7 @@
 use super::*;
 
 mod authoring;
+mod grants;
 mod refresh;
 
 fn stamp() -> SourceStamp {
