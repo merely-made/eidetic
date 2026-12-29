@@ -20,7 +20,8 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
             group,
             writer,
             stable_author,
-            attestation,
+            attestation: Some(attestation),
+            check: None,
             limits: GroupKeyLimits::default(),
         })
     }
@@ -54,6 +55,7 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
             GroupKeyPolicy {
                 group: self.group,
                 limits: self.limits,
+                check: self.check.clone(),
             },
         )
     }
@@ -82,7 +84,7 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
     pub(super) fn build_operation(
         &self,
         dispatch: &GroupSessionDispatch,
-        author_attestation: DerivedKeyAttestation,
+        author_attestation: Option<DerivedKeyAttestation>,
         parents: Vec<[u8; 32]>,
         seq_num: u32,
         backlink: Option<[u8; 32]>,
@@ -106,6 +108,7 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
             GroupKeyExt {
                 group: self.group.0,
                 parents,
+                persona: self.writer.persona(),
             },
         )?;
         Ok(Operation {
@@ -139,6 +142,7 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
             });
         }
         let mut working_session = session.try_clone()?;
+        let waiting = listed::reconsider(&self.processor()).await?;
         let operations = load_operations(&self.store, self.group).await?;
         let entries = causal_entries(&operations);
         let causal = causal_projection(&entries)?;
@@ -152,6 +156,7 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
             .collect();
         let member = working_session.member();
         let mut drain = GroupKeyDrain::default();
+        drain.pending.extend(waiting);
         let mut blocked = BTreeSet::new();
         let mut marks = Vec::new();
         for index in causal.order {
@@ -170,7 +175,12 @@ impl<B: Backend + Clone> GroupKeyLane<B> {
                 drain.pending.push(entry.operation);
                 continue;
             }
-            let frame = match open_record(&operations[index], self.group, &self.limits) {
+            let frame = match open_record(&operations[index], self.group, &self.limits, self.check.as_ref()) {
+                Err(reject) if reject.code == listed::WAIT => {
+                    blocked.insert(entry.operation);
+                    drain.pending.push(entry.operation);
+                    continue;
+                }
                 Err(reject) => SettledFrame::Refused(reject.to_string()),
                 Ok((root, dispatch)) => {
                     match working_session.process_frame(

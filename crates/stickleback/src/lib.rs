@@ -54,6 +54,7 @@ pub use group_crypto::{
 pub use group_lane::{
     AppliedGroupFrame, GROUP_KEY_LANE, GroupKeyAdmission, GroupKeyDrain, GroupKeyExt, GroupKeyLane,
     GroupKeyLaneError, GroupKeyLimits, GroupKeyReceiver, GroupKeySession, RefusedGroupFrame,
+    PlaceWriterCheck, PlaceWriterStatus,
     group_key_sync_topic,
 };
 pub use group_session::{

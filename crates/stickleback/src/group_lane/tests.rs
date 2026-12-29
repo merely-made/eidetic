@@ -323,16 +323,51 @@ fn failed_persist_can_retry_same_live_session_before_settling() {
 }
 
 #[test]
+fn missing_machine_proof_waits_outside_the_log_then_removal_blocks_the_next_rotation() {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    let mut f = caught_up();
+    let seed = identity::Ed25519Keypair::from_seed([0x57; 32]);
+    let author = seed.public_key().to_bytes();
+    let named = f.a.lane.stable_author();
+    let writer = Writer::elsewhere(author, named, move |bytes| Ok(seed.sign(bytes).to_bytes()));
+    let enabled = Arc::new(AtomicU8::new(0));
+    let flag = enabled.clone();
+    let check = PlaceWriterCheck::new(move |group, persona, signer, _| {
+        assert_eq!((group, persona, signer), (GROUP.0, named, author));
+        match flag.load(Ordering::Relaxed) {
+            0 => PlaceWriterStatus::AwaitingDocuments,
+            1 => PlaceWriterStatus::Accepted,
+            _ => PlaceWriterStatus::Refused,
+        }
+    });
+    let sender = GroupKeyLane::for_listed(f.a.backend.clone(), GROUP, writer,
+        PlaceWriterCheck::new(|_, _, _, _| PlaceWriterStatus::Accepted)).unwrap();
+    let recipient = Writer::elsewhere([0x20; 32], f.b.lane.stable_author(), |_| Err("read only".into()));
+    f.b.lane = GroupKeyLane::for_listed(f.b.backend.clone(), GROUP, recipient, check).unwrap();
+    let update = f.a.session.update().unwrap();
+    let first = block_on(sender.author_dispatch(&update)).unwrap();
+    assert_eq!(block_on(f.b.lane.accept(&first)).unwrap(), GroupKeyAdmission::Parked);
+    assert!(!block_on(load_operations(&f.b.lane.store, GROUP)).unwrap().iter().any(|op| op.hash == first.hash));
+    assert!(f.b.drain().pending.contains(first.hash.as_bytes()));
+    enabled.store(1, Ordering::Relaxed);
+    assert_eq!(f.b.drain().applied.len(), 1);
+    enabled.store(2, Ordering::Relaxed);
+    let second = block_on(sender.author_dispatch(&f.a.session.update().unwrap())).unwrap();
+    assert!(block_on(f.b.lane.accept(&second)).is_err());
+    assert!(f.b.drain().pending.is_empty());
+}
+
+#[test]
 fn a_record_whose_author_attestation_does_not_verify_is_refused() {
     let mut f = caught_up();
     let (removal, _) = remove_and_rotate(&mut f);
-    let (_, dispatch) = open_record(&removal, GROUP, &GroupKeyLimits::default()).unwrap();
+    let (_, dispatch) = open_record(&removal, GROUP, &GroupKeyLimits::default(), None).unwrap();
     let (mallory, _) = Member::new(0xd4);
     let other_group = mallory
         .identity
         .attest_derived_key(&group_key_writer_salt(GroupSessionId([0x99; 32])))
         .unwrap();
-    let borrowed = f.a.lane.attestation.clone();
+    let borrowed = f.a.lane.attestation.clone().unwrap();
 
     for (attestation, code) in [
         (other_group, "invalid-writer-attestation"),
@@ -340,7 +375,7 @@ fn a_record_whose_author_attestation_does_not_verify_is_refused() {
     ] {
         let forged = mallory
             .lane
-            .build_operation(&dispatch, attestation, Vec::new(), 0, None)
+            .build_operation(&dispatch, Some(attestation), Vec::new(), 0, None)
             .unwrap();
         let refusal = block_on(f.b.lane.accept(&forged)).unwrap_err();
         assert!(

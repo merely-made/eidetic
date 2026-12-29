@@ -64,6 +64,8 @@ const GROUP_KEY_TOPIC_DOMAIN: &[u8] = b"stickleback/group-key-topic/v1/";
 pub struct GroupKeyExt {
     pub group: [u8; 32],
     pub parents: Vec<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persona: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,7 +157,8 @@ struct GroupKeyRecord {
     #[serde(with = "serde_bytes")]
     control: Vec<u8>,
     direct: Vec<ByteBuf>,
-    author_attestation: DerivedKeyAttestation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    author_attestation: Option<DerivedKeyAttestation>,
 }
 
 #[derive(Serialize)]
@@ -193,6 +196,7 @@ fn wire(error: impl fmt::Display) -> GroupKeyLaneError {
 struct GroupKeyPolicy {
     group: GroupSessionId,
     limits: GroupKeyLimits,
+    check: Option<PlaceWriterCheck>,
 }
 
 impl OperationPolicy<GroupKeyExt> for GroupKeyPolicy {
@@ -211,7 +215,7 @@ impl OperationPolicy<GroupKeyExt> for GroupKeyPolicy {
             self.limits.causal,
         )
         .map_err(|error| Reject::new("invalid-group-key-causality", error.to_string()))?;
-        open_record(operation, self.group, &self.limits)?;
+        open_record(operation, self.group, &self.limits, self.check.as_ref())?;
         Ok(Admission::keep(StoreTarget::new(
             Topic::from(group_key_sync_topic(self.group)),
             GROUP_KEY_LOG,
@@ -223,6 +227,7 @@ fn open_record(
     operation: &Operation<GroupKeyExt>,
     group: GroupSessionId,
     limits: &GroupKeyLimits,
+    check: Option<&PlaceWriterCheck>,
 ) -> Result<([u8; 32], GroupSessionDispatch), Reject> {
     let invalid = |detail: String| Reject::new("invalid-group-key-record", detail);
     let body = operation
@@ -234,12 +239,11 @@ fn open_record(
     if record.version != GROUP_KEY_RECORD_VERSION {
         return Err(invalid(format!("unsupported version {}", record.version)));
     }
-    let root = stable_writer_subject(
-        *operation.header.verifying_key.as_bytes(),
-        Some(&record.author_attestation),
-        &group_key_writer_salt(group),
-    )
-    .map_err(|error| Reject::new(error.code(), error.to_string()))?;
+    let header = Header::<GroupKeyExt>::decode(&operation.header.encode())
+        .map_err(|e| invalid(e.to_string()))?;
+    if header.extensions != operation.header.extensions || header.extensions.group != group.0 {
+        return Err(invalid("group metadata differs from the signed header".into()));
+    }
     if record.direct.len() > limits.max_direct_frames {
         return Err(invalid(format!(
             "{} direct frames; maximum is {}",
@@ -267,6 +271,18 @@ fn open_record(
         }
         direct.push(frame);
     }
+    let author = *header.verifying_key.as_bytes();
+    let root = match (header.extensions.persona, &record.author_attestation) {
+        (Some(persona), None) => {
+            let check = check.ok_or_else(|| invalid("missing place directory".into()))?;
+            check.verify(group.0, persona, author, *operation.hash.as_bytes())?;
+            persona
+        }
+        (None, Some(proof)) =>
+            stable_writer_subject(author, Some(proof), &group_key_writer_salt(group))
+                .map_err(|error| Reject::new(error.code(), error.to_string()))?,
+        _ => return Err(invalid("expected exactly one group writer proof".into())),
+    };
     Ok((root, GroupSessionDispatch { control, direct }))
 }
 
@@ -382,7 +398,8 @@ pub struct GroupKeyLane<B: Backend + Clone> {
     group: GroupSessionId,
     writer: Writer,
     stable_author: [u8; 32],
-    attestation: DerivedKeyAttestation,
+    attestation: Option<DerivedKeyAttestation>,
+    check: Option<PlaceWriterCheck>,
     limits: GroupKeyLimits,
 }
 
@@ -396,7 +413,15 @@ impl<B: Backend + Clone> GroupKeyReceiver<B> {
         &self,
         operation: &Operation<GroupKeyExt>,
     ) -> Result<GroupKeyAdmission, GroupKeyLaneError> {
-        accept_operation(&self.processor, operation).await
+        match accept_operation(&self.processor, operation).await {
+            Err(GroupKeyLaneError::Process(ProcessError::Rejected(reason)))
+                if reason.code == listed::WAIT =>
+            {
+                listed::hold(&self.processor, operation).await?;
+                Ok(GroupKeyAdmission::Parked)
+            }
+            outcome => outcome,
+        }
     }
 }
 
@@ -406,3 +431,6 @@ mod tests;
 
 #[path = "group_lane/operations.rs"]
 mod operations;
+#[path = "group_lane/listed.rs"]
+mod listed;
+pub use listed::{PlaceWriterCheck, PlaceWriterStatus};
