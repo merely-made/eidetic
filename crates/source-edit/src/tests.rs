@@ -1,5 +1,8 @@
 use super::*;
 
+mod authoring;
+mod refresh;
+
 fn stamp() -> SourceStamp {
     SourceStamp {
         document: "memory:document".into(),

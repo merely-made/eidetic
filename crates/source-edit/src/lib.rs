@@ -1,6 +1,10 @@
 use serde::{Deserialize, Serialize};
 use std::{fmt, sync::Arc};
 
+pub mod authoring;
+mod refresh;
+pub use refresh::{CommittedEdit, RefreshError};
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceStamp {
@@ -57,6 +61,8 @@ impl SourceSnapshot {
     pub fn source(&self) -> &str {
         &self.source
     }
+    /// # Errors
+    /// Refuses a wrong document, stale revision or mismatched source.
     pub fn check(&self, current: &SourceStamp, source: &str) -> Result<(), EditError> {
         if current.document != self.stamp.document || current.instance != self.stamp.instance {
             return Err(EditError::WrongDocument);
@@ -69,6 +75,8 @@ impl SourceSnapshot {
         }
         Ok(())
     }
+    /// # Errors
+    /// Refuses invalid batches and exhausted revision counters.
     pub fn propose(&self, edits: Vec<TextEdit>) -> Result<Proposal, EditError> {
         Proposal::from_snapshot(self.clone(), edits)
     }
@@ -109,6 +117,8 @@ impl fmt::Display for EditError {
 impl std::error::Error for EditError {}
 
 impl Proposal {
+    /// # Errors
+    /// Refuses invalid batches and exhausted revision counters.
     pub fn prepare(
         base: SourceStamp,
         source: &str,
@@ -173,6 +183,8 @@ impl Proposal {
         &self.preview
     }
 
+    /// # Errors
+    /// Refuses a changed snapshot or exhausted revision counter.
     pub fn application(
         &self,
         current: &SourceStamp,

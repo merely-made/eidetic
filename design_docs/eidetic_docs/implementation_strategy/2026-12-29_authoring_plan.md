@@ -1,0 +1,71 @@
+# Common authoring protocol
+
+**Status: in progress, 2026-12-29.** Shared data and checks live in
+`crates/source-edit` (mere-edit). An owner can use the envelope without
+using the UTF-8 profile. Its parser, storage, grants and review workflow
+remain authoritative.
+
+## Decisions
+
+- **D1. Common contract (Mark, 2026-12-29).** Refines engine split D40.
+  “One shared request and outcome, with typed operations per domain. Share text edits where applicable; owners validate and commit. (Recommended)”
+
+  Links: area The stack · draws on mere:engine-split D40 · plans authoring · summary Share the envelope and the UTF-8 profile; keep validation local.
+
+- **D2. Explicit refresh (Mark, 2026-12-29).** Refines D1.
+  “Reject stale applies. Allow an explicit refresh that maps provably untouched ranges into a new proposal, preserving the original for comparison. (Recommended)”
+
+  Links: area The stack · draws on authoring D1 · plans authoring · summary Refresh is a new proposal based on a checked edit history.
+
+- **D3. Durable identity (Mark, 2026-12-29).** Refines document parts D26.
+  “Mint durable IDs when a part is referenced, kept or explicitly named. Record verified moves and derivations. Ordinary selections stay private. (Recommended)”
+
+  Links: area The stack · draws on graphshell:document-parts D26 · plans authoring · summary Continuity is evidence held separately from an immutable citation.
+
+- **D4. Disclosure (Mark, 2026-12-29).** Refines D1.
+  “Host grants a bounded snapshot or selected parts, with a separate whole-document grant. Existing explicit whole-source pack workflows stay valid. (Recommended)”
+
+  Links: area The stack · draws on authoring D1 · plans authoring · summary Only disclose the material granted to this invocation.
+
+## Phases and done-conditions
+
+**Owner boundary.** The host binds request, author, schema, owner, target
+and expected version to a typed operation. A proposal is inert. A changed
+grant, target or revision can still refuse at commit. Submission, acceptance,
+application and durable persistence are distinguishable. Queuing is limited
+to operations whose owner supports offline review (family composition
+brief CP4 in Mere). Reopening obtains fresh authority. An application
+candidate is never itself a published receipt.
+
+**Revision-bound text.** Knot and Isocosm can share one UTF-8 batch. Each
+range is half-open in the original bytes, on character boundaries. Reject
+overlap, ambiguous insertions, overflow and wrong instances. A refresh must
+verify every intervening revision and the exact current bytes, refuse an
+intersecting change even if undone and leave the old preview available.
+
+**Parts and portable access.** A bounded view can only propose changes
+inside its disclosed regions. A selection reads without minting an ID.
+A retained reference pins one owner/resource, edition, profile and exact
+selector. Provenance connects later occurrences without rewriting that pin.
+Duplicate words, matching quotes and equal offsets are not proof.
+
+**Integration.** Domain adapters keep their actual units: UTF-8 for source
+editors, byte patches with expected bytes for Genet, graph statements for
+Mere, arrangement operations in musical time for Woodshed. The portable
+interface has to agree with the native contract. Check both success and
+refusal, including stale authorizations and attempts to escape a grant.
+
+## Findings
+
+- 2026-12-29. `Proposal::application` verifies an exact source snapshot and
+  constructs a candidate. Only the caller knows if it installed that
+  candidate. A pair of matching endpoint strings cannot prove continuity.
+  The receiving paths are Knot's `source_edit.rs` and Isocosm's
+  `pack_author/mod.rs`. Cambium owns selection affinity, IME and undo.
+
+## Progress
+
+- 2026-12-29. Recorded the owner boundary, refresh, identity and disclosure rulings.
+- 2026-12-29. Added the typed owner request and outcomes. A committed
+  text edit checks its installed after image. Refresh maps across an
+  unbroken sequence of these edits; a caret tied with a change refuses.
