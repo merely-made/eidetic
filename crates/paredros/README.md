@@ -20,6 +20,10 @@ A missing copy is an error that names the command to get it. `PAREDROS_DIR` name
 
 `paredros::results` is the file `spec-results.toml` that merelyllc.com's list of standards reads:
 one row for each standard, engine and graphics driver, with the tests that pass, the tests whose
-result varies between runs, and the total.
+result varies between runs, and the total. Use `Scorecard::read` for both the original v1 rows
+and rows with an optional `outcomes` table beside `measured`. All four counts (`failed`,
+`unsupported`, `outside_profile` and `untested`) must be present together. With `wpt_pass` and
+`wpt_vary` they must add to `wpt_total`. Absent detail is unknown. `Results` still reads and
+writes the original rows only, so a legacy rewrite cannot silently discard detail.
 
 Versions 0.0.1 and 0.0.2 held the name for a game that is now `eponym`.

@@ -129,14 +129,88 @@ fn the_familys_files_keep_every_value() {
     for file in std::env::split_paths(&files) {
         let text = std::fs::read_to_string(&file).unwrap();
         let results =
-            Results::read(&text).unwrap_or_else(|why| panic!("{}: {why}", file.display()));
-        assert!(!results.result.is_empty(), "{}", file.display());
+            Scorecard::read(&text).unwrap_or_else(|why| panic!("{}: {why}", file.display()));
+        assert!(results.rows().len() > 0, "{}", file.display());
         assert_eq!(
-            Results::read(&results.write("again")).unwrap(),
+            Scorecard::read(&results.write("again")).unwrap(),
             results,
             "{}",
             file.display()
         );
-        println!("{}: {} rows", file.display(), results.result.len());
+        println!("{}: {} rows", file.display(), results.rows().len());
     }
+}
+
+const DETAIL: &str =
+    "outcomes = { failed = 0, unsupported = 1, outside_profile = 0, untested = 0 }";
+
+#[test]
+fn old_and_detailed_rows_round_trip_together() {
+    assert_eq!(Scorecard::read(FILE).unwrap().write(ABOUT), FILE);
+    let mixed = FILE.replace(
+        "\n\n[[result]]\nspec = \"html\"",
+        &format!("\n{DETAIL}\n\n[[result]]\nspec = \"html\""),
+    );
+    let file = Scorecard::read(&mixed).unwrap();
+    assert_eq!(file.write(ABOUT), mixed);
+    assert_eq!(file.row("html", None, None).unwrap().1, None);
+    assert_eq!(
+        file.row("webgl", Some("vano"), None)
+            .unwrap()
+            .1
+            .unwrap()
+            .unsupported,
+        1
+    );
+    assert!(Results::read(&mixed).is_err()); // never drop details on a legacy rewrite
+    let changed = mixed.replace("failed = 0, unsupported = 1", "failed = 1, unsupported = 0");
+    assert_eq!(
+        file.differences(&Scorecard::read(&changed).unwrap()).len(),
+        1
+    );
+}
+
+#[test]
+fn counts_stay_with_the_driver() {
+    let base = Results::new(vec![row("a", "x", Some("vk")), row("a", "x", Some("gl"))]);
+    let detail = Outcomes {
+        failed: 0,
+        unsupported: 0,
+        outside_profile: 1,
+        untested: 0,
+    };
+    assert!(Scorecard::new(base.clone(), vec![None]).is_err());
+    let file = Scorecard::new(base, vec![None, Some(detail)]).unwrap();
+    assert!(file.row("a", None, None).is_err());
+    assert_eq!(file.row("a", None, Some("vk")).unwrap().1, None);
+    assert_eq!(file.row("a", None, Some("gl")).unwrap().1, Some(detail));
+}
+
+#[test]
+fn incomplete_unknown_double_counted_or_overflowing_outcomes_are_errors() {
+    let mixed = FILE.replace("6684 }", &format!("6684 }}\n{DETAIL}"));
+    for bad in [
+        "unsupported = 0",
+        "unsupported = 2",
+        "unsupported = -1",
+        "unreported = 1",
+        "unsupported = 1, more = 0",
+        "unsupported = 9223372036854775807, extra = 1",
+    ] {
+        assert!(
+            Scorecard::read(&mixed.replace("unsupported = 1", bad)).is_err(),
+            "{bad}"
+        );
+    }
+    assert!(Scorecard::read(&mixed.replace(", untested = 0", "")).is_err());
+    assert!(Scorecard::read(&format!("{FILE}{DETAIL}\n")).is_err());
+    assert!(Scorecard::read(&mixed.replace("wpt_vary = 2", "wpt_vary = 1")).is_err());
+    assert!(Scorecard::read(&mixed.replace("scope =", "typo =")).is_err());
+    let large = Outcomes {
+        failed: u64::MAX,
+        unsupported: 2,
+        outside_profile: 0,
+        untested: 0,
+    };
+    assert!(Scorecard::new(Results::new(vec![row("a", "x", None)]), vec![Some(large)]).is_err());
 }

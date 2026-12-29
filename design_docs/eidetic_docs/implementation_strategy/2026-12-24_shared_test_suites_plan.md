@@ -1,7 +1,7 @@
 # Shared test suites plan: one lookup, one results file, one monthly refresh
 
-**Status (2026-12-24):** in progress (Mark: "go ahead and start on unifying those three
-things"). The forks are answered (D1 to D8). P0 is done but for publishing, and P1 but for the installs.
+**Status (2026-12-29):** in progress (Mark: "go ahead and start on unifying those three
+things"). D1 to D9 are settled. P0 shipped as 0.1.0. See Progress for the compatible results extension and the P1 installs.
 
 Outside standards tests live in `paredros` (`merely-made/paredros`), cloned beside the
 repositories that run them. Each of those repositories still finds the tests, records its counts
@@ -68,6 +68,10 @@ standards registry's own rules are in
   platform tests only.
 
   Links: plans shared-suites P5 · summary The WebGL and WebGPU suites refresh and freeze with the web platform tests.
+
+- **shared-suites D9, account for the remaining tests (Mark, 2026-12-29):** "A. Include Eidetic and authorize a compatible paredros release after checks, then update the site before Mere writes the new fields. (Recommended)" This refines D1 to D3. The v1 scorecard can report failures, unsupported features, cases outside the profile and tests not run separately. Keep legacy rows readable and varying tests separate.
+
+  Links: plans shared-suites P0, P3 · summary A compatible results reader precedes registry support and then new counts from Mere.
 
 ## Findings (2026-12-24)
 
@@ -146,6 +150,10 @@ then says which row it shows (`measured_from.engine`, `measured_from.graphics`).
 
 Invariants:
 
+- D9: `outcomes` is optional beside `measured`. Where reported, `failed`, `unsupported`,
+  `outside_profile` and `untested` partition the remainder of `wpt_total` after `wpt_pass`
+  and `wpt_vary`. Missing detail never means four zeroes. `Scorecard` reads and writes
+  mixed files. `Results` retains its original Rust struct literals and strict reader.
 - A varying test is in its total and not among the passes: `wpt_vary` with `wpt_total`,
   `files_vary` with `files`, `reftests_vary` with `reftests_run`.
 - A row with `graphics` came from a program that drew. Counts from different graphics never add up
@@ -214,3 +222,6 @@ any outcome in its list, and an outcome outside it is a surprise again.
   the M4 iMac, which could not be reached.
 - 2026-12-24: `house` 0.0.20 is on O-PC, T-PC, Y-PC, Q-PC and X-PC. The M4 iMac could not be
   reached.
+- 2026-12-29: D9. The 0.1.1 candidate read and rewrote Mere's 28 rows and 31 rows
+  from the registry cache unchanged. Tests cover mixed files, changing the breakdown alone,
+  missing fields, incorrect totals, overflow and selection by graphics.

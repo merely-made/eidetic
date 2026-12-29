@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
 
+mod scorecard;
+pub use scorecard::{Outcomes, Scorecard};
+
 pub const SCHEMA: &str = "merely.spec-results/v1";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -107,7 +110,8 @@ impl Results {
         }
     }
 
-    /// Reads and checks a results file.
+    /// Reads and checks a results file without outcome breakdowns.
+    /// Use [`Scorecard::read`] for files that may include them.
     ///
     /// # Errors
     ///
@@ -153,16 +157,21 @@ impl Results {
     ///
     /// If no row fits, or more than one does.
     pub fn row(&self, spec: &str, engine: Option<&str>, graphics: Option<&str>) -> Result<&Row> {
+        self.row_index(spec, engine, graphics)
+            .map(|i| &self.result[i])
+    }
+
+    fn row_index(&self, spec: &str, engine: Option<&str>, graphics: Option<&str>) -> Result<usize> {
         let fits = |wanted: Option<&str>, has: &Option<String>| {
             wanted.is_none_or(|wanted| has.as_deref() == Some(wanted))
         };
-        let mut rows = self.result.iter().filter(|row| {
+        let mut rows = self.result.iter().enumerate().filter(|(_, row)| {
             let measured = &row.measured;
             row.spec == spec && fits(engine, &measured.engine) && fits(graphics, &measured.graphics)
         });
         match (rows.next(), rows.next()) {
-            (Some(row), None) => Ok(row),
-            (Some(one), Some(two)) => {
+            (Some((index, _)), None) => Ok(index),
+            (Some((_, one)), Some((_, two))) => {
                 let (one, two) = (one.name(), two.name());
                 Err(Error(format!(
                     "{spec} has several rows, among them {one} and {two}"
@@ -203,14 +212,30 @@ impl Results {
     /// The file's text. `about` becomes the comment at its top.
     #[must_use]
     pub fn write(&self, about: &str) -> String {
+        self.write_with(about, &[])
+    }
+
+    fn write_with(&self, about: &str, outcomes: &[Option<Outcomes>]) -> String {
         let mut text = String::new();
         for line in about.lines() {
             let _ = writeln!(text, "{}", format!("# {line}").trim_end());
         }
         let _ = writeln!(text, "schema = {}", quoted(&self.schema));
-        for row in &self.result {
+        for (i, row) in self.result.iter().enumerate() {
             let (spec, measured) = (quoted(&row.spec), row.measured.inline());
             let _ = write!(text, "\n[[result]]\nspec = {spec}\nmeasured = {measured}\n");
+            if let Some(Some(counts)) = outcomes.get(i) {
+                let Outcomes {
+                    failed,
+                    unsupported,
+                    outside_profile,
+                    untested,
+                } = counts;
+                let _ = writeln!(
+                    text,
+                    "outcomes = {{ failed = {failed}, unsupported = {unsupported}, outside_profile = {outside_profile}, untested = {untested} }}"
+                );
+            }
         }
         text
     }
@@ -262,8 +287,8 @@ impl Measured {
             match (part, vary, total) {
                 (None, None, None) => {}
                 (Some(part), vary, Some(total)) => {
-                    let sum = part + vary.unwrap_or(0);
-                    if sum > total {
+                    let sum = u128::from(part) + u128::from(vary.unwrap_or(0));
+                    if sum > u128::from(total) {
                         errors.push(format!("{name} and what varies are {sum} of {total}"));
                     }
                 }
