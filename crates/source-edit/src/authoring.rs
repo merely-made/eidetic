@@ -100,6 +100,9 @@ pub trait Owner<R> {
 /// Dispatch ordered targets through a router (use an enum for mixed
 /// domains). Return one result per input, including preflight failures.
 /// An owner, not the router, defines the unit of atomicity.
+/// Submitted and accepted are pending, not completed. Reconcile the
+/// receipt before dispatching the still-unattempted suffix; never
+/// resubmit the prefix to obtain confirmation.
 pub fn dispatch<R, O: Owner<R>>(
     router: &mut O,
     requests: &[R],
@@ -118,10 +121,7 @@ pub fn dispatch<R, O: Owner<R>>(
     if !refused {
         for (request, slot) in requests.iter().zip(&mut results) {
             *slot = router.submit(request);
-            if matches!(
-                slot,
-                Outcome::Stale | Outcome::Refused(_) | Outcome::Unattempted
-            ) {
+            if !matches!(slot, Outcome::Applied(_) | Outcome::Durable(_)) {
                 break;
             }
         }

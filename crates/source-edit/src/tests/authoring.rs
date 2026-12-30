@@ -18,10 +18,12 @@ fn compound_preflights_every_target_and_stops_after_a_racing_rejection() {
         }
         fn submit(&mut self, request: &u32) -> Outcome<u32, ()> {
             self.1.push(*request);
-            if *request == 2 {
-                Outcome::Refused(())
-            } else {
-                Outcome::Applied(*request)
+            match *request {
+                2 => Outcome::Refused(()),
+                4 => Outcome::Submitted,
+                5 => Outcome::Accepted,
+                6 => Outcome::Durable(6),
+                _ => Outcome::Applied(*request),
             }
         }
     }
@@ -38,6 +40,16 @@ fn compound_preflights_every_target_and_stops_after_a_racing_rejection() {
         [Applied(1), Refused(()), Unattempted]
     );
     assert_eq!(r.1, [1, 2]);
+    for (pending, result) in [(4, Submitted), (5, Accepted)] {
+        r.1.clear();
+        assert_eq!(
+            dispatch(&mut r, &[6, pending, 3]),
+            [Durable(6), result, Unattempted]
+        );
+        assert_eq!(r.1, [6, pending]);
+        assert_eq!(dispatch(&mut r, &[3]), [Applied(3)]);
+        assert_eq!(r.1, [6, pending, 3]);
+    }
 }
 
 #[test]

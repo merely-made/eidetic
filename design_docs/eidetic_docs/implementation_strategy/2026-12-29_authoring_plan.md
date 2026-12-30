@@ -75,6 +75,12 @@ Mere, arrangement operations in musical time for Woodshed. The portable
 interface has to agree with the native contract. Check both success and
 refusal, including stale authorizations and attempts to escape a grant.
 
+**Asynchronous owners, 2026-12-30.** Apply D5 and
+turnstone:authoring-commands D2. Stop dispatch at submission or acceptance
+as well as refusal. Only an applied or durable owner result can advance
+the ordered list. Recheck the remaining suffix after matching the pending
+owner receipt; never replay a completed prefix.
+
 ## Findings
 
 - 2026-12-29. `Proposal::application` verifies an exact source snapshot and
@@ -94,3 +100,5 @@ refusal, including stale authorizations and attempts to escape a grant.
   the read range of a copy too, even though that range is not written.
   Owners provide persistent IDs and edition keys; a session stamp alone
   cannot name an edition after reopening.
+- 2026-12-30. The original dispatch advanced after queue acceptance.
+  Pause on pending outcomes and cover both submission and acceptance.
