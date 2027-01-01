@@ -1,5 +1,5 @@
 [package]
-rust-version = "1.97.1"
+rust-version = "1.101"
 name = "muniment-opfs-probe"
 version = "0.0.1"
 edition = "2024"
@@ -67,7 +67,7 @@ pollster = "0.4"
 tempfile = "3"
 
 [workspace.package]
-rust-version = "1.97.1"
+rust-version = "1.101"
 
 [workspace.lints.clippy]
 missing_errors_doc = "warn"
