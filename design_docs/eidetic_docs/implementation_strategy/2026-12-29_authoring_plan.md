@@ -1,6 +1,6 @@
 # Common authoring protocol
 
-**Status: in progress, 2026-12-29.** Shared data and checks live in
+**Status: in progress, 2026-12-31.** Shared data and checks live in
 `crates/source-edit` (mere-edit). An owner can use the envelope without
 using the UTF-8 profile. Its parser, storage, grants and review workflow
 remain authoritative.
@@ -47,7 +47,16 @@ remain authoritative.
 
   Links: area The stack · draws on authoring D1, graphshell:wasm-components D5 · plans authoring · summary Independent WIT version distributed by Graphshell.
 
+- **D9. Dependency review (Mark, 2026-12-31).** Applies graphshell:common-authoring D9–D11 to the host-neutral dispatcher. “Let an owner declare typed result and input slots, such as a passage reference accepted as a graph endpoint. Reject undeclared conversions. (Recommended)”
+
+  Links: area The stack · draws on authoring D5, graphshell:common-authoring D9, graphshell:common-authoring D10, graphshell:common-authoring D11 · plans authoring · summary Only resolve typed dependencies after confirmed completion.
+
 ## Phases and done-conditions
+
+**Joint dispatch (2026-12-31).** Require a closed selection of groups,
+typed dependency bindings and all-target preflight. Exercise out-of-order
+groups, cycles, stale and refused targets, unconfirmed outputs, revocation
+at use and independent choices. Verify an accepted prefix never replays.
 
 **Owner boundary.** The host binds request, author, schema, owner, target
 and expected version to a typed operation. A proposal is inert. A changed
@@ -102,3 +111,6 @@ owner receipt; never replay a completed prefix.
   cannot name an edition after reopening.
 - 2026-12-30. The original dispatch advanced after queue acceptance.
   Pause on pending outcomes and cover both submission and acceptance.
+- 2026-12-31. [Joint dispatch](../../../crates/source-edit/src/joint.rs)
+  validates typed bindings, orders the chosen subgraph and stops on
+  pending or missing evidence without misreporting a confirmed write.

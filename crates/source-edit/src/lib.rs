@@ -3,6 +3,7 @@ use std::{fmt, sync::Arc};
 
 pub mod authoring;
 pub mod grant;
+pub mod joint;
 pub mod parts;
 mod refresh;
 pub use refresh::{CommittedEdit, RefreshError};
